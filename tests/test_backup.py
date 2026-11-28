@@ -20,6 +20,9 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(scores, "DB", data / "scores.sqlite")
     (data / "feedback.jsonl").write_text('{"ts": 1, "project": "pr1"}\n')
     (data / "learning.json").write_text('{"events": 1}')
+    (data / "weights.json").write_text('{"weights": {"smile": 2}}')
+    (data / "tuning.json").write_text('{"levels": {"smile": 1}, "dismissed": []}')
+    (data / "scorer.json").write_text('{"name": "x", "version": 1}')
     with sqlite3.connect(data / "scores.sqlite") as c:
         c.execute("create table scores (id text primary key, v integer, data text, updated text)")
         c.execute("insert into scores values ('a', 2, '{}', 'x')")
@@ -51,7 +54,8 @@ def test_a_whole_backup_has_what_cannot_be_made_again_laid_out_like_the_data_fol
     z = _zip(r)
     names = set(z.namelist())
     assert names == {
-        "backup-manifest.json", "feedback.jsonl", "learning.json", "scores.sqlite",
+        "backup-manifest.json", "feedback.jsonl", "learning.json", "weights.json", "tuning.json", "scorer.json",
+        "scores.sqlite",
         *(f"projects/{p}/{f}" for p in ("pr1", "pr2") for f in ("project.json", "history.json", "song.mp3")),
     }  # no videos by default, never snippets, caches or renders the project does not list
     m = json.loads(z.read("backup-manifest.json"))
@@ -88,7 +92,8 @@ def test_the_backup_checks_out_and_restores_by_unzipping(env, tmp_path):
     assert backup.verify(f) == []
     restored = tmp_path / "restored"
     zipfile.ZipFile(f).extractall(restored)
-    for rel in ("projects/pr1/project.json", "projects/pr1/renders/v.mp4", "feedback.jsonl"):
+    for rel in ("projects/pr1/project.json", "projects/pr1/renders/v.mp4", "feedback.jsonl", "weights.json",
+                "tuning.json"):
         assert (restored / rel).read_bytes() == (data / rel).read_bytes()
     with sqlite3.connect(restored / "scores.sqlite") as c:
         assert c.execute("select id from scores").fetchall() == [("a",)]

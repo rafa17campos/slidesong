@@ -123,8 +123,8 @@ With the lyrics model, songs in other languages work too, without the word lists
 
 ## Backups
 «Backup» (home page, or a project's ⋯ menu) downloads a zip laid out like the data folder: each project's
-`project.json`, undo history and song (and, if asked, the videos made), plus what was learned and the photo
-analysis for a whole backup. Photos stay in Immich. `backup-manifest.json` lists every file with its SHA-256
+`project.json`, undo history and song (and, if asked, the videos made), plus what was learned, the levels set by
+hand and the photo analysis for a whole backup. Photos stay in Immich. `backup-manifest.json` lists every file with its SHA-256
 (`python -c "from pathlib import Path; from slidesong import backup; print(backup.verify(Path('backup.zip')))"`).
 To restore: stop Slidesong, unzip over the data folder (`unzip -o backup.zip -d data`), start it again.
 

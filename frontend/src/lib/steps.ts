@@ -14,18 +14,6 @@ const JOB_STEP: Record<JobKind, Step> = {
   export: "video",
 };
 
-/** The step addresses before the rename (old bookmarks and shared links): /montaje?plano=3 → /storyboard?shot=3 */
-const LEGACY_STEP: Record<string, Step> = { cancion: "song", fotos: "photos", montaje: "storyboard" };
-const LEGACY_PARAM: Record<string, string> = { plano: "shot", intercambio: "swap", revisar: "review" };
-
-export function legacyStepUrl(pid: string, step: string | undefined, search: string): string | null {
-  const to = step ? LEGACY_STEP[step] : undefined;
-  if (!to) return null;
-  const q = new URLSearchParams();
-  for (const [k, v] of new URLSearchParams(search)) q.set(LEGACY_PARAM[k] ?? k, v);
-  return `/p/${pid}/${to}${q.size ? `?${q}` : ""}`;
-}
-
 export const isStep = (s: string | undefined): s is Step => !!s && (STEPS as readonly string[]).includes(s);
 
 export type StepState = "todo" | "done" | "working";

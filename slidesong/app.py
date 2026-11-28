@@ -25,7 +25,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 
-from . import analyze, backup, export, history, i18n, insights, lexicon, immich, insight, learn, lyrics_llm, plan, remote, render, scores, suggest
+from . import analyze, backup, clock, export, history, i18n, insights, lexicon, immich, insight, learn, lyrics_llm, plan, remote, render, scores, suggest
 from . import config
 from .i18n import localize, tr
 
@@ -160,7 +160,7 @@ def save(p: dict, touch=True):
     (the plan, cached photo sizes) is saved without touching."""
     d = PROJECTS / p["id"]
     if touch:
-        p["updated"] = datetime.now().isoformat(timespec="seconds")
+        p["updated"] = clock.now()
     tmp = d / "project.json.tmp"
     tmp.write_text(json.dumps(p, ensure_ascii=False, indent=1, default=str))
     tmp.replace(d / "project.json")
@@ -240,14 +240,14 @@ def run_job(pid, name, fn):
     progress.check = check
 
     def target():
-        set_job(state="running", progress=0, error=None, where=None, remote=None, waiting=False, started=datetime.now().isoformat(timespec="seconds"))
+        set_job(state="running", progress=0, error=None, where=None, remote=None, waiting=False, started=clock.now())
         try:
             fn(progress)
             if stop.is_set():
                 raise remote.Cancelled()
-            set_job(state="done", progress=1, finished=datetime.now().isoformat(timespec="seconds"))
+            set_job(state="done", progress=1, finished=clock.now())
         except remote.Cancelled:
-            set_job(state="cancelled", error=None, finished=datetime.now().isoformat(timespec="seconds"))
+            set_job(state="cancelled", error=None, finished=clock.now())
         except Exception as e:
             traceback.print_exc()
             set_job(state="error", error=str(e))
@@ -542,8 +542,17 @@ def reply(p):
     q = dict(p)
     q["slots"] = [{**s, "why": {a: [localize(w) for w in ws] for a, ws in s["why"].items()}} if s.get("why") else s
                   for s in p.get("slots") or []]
-    q["jobs"] = {k: {**j, "error": localize(j.get("error")), "where": localize(j.get("where"))}
+    q["jobs"] = {k: {**j, "error": localize(j.get("error")), "where": localize(j.get("where")),
+                     **{t: clock.aware(j[t]) for t in ("started", "finished") if t in j}}
                  for k, j in (p.get("jobs") or {}).items()}
+    for k in ("created", "updated"):
+        if p.get(k):
+            q[k] = clock.aware(p[k])
+    for k in ("renders", "exports"):
+        if p.get(k):
+            q[k] = [{**x, "created": clock.aware(x.get("created"))} for x in p[k]]
+    if p.get("frozen"):
+        q["frozen"] = {**p["frozen"], "at": clock.aware(p["frozen"].get("at"))}
     if p.get("plan"):
         q["plan"] = _plan_out(p["plan"])
     if isinstance(p.get("history"), dict):
@@ -659,7 +668,7 @@ def job_render(pid, quality):
 
         def f(q):
             q.setdefault("renders", []).insert(0, {"file": name, "quality": quality, "rev": rev, "vhash": vhash,
-                                                   "created": datetime.now().isoformat(timespec="seconds"),
+                                                   "created": clock.now(),
                                                    "size": out.stat().st_size if out.exists() else None})
         update(pid, f)
     return fn
@@ -726,7 +735,7 @@ def job_export(pid):
                                  p.get("title") or "Slidesong", subtitle_lines(p))
 
         def f(q):
-            q.setdefault("exports", []).insert(0, {"file": name, "created": datetime.now().isoformat(timespec="seconds"),
+            q.setdefault("exports", []).insert(0, {"file": name, "created": clock.now(),
                                                    "size": (d / "exports" / name).stat().st_size})
         update(pid, f)
     return fn
@@ -790,7 +799,12 @@ def relearn_later(force=False):
 
 @app.get("/api/learning")
 def api_learning():
-    return {**learn.status(), "running": _learning.locked()}
+    return {**_learning_status(), "running": _learning.locked()}
+
+
+def _learning_status():
+    st = learn.status()
+    return {**st, "updated": clock.aware(st["updated"])} if st.get("updated") else st
 
 
 def _check_levels(levels: dict):
@@ -803,7 +817,7 @@ def _check_levels(levels: dict):
 def api_learning_detail():
     """Everything the «Learning» page shows: each signal with its hand-tuned default, what learning would
     make of it, the level set by hand; and the projects with how many corrections each has given."""
-    st = learn.status()
+    st = _learning_status()
     learned = st.get("weights") or {}
     levels = suggest.tuning()["levels"]
     evs = learn.events()
@@ -846,7 +860,7 @@ def api_learning_events(project: str | None = None, accepted: bool = False, offs
     evs.reverse()
     page = evs[max(0, offset):max(0, offset) + max(1, min(limit, 100))]
     return {"total": len(evs), "events": [
-        {"ts": e.get("ts"), "project": e.get("project"), "title": titles.get(e.get("project")),
+        {"ts": e.get("ts"), "when": clock.aware(e.get("ts")), "project": e.get("project"), "title": titles.get(e.get("project")),
          "slot": e.get("slot"), "action": e["action"], "source": e.get("source"), "new": e.get("new"),
          "old": e.get("old"), "lyric": (e.get("cue") or {}).get("lyric")} for e in page]}
 
@@ -916,7 +930,7 @@ def api_projects():
         cover = next((s["asset"] for s in p.get("slots", []) if s.get("asset")), None)
         running = _running.get(p["id"])
         job = (p.get("jobs") or {}).get(running) or {} if running else {}
-        out.append({"id": p["id"], "title": p["title"], "updated": p.get("updated"), "cover": cover,
+        out.append({"id": p["id"], "title": p["title"], "updated": clock.aware(p.get("updated")), "cover": cover,
                     "slots": len(p.get("slots", [])), "renders": len(p.get("renders", [])),
                     # what the home page needs to say where each project is
                     "song": bool(p.get("song")), "photos": sum(1 for s in p.get("slots", []) if s.get("asset")),
@@ -933,7 +947,7 @@ async def api_create(title: str = Form(..., min_length=1, max_length=120)):
     d.mkdir(parents=True)
     p = {"id": pid, "title": title, "title_overlay": "", "people": [], "date_from": None, "date_to": None,
          "theme": "", "pace": "normal", "lyrics": "", "song": None, "lines": [], "slots": [], "assets": {},
-         "excluded": [], "renders": [], "jobs": {}, "created": datetime.now().isoformat(timespec="seconds"),
+         "excluded": [], "renders": [], "jobs": {}, "created": clock.now(),
          "language": i18n.lang()}
     save(p)
     return {"id": pid}
@@ -949,10 +963,10 @@ def api_coverage(pid: str):
         insights.pull(ids)  # what the other app already has (insights.py); it queues what it lacks
     pending = set(scores.missing(ids)) | set(scores.untagged(ids))
     w = remote.available() or {}
-    hub = insights.status()
-    if hub is not None and not w:  # the other app drives its own worker: it can analyse when that one is on
-        return {"pool": len(ids), "pending": len(pending), "worker": bool(hub.get("workerOnline")),
-                "name": localize(remote.NAME), "can_analyse": bool(hub.get("workerOnline"))}
+    other = insights.status()
+    if other is not None and not w:  # the other app drives its own worker: it can analyse when that one is on
+        return {"pool": len(ids), "pending": len(pending), "worker": bool(other.get("workerOnline")),
+                "name": localize(remote.NAME), "can_analyse": bool(other.get("workerOnline"))}
     return {"pool": len(ids), "pending": len(pending), "worker": bool(w), "name": localize(remote.NAME),
             "can_analyse": bool(w.get("scorer") and w.get("tagger"))}
 
@@ -973,7 +987,7 @@ def api_freeze(pid: str, f: Freeze):
 
     def g(p):
         if f.on:
-            p["frozen"] = {"at": datetime.now().isoformat(timespec="seconds")}
+            p["frozen"] = {"at": clock.now()}
         else:
             p.pop("frozen", None)
     update(pid, g)
@@ -1009,7 +1023,7 @@ def api_duplicate(pid: str, dup: Duplicate):
         # lineage: the first project of the family; versions share what they teach the suggestion (learn.py)
         q.update(id=new, title=title, renders=[], exports=[], jobs={}, parent={"id": pid, "title": p.get("title")},
                  lineage=p.get("lineage") or pid,
-                 created=datetime.now().isoformat(timespec="seconds"))
+                 created=clock.now())
         save(q)
     except Exception:
         shutil.rmtree(d, ignore_errors=True)
@@ -1022,7 +1036,7 @@ def api_get(pid: str):
     p = load(pid)
     p["running"] = _running.get(pid)
     p["cancelling"] = bool(_cancel.get(pid) and _cancel[pid].is_set())
-    p["server_now"] = datetime.now().isoformat(timespec="seconds")  # for elapsed time / ETA in the page
+    p["server_now"] = clock.now()  # for elapsed time / ETA in the page
     p["history"] = history.summary(PROJECTS / pid)  # labels of the next undo / redo
     p["video_hash"] = video_hash(p)
     p["lyrics_detected"] = lexicon.detect(p.get("lyrics") or "")  # for «Automatic (Spanish)»
@@ -1091,12 +1105,12 @@ def api_backup_info():
         n += 1
         base += sum(f.stat().st_size for f in backup.project_files(d, p, False))
         videos += backup.videos_size(d, p)
-    base += sum((DATA / f).stat().st_size for f in ("feedback.jsonl", "learning.json", "scores.sqlite")
-                if (DATA / f).exists())
+    base += sum((DATA / f).stat().st_size for f in (*backup.WHOLE_FILES, "scores.sqlite") if (DATA / f).exists())
     last = None
     if BACKUP_LAST.exists():
         try:
             last = json.loads(BACKUP_LAST.read_text())
+            last["made"] = clock.aware(last.get("made"))
         except ValueError:
             pass
     return {"projects": n, "size": base, "videos_size": videos, "last": last}
@@ -1250,10 +1264,10 @@ async def api_song(pid: str, file: UploadFile = File(...)):
         if any(s.get("asset") for s in p.get("slots") or []):
             p["slots_kept"] = p["slots"]  # the next analysis carries these photos over
         p["song"] = {"file": name, "name": file.filename, "duration": dur,
-                     "uploaded": datetime.now().isoformat(timespec="seconds")}
+                     "uploaded": clock.now()}
         p["lines"], p["slots"] = [], []
     history.clear(d)
-    return await run_in_threadpool(update, pid, f)  # its lock may wait for a plan build: not on the event loop
+    return reply(await run_in_threadpool(update, pid, f))  # its lock may wait for a plan build: not on the event loop
 
 
 @app.post("/api/projects/{pid}/analyze")
@@ -1820,8 +1834,7 @@ def api_delete_file(pid: str, name: str):
 
 
 # The interface (React, built from frontend/ into web/): every page of the single-page app gets index.html and
-# its router takes it from there. /v2/... was its address while it was being built; /clasica/ was the first
-# interface, retired on 2026-11-21 (old bookmarks land on the home page).
+# its router takes it from there.
 WEB = Path(config.env("WEB", ROOT / "web"))
 class ImmutableFiles(StaticFiles):
     """The interface's build files carry a content hash in their names: cache them for good."""
@@ -1836,18 +1849,6 @@ if (WEB / "assets").is_dir():
     app.mount("/assets", ImmutableFiles(directory=WEB / "assets"), name="web-assets")
 
 
-@app.get("/clasica", include_in_schema=False)
-@app.get("/clasica/{rest:path}", include_in_schema=False)
-def old_classic(rest: str = ""):
-    return RedirectResponse("/", status_code=301)
-
-
-@app.get("/v2", include_in_schema=False)
-@app.get("/v2/{path:path}", include_in_schema=False)
-def old_v2(path: str = ""):
-    return RedirectResponse(f"/{path}", status_code=301)
-
-
 @app.get("/favicon.svg", include_in_schema=False)
 def favicon():
     return FileResponse(WEB / "favicon.svg", media_type="image/svg+xml", headers={"Cache-Control": "max-age=86400"})
@@ -1855,7 +1856,6 @@ def favicon():
 
 @app.get("/", include_in_schema=False)
 @app.get("/learning", include_in_schema=False)
-@app.get("/aprendizaje", include_in_schema=False)  # its first address (the page redirects)
 @app.get("/p/{path:path}", include_in_schema=False)
 def web_index(path: str = ""):
     f = WEB / "index.html"

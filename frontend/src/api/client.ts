@@ -40,9 +40,9 @@ async function detail(r: Response): Promise<string> {
     : i18n.t("common:errors.status", { status: r.status });
 }
 
-async function request<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+async function request<T>(method: string, url: string, body?: unknown, extra?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { "Accept-Language": lang() };
-  const init: RequestInit = { method, cache: "no-store", signal, headers };
+  const init: RequestInit = { method, cache: "no-store", headers, ...extra };
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) {
     init.body = JSON.stringify(body);
@@ -61,9 +61,10 @@ async function request<T>(method: string, url: string, body?: unknown, signal?: 
 }
 
 export const api = {
-  get: <T>(url: string, signal?: AbortSignal) => request<T>("GET", url, undefined, signal),
+  get: <T>(url: string, signal?: AbortSignal) => request<T>("GET", url, undefined, { signal }),
   post: <T>(url: string, body?: unknown) => request<T>("POST", url, body),
-  patch: <T>(url: string, body: unknown) => request<T>("PATCH", url, body),
+  patch: <T>(url: string, body: unknown, opts?: { keepalive?: boolean }) =>
+    request<T>("PATCH", url, body, opts),
   put: <T>(url: string, body: unknown) => request<T>("PUT", url, body),
   del: <T>(url: string) => request<T>("DELETE", url),
 };

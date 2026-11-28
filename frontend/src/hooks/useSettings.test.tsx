@@ -28,6 +28,27 @@ function setup() {
   return { qc, bodies, hook };
 }
 
+/** Like `setup`, but every request waits until `answer` settles the oldest one. */
+function held() {
+  const s = setup();
+  const waiting: ((r: Response) => void)[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((_url: string, init: RequestInit) => {
+      s.bodies.push(JSON.parse(String(init.body)));
+      return new Promise<Response>((resolve) => waiting.push(resolve));
+    }),
+  );
+  const answer = (status: number, saved: object = {}) =>
+    waiting.shift()!(
+      new Response(JSON.stringify({ id: "p1", title: "Viejo", running: null, ...saved }), {
+        status,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+  return { ...s, answer };
+}
+
 describe("useSettings", () => {
   afterEach(() => {
     cleanup(); // unmounting saves what is pending: it must still see the stubbed fetch
@@ -97,5 +118,110 @@ describe("useSettings", () => {
       await hook.result.current.flush();
     });
     expect(bodies).toEqual([{ pace: "fast" }]);
+  });
+
+  it("keeps a change made while an earlier one is being saved, and sends them in order", async () => {
+    const { qc, hook, bodies, answer } = held();
+    await act(async () => hook.result.current.set({ people: ["Ana"] }));
+    await act(async () => hook.result.current.set({ title: "Segundo" }));
+    expect(bodies).toEqual([{ people: ["Ana"] }]); // one request at a time
+    await act(async () => answer(200, { people: ["Ana"] }));
+    // the first answer is the stored project, without the second change yet
+    expect(qc.getQueryData<Project>(keys.project("p1"))?.title).toBe("Segundo");
+    expect(bodies).toEqual([{ people: ["Ana"] }, { title: "Segundo" }]);
+    await act(async () => answer(200, { title: "Segundo" }));
+    expect(qc.getQueryData<Project>(keys.project("p1"))?.title).toBe("Segundo");
+  });
+
+  it("does not let a refetch undo what is in the request that is out", async () => {
+    const { qc, hook, answer } = held();
+    await act(async () => hook.result.current.set({ title: "Enviando" }));
+    act(() => {
+      qc.setQueryData(keys.project("p1"), { id: "p1", title: "Viejo" } as unknown as Project);
+    });
+    expect(qc.getQueryData<Project>(keys.project("p1"))?.title).toBe("Enviando");
+    await act(async () => answer(200, { title: "Enviando" }));
+  });
+
+  it("does not bring an older value back when its save fails after a newer one was typed", async () => {
+    const { qc, hook, bodies, answer } = held();
+    await act(async () => hook.result.current.set({ title: "Antiguo" }));
+    await act(async () => hook.result.current.set({ title: "Nuevo" }));
+    await act(async () => answer(500));
+    expect(bodies).toEqual([{ title: "Antiguo" }, { title: "Nuevo" }]);
+    await act(async () => answer(200, { title: "Nuevo" }));
+    expect(qc.getQueryData<Project>(keys.project("p1"))?.title).toBe("Nuevo");
+  });
+
+  it("sends again on flush what a failing save left, and fails if it still cannot", async () => {
+    const { hook, bodies, answer } = held();
+    await act(async () => hook.result.current.set({ title: "Texto" }));
+    let done: Promise<string> = Promise.resolve("");
+    act(() => {
+      done = hook.result.current.flush().then(
+        () => "saved",
+        () => "failed",
+      );
+    });
+    await act(async () => answer(500));
+    await act(async () => answer(500));
+    expect(await done).toBe("failed");
+    expect(bodies).toEqual([{ title: "Texto" }, { title: "Texto" }]);
+    act(() => {
+      done = hook.result.current.flush().then(
+        () => "saved",
+        () => "failed",
+      );
+    });
+    await act(async () => {}); // the request goes out
+    await act(async () => answer(200, { title: "Texto" }));
+    expect(await done).toBe("saved");
+  });
+
+  it("fails a flush asked while a change that gets refused was being saved", async () => {
+    const { hook, bodies, answer } = held();
+    await act(async () => hook.result.current.set({ title: "Demasiado largo" }));
+    let done: Promise<string> = Promise.resolve("");
+    act(() => {
+      done = hook.result.current.flush().then(
+        () => "saved",
+        () => "failed",
+      );
+    });
+    await act(async () => answer(422));
+    expect(await done).toBe("failed");
+    expect(bodies).toHaveLength(1); // a refused change is dropped, not sent again
+    await act(() => hook.result.current.flush()); // nothing left: a later action goes ahead
+  });
+
+  it("keeps typed text that could not be saved when the app goes to the background", async () => {
+    const { hook, bodies, answer } = held();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    act(() => hook.result.current.set({ lyrics: "letra" }, { debounce: true }));
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(async () => answer(500));
+    hidden.mockRestore();
+    act(() => void hook.result.current.flush().catch(() => {}));
+    await act(async () => {});
+    expect(bodies).toEqual([{ lyrics: "letra" }, { lyrics: "letra" }]);
+    await act(async () => answer(200, { lyrics: "letra" }));
+  });
+
+  it("does not leave typed text waiting behind a request when the app goes to the background", async () => {
+    const { hook, bodies, answer } = held();
+    await act(async () => hook.result.current.set({ pace: "fast" }));
+    act(() => hook.result.current.set({ lyrics: "letra" }, { debounce: true }));
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    hidden.mockRestore();
+    // sent at once, without waiting for the first answer, with what that request carries too
+    expect(bodies).toEqual([{ pace: "fast" }, { pace: "fast", lyrics: "letra" }]);
+    await act(async () => answer(200, { pace: "fast" }));
+    await act(async () => answer(200, { pace: "fast", lyrics: "letra" }));
+    await act(async () => answer(200, { pace: "fast", lyrics: "letra" })); // the queued save, as usual
   });
 });

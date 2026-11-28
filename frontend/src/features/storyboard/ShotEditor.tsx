@@ -36,11 +36,11 @@ import { Trans, useTranslation } from "react-i18next";
 import { assetUrl } from "@/api/client";
 import { useHistoryStep } from "@/api/queries";
 import { useUndoToast } from "@/hooks/useUndoToast";
+import { photoDate } from "@/lib/format";
 import { blocksEdits } from "@/lib/jobs";
 import type { Boundary, Plan, Project, Shot } from "@/api/types";
 import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
-import { locale } from "@/i18n";
 import {
   isPortrait,
   isQualityWarning,
@@ -90,8 +90,7 @@ const LOOK_ICON: Record<string, ReactNode> = {
   whole_to_face: <ScanFace className="ico" />,
 };
 
-const fmtDate = (d: string | undefined) =>
-  d ? new Date(d).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" }) : "";
+const fmtDate = (d: string | undefined) => photoDate(d, { day: "numeric", month: "long", year: "numeric" });
 
 export function ShotEditor(props: EditorProps) {
   const {

@@ -183,9 +183,11 @@ def album_assets(album_id):
     """Ids of the photos in an Immich album (their metadata is remembered for scoring)."""
     if not album_id or not UUID_RE.match(album_id):
         return []
-    d = _get(f"/albums/{album_id}")
+    items = _get(f"/albums/{album_id}").get("assets")
+    if items is None:  # Immich 3 no longer lists them in the album: they are searched for
+        items = _metadata_all({"albumIds": [album_id], "type": "IMAGE", "withExif": True})
     out = []
-    for it in d.get("assets", []):
+    for it in items:
         if it.get("type") == "IMAGE" and not it.get("isTrashed"):
             _remember(it)
             out.append(it["id"])

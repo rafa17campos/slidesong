@@ -2,8 +2,10 @@
 
 Restoring is unzipping it over the data folder with the app stopped (see README). Included:
 - each project: project.json, its undo history and its song (optionally the videos made);
-- the learning log and its state (feedback.jsonl, learning.json);
-- the photo scores computed on the GPU (scores.sqlite, copied consistently with SQLite's backup API).
+- the learning log and its state (feedback.jsonl, learning.json), the learned weights (weights.json) and the
+  levels set by hand and corrections removed (tuning.json);
+- the photo scores computed on the GPU (scores.sqlite, copied consistently with SQLite's backup API) and which
+  scorer made them (scorer.json).
 Left out, as they are made again on demand: caches, snippets, photo exports, models and place names.
 """
 import hashlib
@@ -11,12 +13,15 @@ import json
 import sqlite3
 import tempfile
 import zipfile
-from datetime import datetime
 from pathlib import Path
+
+from . import clock
 
 FORMAT = 1
 MANIFEST = "backup-manifest.json"
 PROJECT_FILES = ("project.json", "history.json")
+# of the data folder itself, in a whole backup (beside scores.sqlite)
+WHOLE_FILES = ("feedback.jsonl", "learning.json", "weights.json", "tuning.json", "scorer.json")
 # already compressed: stored as they are
 STORED = {".mp3", ".mp4", ".m4a", ".wav", ".ogg", ".flac", ".aac", ".mov"}
 
@@ -76,7 +81,7 @@ def build(dest: Path, *, data: Path, projects: list[tuple[str, Path]], videos: b
             done.append({"id": pid, "title": p.get("title"), "frozen": bool(p.get("frozen"))})
         if whole:
             with learn_lock:
-                for n in ("feedback.jsonl", "learning.json"):
+                for n in WHOLE_FILES:
                     if (data / n).exists():
                         _add_bytes(zf, (data / n).read_bytes(), n, files)
             if scores_db.exists():
@@ -88,7 +93,7 @@ def build(dest: Path, *, data: Path, projects: list[tuple[str, Path]], videos: b
                     _add(zf, copy, "scores.sqlite", files)
         manifest = {
             "format": FORMAT,
-            "made": datetime.now().isoformat(timespec="seconds"),
+            "made": clock.now(),
             "app": app_version,
             "whole": whole,
             "videos": videos,

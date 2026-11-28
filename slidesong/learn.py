@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import immich, scores, suggest
+from . import clock, immich, scores, suggest
 from . import config
 
 DATA = config.DATA
@@ -36,6 +36,13 @@ MIN_GAIN = 0.05    # learned weights must agree at least 5 points more than the 
                    # "named person" and "line tags" fixes)
 
 _lock = threading.Lock()
+
+
+def _write(path: Path, text: str):
+    """All or nothing: a backup may be reading these files."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
 
 
 # ---------------- logging ----------------
@@ -319,7 +326,7 @@ def learn(projects=(), progress=None):
         bootstrap(projects)
     evs = events()
     prs = pairs_from(evs)
-    status = {"updated": datetime.now().isoformat(timespec="seconds"), "events": len(evs), "pairs": len(prs),
+    status = {"updated": clock.now(), "events": len(evs), "pairs": len(prs),
               "applied": False}
     corrections = sum(1 for e in evs if e["action"] in ("set", "reject"))
     status["corrections"] = corrections
@@ -333,12 +340,12 @@ def learn(projects=(), progress=None):
             learned = {k: round(float(v), 4) for k, v in zip(suggest.FEATURES, fit(X, wt))}
             status["weights"] = learned
             if acc1 >= acc0 + MIN_GAIN:
-                suggest.WEIGHTS_FILE.write_text(json.dumps({"weights": learned, "status": status}, indent=1))
+                _write(suggest.WEIGHTS_FILE, json.dumps({"weights": learned, "status": status}, indent=1))
                 status["applied"] = True
             elif suggest.WEIGHTS_FILE.exists():
                 suggest.WEIGHTS_FILE.unlink()  # learned weights no longer beat the defaults
     status["seconds"] = round(time.time() - t, 1)
-    STATUS.write_text(json.dumps(status, ensure_ascii=False, indent=1))
+    _write(STATUS, json.dumps(status, ensure_ascii=False, indent=1))
     return status
 
 
