@@ -9,6 +9,7 @@ import type { Analysis, Plan, Project } from "@/api/types";
 import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
 import { locale } from "@/i18n";
+import { photoDate } from "@/lib/format";
 import { isQualityWarning } from "@/lib/names";
 import { shotBySlot } from "@/lib/storyboard";
 
@@ -208,11 +209,7 @@ function SheetBody({
             <h3>{t("sheet.data.title")}</h3>
             <dl className="data">
               <dt>{t("sheet.data.date")}</dt>
-              <dd>
-                {a.date
-                  ? new Date(a.date).toLocaleString(locale(), { dateStyle: "long", timeStyle: "short" })
-                  : "?"}
-              </dd>
+              <dd>{photoDate(a.date, { dateStyle: "long", timeStyle: "short" }) || "?"}</dd>
               <dt>{t("sheet.data.place")}</dt>
               <dd>{a.place.length ? a.place.join(", ") : t("sheet.data.noPlace")}</dd>
               {!!a.nearby?.length && (

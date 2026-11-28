@@ -36,7 +36,7 @@ import {
   type Show,
   type Sort,
 } from "@/lib/chooser";
-import { locale } from "@/i18n";
+import { photoDate } from "@/lib/format";
 import { isQualityWarning, SECTION_COLOR, sectionName } from "@/lib/names";
 import { fmtTime, type Group } from "@/lib/storyboard";
 
@@ -46,8 +46,7 @@ const PAGE = 120;
 
 export type ChooserMode = "change" | "pair";
 
-const fmtDay = (d?: string | null) =>
-  d ? new Date(d).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "2-digit" }) : "";
+const fmtDay = (d?: string | null) => photoDate(d, { day: "numeric", month: "short", year: "2-digit" });
 
 /**
  * "Change photo" (and "Second photo"): search or paste an Immich link, the burst on top, filters for dates,
