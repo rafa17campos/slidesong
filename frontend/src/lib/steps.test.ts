@@ -1,7 +1,7 @@
 import type { Project, Slot } from "@/api/types";
 
 import { currentJob, jobTiming } from "./jobs";
-import { initialStep, legacyStepUrl, stepState } from "./steps";
+import { initialStep, stepState } from "./steps";
 
 const slot = (asset: string | null): Slot => ({ start: 0, end: 1, lyric: "", asset });
 
@@ -92,13 +92,5 @@ describe("jobs", () => {
     const old = project({ jobs: { render: { ...job, finished: "2026-11-20T09:50:00" } } });
     expect(currentJob(recent)?.kind).toBe("render");
     expect(currentJob(old)).toBeNull();
-  });
-});
-
-describe("legacyStepUrl", () => {
-  it("sends the old Spanish step addresses to the new ones", () => {
-    expect(legacyStepUrl("p", "montaje", "?plano=3&intercambio=4")).toBe("/p/p/storyboard?shot=3&swap=4");
-    expect(legacyStepUrl("p", "cancion", "")).toBe("/p/p/song");
-    expect(legacyStepUrl("p", "nonsense", "")).toBeNull();
   });
 });

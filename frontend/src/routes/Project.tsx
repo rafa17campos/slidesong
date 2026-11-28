@@ -45,7 +45,7 @@ import { useSettings } from "@/hooks/useSettings";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { locale } from "@/i18n";
 import { blocksEdits, jobLabel } from "@/lib/jobs";
-import { initialStep, isStep, lastStep, legacyStepUrl, rememberStep } from "@/lib/steps";
+import { initialStep, isStep, lastStep, rememberStep } from "@/lib/steps";
 
 export function ProjectRedirect() {
   const { pid = "" } = useParams();
@@ -56,7 +56,13 @@ export function ProjectRedirect() {
   return <Navigate to={`/p/${pid}/${initialStep(data, lastStep(pid))}`} replace />;
 }
 
-export function ProjectPage() {
+/** A page of its own per project: what is being saved or asked about never carries over to the next one. */
+export function ProjectRoute() {
+  const { pid } = useParams();
+  return <ProjectPage key={pid} />;
+}
+
+function ProjectPage() {
   const { pid = "", step } = useParams();
   const { t } = useTranslation(["project", "common"]);
   const { data: p, error, refetch } = useProject(pid);
@@ -102,8 +108,14 @@ export function ProjectPage() {
   }, [saveError, toast, t]);
 
   const undoRedo = async (dir: "undo" | "redo"): Promise<void> => {
-    // what was just typed is saved first, so undo takes back the latest change and not the one before it
-    await settings.flush().catch(() => {});
+    // what was just typed is saved first, so undo takes back the latest change and not the one before it;
+    // if it cannot be saved, undoing would take back that earlier one: don't
+    try {
+      await settings.flush();
+    } catch (e) {
+      toast({ text: (e as Error).message, tone: "error" });
+      return;
+    }
     history.mutate(dir, {
       onSuccess: (r) =>
         toast({
@@ -221,8 +233,7 @@ export function ProjectPage() {
     };
   }, [p, plan, settings, start, toast, ask, qc, quality, t]);
 
-  if (!isStep(step))
-    return <Navigate to={legacyStepUrl(pid, step, window.location.search) ?? `/p/${pid}`} replace />;
+  if (!isStep(step)) return <Navigate to={`/p/${pid}`} replace />;
   // only when there is nothing to show: a failed background refresh must not wipe the page (dialogs, typing)
   if (error && !p) return <p className="page danger-text">{error.message}</p>;
   if (!p || !ctx) return <p className="page muted">{t("common:loading")}</p>;

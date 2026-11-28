@@ -285,12 +285,3 @@ def test_exchange_moves_photo_choices(monkeypatch, tmp_path):
     assert (s0["lyric"], s1["lyric"]) == ("uno", "dos")                      # the lyric stays with the shot
     assert r["shot_overrides"] == {"1": "tilt"} and r["move"] == {"0": 0.5}  # the photo's choices travel
     assert r["transition_overrides"] == {"0": "fade"} and s0["locked"] and s1["locked"]
-
-
-def test_old_setting_names_still_work(monkeypatch):
-    from slidesong import config
-    monkeypatch.delenv("SLIDESONG_VCODEC", raising=False)
-    monkeypatch.setenv("MONTAJE_VCODEC", "h264_nvenc")  # before the rename
-    assert config.env("VCODEC") == "h264_nvenc"
-    monkeypatch.setenv("SLIDESONG_VCODEC", "libx264")
-    assert config.env("VCODEC") == "libx264"
