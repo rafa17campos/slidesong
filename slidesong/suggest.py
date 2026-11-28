@@ -788,7 +788,10 @@ def _merge(a, b):
         return a
     if not a[0]:
         return b
-    emb = None if a[3] is None or b[3] is None else np.vstack([a[3], b[3]])
+    emb = None
+    if a[3] is not None or b[3] is not None:  # photos without vectors get zeros, as single missing ones do
+        dim = (a[3] if a[3] is not None else b[3]).shape[1]
+        emb = np.vstack([x[3] if x[3] is not None else np.zeros((len(x[0]), dim), np.float32) for x in (a, b)])
     return a[0] + b[0], a[1] + b[1], np.concatenate([a[2], b[2]]), emb
 
 

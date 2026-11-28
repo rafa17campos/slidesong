@@ -365,12 +365,12 @@ export interface Analysis {
   lyric_ai?: LineAI | null;
 }
 
-/** GET /api/projects/{pid}/coverage */
 export interface ImmichStatus {
   /** why Immich cannot be used right now; null: it can */
   problem: "unreachable" | "key" | "permission" | "error" | null;
 }
 
+/** GET /api/projects/{pid}/coverage */
 export interface Coverage {
   pool: number; // candidate photos of the project's filters
   pending: number; // of them, not analysed on the GPU yet (no quality scores or no RAM++ tags)

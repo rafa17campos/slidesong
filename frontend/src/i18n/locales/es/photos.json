@@ -60,7 +60,7 @@
       "title": "No proponerlas nunca",
       "desc": "Ni en sugerencias ni al cambiar foto (puedes ponerlas a mano)."
     },
-    "unavailable": "<b>Sin análisis de fotos no se reconoce ninguna como sensible</b>, elijas lo que elijas aquí: revisa tú el montaje. El análisis necesita el worker con GPU (opcional)."
+    "unavailable": "<b>No hay análisis de fotos configurado, así que las fotos nuevas no se reconocen como sensibles</b>, elijas lo que elijas aquí: revisa tú el montaje. El análisis necesita el worker con GPU (opcional)."
   },
   "how": {
     "title": "Cómo se cuenta"

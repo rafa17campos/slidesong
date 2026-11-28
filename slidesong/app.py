@@ -37,14 +37,15 @@ LOCAL_NAME = config.env("LOCAL_NAME", "this server")  # shown in the UI when a j
 
 def make_data_folder(projects: Path):
     """The data folder, or a plain word on why it cannot be used (a bind mount Docker made is root's)."""
+    why = ""
     try:
         projects.mkdir(parents=True, exist_ok=True)
         writable = os.access(projects, os.W_OK)
-    except PermissionError:
-        writable = False
+    except OSError as e:  # not allowed, a read-only mount, a file in the way…
+        writable, why = False, f" ({e.strerror})"
     if not writable:
         user = f"{os.getuid()}:{os.getgid()}" if hasattr(os, "getuid") else "this user"
-        raise SystemExit(f"Slidesong cannot write in its data folder ({projects.parent}) as user {user}. With Docker: "
+        raise SystemExit(f"Slidesong cannot write in its data folder ({projects.parent}) as user {user}{why}. With Docker: "
                          "create the folder before starting (mkdir -p data) and give it to that user "
                          f"(sudo chown -R {user} data), or set PUID and PGID in .env to its owner.")
 

@@ -60,7 +60,7 @@
       "title": "Never suggest them",
       "desc": "Not in suggestions or when changing a photo (you can still add them by hand)."
     },
-    "unavailable": "<b>Without photo analysis no photo is recognised as sensitive</b>, whatever you choose here: check the storyboard yourself. The analysis needs the optional GPU worker."
+    "unavailable": "<b>No photo analysis is set up, so new photos are not recognised as sensitive</b>, whatever you choose here: check the storyboard yourself. The analysis needs the optional GPU worker."
   },
   "how": {
     "title": "Storytelling"

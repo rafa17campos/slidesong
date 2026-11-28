@@ -58,6 +58,8 @@ def problem() -> str | None:
                                         ("POST", "/search/metadata", {"json": {"size": 1}}, "assets")):
             r = _client.request(method, path, timeout=8, **kw)
             if r.status_code != 200:
+                if r.status_code >= 500:  # Immich, or the proxy in front of it, is down or restarting
+                    return "unreachable"
                 return {401: "key", 403: "permission"}.get(r.status_code, "error")
             if field not in r.json():
                 return "error"
@@ -345,7 +347,9 @@ def vectors(asset_ids):
     except Exception as e:  # no vectors: the app keeps working
         print("vectors unavailable:", e)
         return None
-    dim = len(parse_vec(next(iter(got.values())))) if got else 1152
+    if not got:
+        return None  # none processed yet: their size (the model's) is not known
+    dim = len(parse_vec(next(iter(got.values()))))
     emb = np.zeros((len(asset_ids), dim), np.float32)
     for k, a in enumerate(asset_ids):
         if a in got:

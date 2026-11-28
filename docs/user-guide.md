@@ -58,7 +58,7 @@ The panel on the right sums up the video (shots with a photo, pinned, videos, wa
 photos**: how many there are and how many are analysed on the GPU (quality and tags). If you change settings after
 suggesting, it reminds you: **Suggest again** keeps the photos you pinned and may change the rest.
 
-While a long step runs, the bar at the bottom shows its progress and lets you cancel it.
+While a long step runs, a bar under the title shows its progress and lets you cancel it.
 
 ## ③ Storyboard
 Every shot as a card, grouped by the parts of the song, with its line. Click (or tap) a shot to open it in the editor

@@ -62,7 +62,7 @@ El panel de la derecha resume el vídeo (planos con foto, fijadas, vídeos, avis
 cuántas hay y cuántas están analizadas con la GPU (calidad y etiquetas). Si cambias ajustes después de sugerir, te
 lo recuerda: **Volver a sugerir** respeta las fotos que fijaste y puede cambiar las demás.
 
-Mientras dura un paso largo, la barra de abajo enseña cómo va y permite cancelarlo.
+Mientras dura un paso largo, una barra bajo el título enseña cómo va y permite cancelarlo.
 
 ## ③ Montaje
 Todos los planos en tarjetas, agrupados por partes de la canción, con su frase. Pulsa un plano para abrirlo en el

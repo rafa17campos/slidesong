@@ -55,8 +55,8 @@ recognised as sensitive** (swimwear, shirtless…); transcribing and rendering a
 `asset.download`, `album.read`, `person.read`, `face.read`. Set `IMMICH_URL` and `IMMICH_API_KEY`.
 
 ### Better matching with Immich's CLIP vectors (optional)
-Without it the app works, with simpler suggestions: photos are matched with the lyrics through people, places, dates
-and tags, not by what they show. With it, Slidesong compares the vectors Immich already computed with each line.
+Without it the app works, with simpler suggestions: photos are matched with the lyrics through people, places and dates
+(and tags, with photo analysis), not by what they show. With it, Slidesong compares the vectors Immich already computed with each line.
 It takes three things:
 
 1. A Postgres role that can only read the vectors. Vectors are only read for photos the API already returned, so
