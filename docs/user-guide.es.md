@@ -45,18 +45,24 @@ Qué fotos puede usar la app y cómo se cuenta la historia. Luego, **Sugerir fot
   *proponer y avisar*, *evitarlas* (solo si no hay nada mejor) o *no proponerlas nunca*.
 - **Ritmo**: *pausado* (frases cortas comparten foto), *normal* (más o menos una foto por frase), *rápido* (dos por
   frase).
-- **Orden de las fotos**: *por fecha, flexible* (una foto puede moverse unos días para encajar mejor), *estricto* o
-  *libre*.
+- **Orden de las fotos**: *por fecha, flexible* (una foto puede moverse unos días para encajar mejor; *Margen de
+  fechas* dice cuántos, o *Otro…* para poner los que quieras), *estricto* o *libre*.
 - **Movimiento de cámara**: *tranquilo*, *normal* o *dinámico*.
 - **Vídeos**: sin vídeos, algunos (≈ 15 % de los planos) o bastantes (≈ 35 %): trozos cortos de tus vídeos de
   Immich, sin sonido.
 - **Texto al empezar** sobre el primer plano, y **Subtítulos**: no, todas las frases o las que elijas.
 - **Aprendizaje**: usar lo que la app ha aprendido de tus correcciones, o empezar desde cero en este proyecto.
   **Ajustes de este proyecto** afina cuánto cuenta cada cosa aquí.
+- **Quitadas de este vídeo**: las fotos que sacaste con *No usar*; toca una para recuperarla.
+
+La calidad de las fotos y el aviso de foto sensible necesitan el análisis de fotos del worker con GPU, que es
+opcional. Sin él no se reconoce ninguna foto como sensible: revisa tú el montaje.
 
 El panel de la derecha resume el vídeo (planos con foto, fijadas, vídeos, avisos) y las **fotos candidatas**:
 cuántas hay y cuántas están analizadas con la GPU (calidad y etiquetas). Si cambias ajustes después de sugerir, te
 lo recuerda: **Volver a sugerir** respeta las fotos que fijaste y puede cambiar las demás.
+
+Mientras dura un paso largo, la barra de abajo enseña cómo va y permite cancelarlo.
 
 ## ③ Montaje
 Todos los planos en tarjetas, agrupados por partes de la canción, con su frase. Pulsa un plano para abrirlo en el
@@ -81,7 +87,9 @@ editor (un panel lateral en el ordenador, la pantalla entera en el móvil).
   de la que tiene la foto). Las fotos de álbum llevan un texto a mano (mes y año por defecto; puedes escribir el
   tuyo).
 - **Transición** al plano siguiente: automática (con su motivo) o la que elijas.
-- **Ficha de la foto**: fecha, lugar, personas, lo que ve la IA y su calidad.
+- **Ficha de la foto**: fecha, lugar, personas, lo que ve la IA y su calidad. En un vídeo, reprodúcelo y usa *Empezar
+  aquí* para elegir el trozo que usa el plano.
+- **Subtítulo en este plano** (con «Subtítulos: Elegidas»): escribe en el vídeo las frases del plano.
 - **Más**: deshacer / rehacer y otras acciones.
 
 **Cambiar foto (el selector)**

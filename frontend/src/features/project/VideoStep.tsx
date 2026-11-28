@@ -246,11 +246,13 @@ export function VideoStep() {
             <p className="text-caption muted" style={{ margin: "8px 2px 0", textAlign: "center" }}>
               {busy
                 ? t("worker.busy")
-                : worker && !worker.online
-                  ? t("worker.offline", { name: worker.name })
-                  : worker?.busy
-                    ? t("worker.occupied", { name: worker.name })
-                    : t("worker.runsOn", { name: worker?.name ?? t("worker.fallbackName") })}
+                : worker && !worker.configured
+                  ? t("worker.none")
+                  : worker && !worker.online
+                    ? t("worker.offline", { name: worker.name })
+                    : worker?.busy
+                      ? t("worker.occupied", { name: worker.name })
+                      : t("worker.runsOn", { name: worker?.name ?? t("worker.fallbackName") })}
             </p>
           </section>
           <section className="card-default p-6" id="v-exp-card" aria-labelledby="v-exp">

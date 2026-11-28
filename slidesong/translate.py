@@ -34,8 +34,12 @@ def _load(name):
 
 
 def _model_for(lang):
-    """The Spanish-only model is used for Spanish only; NLLB for every other language."""
-    return DEFAULT if (lang or "es") == "es" else "nllb"
+    """The Spanish-only model is used for Spanish only; NLLB for every other language. For Spanish, the one asked
+    for (SLIDESONG_TRANSLATOR, else NLLB), or the other when only that one is installed."""
+    if (lang or "es") != "es":
+        return "nllb"
+    want = DEFAULT if DEFAULT in MODELS else "nllb"
+    return next((n for n in (want, *MODELS) if (MODELS[n] / "model.bin").exists()), want)
 
 
 def available(name=None, lang=None):

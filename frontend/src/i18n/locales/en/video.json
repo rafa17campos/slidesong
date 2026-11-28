@@ -46,11 +46,12 @@
     "offline": "{{name}} is off: it'll run here, much slower than these times.",
     "occupied": "{{name}} is busy with something else: the video will wait until it's done.",
     "runsOn": "Runs on {{name}} (times are based on it).",
-    "fallbackName": "the GPU computer"
+    "fallbackName": "the GPU computer",
+    "none": "These times are with a GPU computer (optional; none is set up): here it takes considerably longer."
   },
   "export": {
     "title": "Export for editing",
-    "body": "A zip with one video per shot (with its movement), the original photos, the song and the timeline for DaVinci Resolve, Premiere, Final Cut or Kdenlive.",
+    "body": "A zip with one video per shot (with its movement), the original photos, the song and the timeline for DaVinci Resolve, Premiere or Kdenlive.",
     "button": "Export editable project"
   },
   "files": {

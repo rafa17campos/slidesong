@@ -1,4 +1,4 @@
-"""Export a project for editing in another app (DaVinci Resolve, Premiere, Final Cut, Kdenlive...).
+"""Export a project for editing in another app (DaVinci Resolve, Premiere, Kdenlive...).
 
 The package (a zip) holds one video file per shot with its camera move already done (plus half a second of
 handle at each end, so the editor can lay its own transitions), the original photos, the song and the timeline

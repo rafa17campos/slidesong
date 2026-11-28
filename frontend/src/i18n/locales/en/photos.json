@@ -59,7 +59,8 @@
     "never": {
       "title": "Never suggest them",
       "desc": "Not in suggestions or when changing a photo (you can still add them by hand)."
-    }
+    },
+    "unavailable": "<b>Without photo analysis no photo is recognised as sensitive</b>, whatever you choose here: check the storyboard yourself. The analysis needs the optional GPU worker."
   },
   "how": {
     "title": "Storytelling"
@@ -190,6 +191,7 @@
     "offline": "<b>{{name}} is off: {{n, number}} not analyzed.</b> Those photos may show up without the sensitive photo warning, and their quality (eyes, smile, focus) doesn't count when choosing. Turn it on and they'll be analyzed on their own.",
     "note": "Quality, faces and tags (that's where the sensitive photo warnings come from).",
     "analyzingNow": "Analyzing now.",
-    "onSuggest": "Anything left gets done when you suggest."
+    "onSuggest": "Anything left gets done when you suggest.",
+    "noAnalysis": "No photo analysis is set up (the optional GPU worker), so photo quality doesn't count when choosing."
   }
 }

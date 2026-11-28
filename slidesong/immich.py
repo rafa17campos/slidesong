@@ -50,6 +50,24 @@ def parse_date(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
 
 
+def problem() -> str | None:
+    """Why Immich cannot be used right now (None: it can): "unreachable", "key" (refused), "permission" (the key
+    lacks one it needs) or "error" (something else answered)."""
+    try:
+        for method, path, kw, field in (("GET", "/people", {"params": {"page": 1, "size": 1}}, "people"),
+                                        ("POST", "/search/metadata", {"json": {"size": 1}}, "assets")):
+            r = _client.request(method, path, timeout=8, **kw)
+            if r.status_code != 200:
+                return {401: "key", 403: "permission"}.get(r.status_code, "error")
+            if field not in r.json():
+                return "error"
+    except httpx.HTTPError:
+        return "unreachable"
+    except (ValueError, TypeError):
+        return "error"
+    return None
+
+
 # ---------- metadata cache (filled by searches) ----------
 _info: dict[str, dict] = {}
 _info_lock = threading.Lock()
@@ -338,6 +356,22 @@ def vectors(asset_ids):
 
 def parse_vec(s: str) -> np.ndarray:
     return np.array(s.strip("[]").split(","), dtype=np.float32)
+
+
+_mismatch_said = set()
+
+
+def same_model(text_vec, dim: int) -> bool:
+    """Whether a text embedding can be compared with Immich's stored vectors of `dim` values: they must come from
+    the same CLIP model (only a different size can be told apart). Says so in the log once when not."""
+    if len(text_vec) == dim:
+        return True
+    if dim not in _mismatch_said:
+        _mismatch_said.add(dim)
+        print(f"Immich's photo vectors have {dim} values and the text model asked for ({CLIP_MODEL}) gives "
+              f"{len(text_vec)}: photos are not matched with texts. Set IMMICH_CLIP_MODEL to the model of Immich's "
+              "Smart Search.")
+    return False
 
 
 # ---------- ML: text embeddings ----------

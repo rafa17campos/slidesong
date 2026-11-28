@@ -33,7 +33,23 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = config.DATA
 PROJECTS = DATA / "projects"
 LOCAL_NAME = config.env("LOCAL_NAME", "this server")  # shown in the UI when a job runs here
-PROJECTS.mkdir(parents=True, exist_ok=True)
+
+
+def make_data_folder(projects: Path):
+    """The data folder, or a plain word on why it cannot be used (a bind mount Docker made is root's)."""
+    try:
+        projects.mkdir(parents=True, exist_ok=True)
+        writable = os.access(projects, os.W_OK)
+    except PermissionError:
+        writable = False
+    if not writable:
+        user = f"{os.getuid()}:{os.getgid()}" if hasattr(os, "getuid") else "this user"
+        raise SystemExit(f"Slidesong cannot write in its data folder ({projects.parent}) as user {user}. With Docker: "
+                         "create the folder before starting (mkdir -p data) and give it to that user "
+                         f"(sudo chown -R {user} data), or set PUID and PGID in .env to its owner.")
+
+
+make_data_folder(PROJECTS)
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -966,9 +982,9 @@ def api_coverage(pid: str):
     other = insights.status()
     if other is not None and not w:  # the other app drives its own worker: it can analyse when that one is on
         return {"pool": len(ids), "pending": len(pending), "worker": bool(other.get("workerOnline")),
-                "name": localize(remote.NAME), "can_analyse": bool(other.get("workerOnline"))}
+                "name": localize(remote.NAME), "can_analyse": bool(other.get("workerOnline")), "configured": True}
     return {"pool": len(ids), "pending": len(pending), "worker": bool(w), "name": localize(remote.NAME),
-            "can_analyse": bool(w.get("scorer") and w.get("tagger"))}
+            "can_analyse": bool(w.get("scorer") and w.get("tagger")), "configured": analysis_configured()}
 
 
 class Freeze(BaseModel):
@@ -1142,7 +1158,19 @@ def api_backup(videos: bool = False, project: str | None = None):
 @app.get("/api/worker")
 def api_worker():
     h = remote.health()
-    return {"name": localize(remote.NAME), "online": bool(h), "busy": bool(h and h.get("busy")), "info": h}
+    return {"name": localize(remote.NAME), "online": bool(h), "busy": bool(h and h.get("busy")), "info": h,
+            # whether there is one at all (it is optional), and whether anything gives the photo scores and tags
+            "configured": remote.configured(), "analysis": analysis_configured()}
+
+
+def analysis_configured():
+    return remote.configured() or insights.configured()
+
+
+@app.get("/api/immich")
+def api_immich():
+    """Why Immich cannot be used right now, for the page to say so (None: it can)."""
+    return {"problem": immich.problem()}
 
 
 @app.delete("/api/projects/{pid}")

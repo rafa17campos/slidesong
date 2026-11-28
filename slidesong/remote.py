@@ -31,9 +31,13 @@ class Cancelled(Exception):
     """The user cancelled the job (raised from progress callbacks)."""
 
 
+def configured() -> bool:
+    return bool(URL and TOKEN)
+
+
 def health() -> dict | None:
     """The worker's /health (with `busy`), or None when it does not answer."""
-    if not URL or not TOKEN:
+    if not configured():
         return None
     try:
         r = httpx.get(URL + "/health", timeout=1.5)

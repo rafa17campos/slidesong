@@ -1,12 +1,12 @@
 # Slidesong: Immich photos + songs -> videos. Meant for a home network (no login yet).
-# Immich via the API (read-only key) + smart_search vectors through a read-only role (that table only).
+# Immich via the API (read-only key) and, optionally, its smart_search vectors through a read-only role.
 services:
   slidesong:
     build: .
     image: slidesong:local
     container_name: slidesong
     restart: unless-stopped
-    user: "1000:1000"
+    user: "${PUID:-1000}:${PGID:-1000}"   # the owner of the data folder (set them in .env)
     network_mode: host          # reach Immich (API, Postgres) and its ML service on the host network
     env_file: secrets.env       # IMMICH_*, worker URL/token (mode 600, not in git)
     environment:

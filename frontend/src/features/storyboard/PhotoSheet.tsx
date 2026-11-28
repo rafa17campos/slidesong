@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { api, assetUrl } from "@/api/client";
-import { useConfig } from "@/api/queries";
+import { useConfig, useWorker } from "@/api/queries";
 import type { Analysis, Plan, Project } from "@/api/types";
 import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
@@ -73,6 +73,7 @@ function SheetBody({
   readOnly: boolean;
 }) {
   const { t } = useTranslation("storyboard");
+  const { data: worker } = useWorker();
   const { id, slot } = target;
   const { data: a, error } = useQuery({
     queryKey: ["analysis", p.id, id, slot],
@@ -254,7 +255,7 @@ function SheetBody({
           </section>
         )}
 
-        {a && (
+        {a && (a.scores || worker?.analysis !== false) && (
           <section>
             <h3>{t("sheet.gpu.title")}</h3>
             {a.scores ? (

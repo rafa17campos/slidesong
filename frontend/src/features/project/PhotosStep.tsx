@@ -20,7 +20,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
 import { api, assetUrl } from "@/api/client";
-import { applyProject, useAlbums, useCoverage, usePeople } from "@/api/queries";
+import { applyProject, useAlbums, useCoverage, usePeople, useWorker } from "@/api/queries";
 import type { Motion, Order, Pace, Project, Sensitive, Subtitles, VideosMode } from "@/api/types";
 import { useConfirm } from "@/components/ui/Confirm";
 import { ProjectTuning } from "@/features/learning/ProjectTuning";
@@ -134,6 +134,7 @@ export function PhotosStep() {
   const { t } = useTranslation("photos");
   const { project: p, plan, settings, suggest, busy, frozen, readOnly } = useProjectCtx();
   const set = settings.set;
+  const { data: worker } = useWorker();
   const [ask, confirmDialog] = useConfirm();
   const [tuning, setTuning] = useState(false);
   const photos = p.slots.filter((s) => s.asset).length;
@@ -276,6 +277,14 @@ export function PhotosStep() {
                 components={{ icon: <TriangleAlert className="ico ico-sm warn-text" aria-hidden /> }}
               />
             </p>
+            {worker && !worker.analysis && (
+              <div className="callout warn" style={{ marginBottom: 12 }}>
+                <TriangleAlert className="ico" aria-hidden />
+                <div>
+                  <Trans t={t} i18nKey="sensitive.unavailable" components={{ b: <b /> }} />
+                </div>
+              </div>
+            )}
             <Cards<Sensitive>
               label={t("sensitive.title")}
               value={(p.shirtless as Sensitive) ?? "show"}
@@ -850,6 +859,21 @@ function Candidates({ project: p }: { project: Project }) {
       </section>
     );
   if (!c?.pool && !prep) return null;
+  // nothing set up to analyse them (it is optional): no progress to show and nothing to switch on
+  if (c && !c.configured && c.pending > 0 && !prep)
+    return (
+      <section className="card-default p-5" aria-labelledby="f-pool">
+        <div className="card-head" style={{ marginBottom: 8 }}>
+          <h3 id="f-pool">{t("pool.title")}</h3>
+        </div>
+        <div className="text-small">
+          <Trans t={t} i18nKey="pool.total" count={c.pool} components={{ b: <b className="tnum" /> }} />
+        </div>
+        <p className="text-caption muted" style={{ margin: "8px 0 0" }}>
+          {t("pool.noAnalysis")}
+        </p>
+      </section>
+    );
   const total = prep?.total ?? c?.pool ?? 0;
   const done = prep ? (prep.done ?? 0) : Math.max(0, (c?.pool ?? 0) - (c?.pending ?? 0));
   const offline = !!c && c.pending > 0 && !c.can_analyse && !prep;

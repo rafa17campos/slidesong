@@ -281,6 +281,10 @@ export interface WorkerStatus {
   online: boolean;
   /** on, but working on something else (the job will wait for it) */
   busy?: boolean;
+  /** there is a worker set up at all (it is optional) */
+  configured: boolean;
+  /** something gives the photo quality scores and tags (the worker, or another service) */
+  analysis: boolean;
   info: Record<string, unknown> | null;
 }
 
@@ -362,12 +366,18 @@ export interface Analysis {
 }
 
 /** GET /api/projects/{pid}/coverage */
+export interface ImmichStatus {
+  /** why Immich cannot be used right now; null: it can */
+  problem: "unreachable" | "key" | "permission" | "error" | null;
+}
+
 export interface Coverage {
   pool: number; // candidate photos of the project's filters
   pending: number; // of them, not analysed on the GPU yet (no quality scores or no RAM++ tags)
   worker: boolean; // the GPU worker answers
   name: string;
   can_analyse: boolean; // and it has the scorer and the tagger
+  configured: boolean; // something is set up to analyse photos at all
 }
 
 export interface BackupInfo {

@@ -410,6 +410,8 @@ class Pool:
 
     def __init__(self, ids, dates, favs, emb, project_people, theme, album=(), video_mode="some", weights=None,
                  avoid=None, lang=None, text_lang=None):
+        if emb is not None and not immich.same_model(immich.text_embedding(*JUNK), emb.shape[1]):
+            emb = None  # vectors of another model: no text matching (photos still compare with each other)
         self.ids, self.dates, self.favs, self.emb = ids, dates, favs, emb
         self.w = weights or current_weights()
         self.video_bonus = VIDEO_MODES.get(video_mode, VIDEO_MODES["some"])[0]
@@ -659,7 +661,6 @@ def suggest(project, progress=None, score_missing=None):
     ids, dates, favs, emb = _merge((ids, dates, favs, emb), immich.assets_by_ids([a for a in album if a not in set(ids)]))
     if not ids:
         raise RuntimeError("No photos with those filters")
-    project["vectors"] = emb is not None
     excluded = set(project.get("excluded", []))
     if progress:
         progress(0.2)
@@ -667,6 +668,7 @@ def suggest(project, progress=None, score_missing=None):
                 weights=project_weights(project), avoid=project.get("avoid"),
                 lang=lyrics_language(project), text_lang=project.get("language"))
     pool.shirtless_mode = project.get("shirtless") or "show"
+    project["vectors"] = pool.emb is not None
 
     locked_ids = {s["asset"] for s in slots if s.get("locked") and s.get("asset")}
     keep = [k for k, a in enumerate(ids) if a not in excluded or a in locked_ids]
