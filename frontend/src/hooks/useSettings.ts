@@ -131,14 +131,8 @@ export function useSettings(pid: string) {
   );
 
   useEffect(() => {
-    // the app going to the background (a phone may kill it there without notice) or leaving this project in the
-    // app: save now, the usual way, so a failure is kept and retried
-    const save = () => void flush().catch(() => {});
-    const onVisibility = () => {
-      if (document.hidden) save();
-    };
-    // the page itself going away: one last request that outlives it, with all the server may not have
-    const onPageHide = () => {
+    // one request that outlives the page, with all the server may not have
+    const sendLast = () => {
       const body = unsaved();
       if (!Object.keys(body).length) return;
       void fetch(`/api/projects/${pid}`, {
@@ -148,12 +142,22 @@ export function useSettings(pid: string) {
         keepalive: true,
       }).catch(() => {});
     };
+    // save now, the usual way, so that a failure is kept for the next save while this page is open
+    const save = () => void flush().catch(() => {});
+    // the app going to the background: a phone may kill it there without notice
+    const onVisibility = () => {
+      if (!document.hidden) return;
+      // with a request already out, the usual save would wait for it, maybe for ever: send everything now too
+      if (Object.keys(sending.current).length) sendLast();
+      save();
+    };
+    const onPageHide = sendLast; // the page itself going away
     window.addEventListener("pagehide", onPageHide);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibility);
-      save();
+      save(); // leaving this project in the app (if it fails now, nothing retries it)
     };
   }, [pid, flush, unsaved]);
 

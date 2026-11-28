@@ -28,3 +28,13 @@ def test_a_project_as_the_page_gets_it():
         assert _offset(got) is not None
     assert "finished" not in q["jobs"]["render"]
     assert p["renders"][0]["created"] == at and p["jobs"]["render"]["started"] == at  # the stored one is not touched
+
+
+def test_learning_dates_have_the_offset_and_ts_stays_as_stored(monkeypatch):
+    from slidesong import app as A, learn
+    ts = "2026-07-01T00:30:00.123456"
+    monkeypatch.setattr(learn, "events", lambda: [{"ts": ts, "project": "p", "slot": 0, "action": "set"}])
+    monkeypatch.setattr(learn, "status", lambda: {"updated": "2026-07-01T00:30:00"})
+    e = A.api_learning_events()["events"][0]
+    assert e["ts"] == ts and _offset(e["when"]) is not None
+    assert _offset(A.api_learning()["updated"]) is not None

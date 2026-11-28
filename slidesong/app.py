@@ -799,7 +799,12 @@ def relearn_later(force=False):
 
 @app.get("/api/learning")
 def api_learning():
-    return {**learn.status(), "running": _learning.locked()}
+    return {**_learning_status(), "running": _learning.locked()}
+
+
+def _learning_status():
+    st = learn.status()
+    return {**st, "updated": clock.aware(st["updated"])} if st.get("updated") else st
 
 
 def _check_levels(levels: dict):
@@ -812,9 +817,7 @@ def _check_levels(levels: dict):
 def api_learning_detail():
     """Everything the «Learning» page shows: each signal with its hand-tuned default, what learning would
     make of it, the level set by hand; and the projects with how many corrections each has given."""
-    st = learn.status()
-    if st.get("updated"):
-        st = {**st, "updated": clock.aware(st["updated"])}
+    st = _learning_status()
     learned = st.get("weights") or {}
     levels = suggest.tuning()["levels"]
     evs = learn.events()
@@ -857,7 +860,7 @@ def api_learning_events(project: str | None = None, accepted: bool = False, offs
     evs.reverse()
     page = evs[max(0, offset):max(0, offset) + max(1, min(limit, 100))]
     return {"total": len(evs), "events": [
-        {"ts": e.get("ts"), "project": e.get("project"), "title": titles.get(e.get("project")),
+        {"ts": e.get("ts"), "when": clock.aware(e.get("ts")), "project": e.get("project"), "title": titles.get(e.get("project")),
          "slot": e.get("slot"), "action": e["action"], "source": e.get("source"), "new": e.get("new"),
          "old": e.get("old"), "lyric": (e.get("cue") or {}).get("lyric")} for e in page]}
 

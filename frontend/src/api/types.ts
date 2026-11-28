@@ -408,7 +408,8 @@ export interface LearningDetail {
 }
 
 export interface LearningEvent {
-  ts: string;
+  ts: string; // identifies it
+  when: string; // the same moment with its offset, to show it
   project: string;
   title: string | null;
   slot: number;

@@ -208,4 +208,20 @@ describe("useSettings", () => {
     expect(bodies).toEqual([{ lyrics: "letra" }, { lyrics: "letra" }]);
     await act(async () => answer(200, { lyrics: "letra" }));
   });
+
+  it("does not leave typed text waiting behind a request when the app goes to the background", async () => {
+    const { hook, bodies, answer } = held();
+    await act(async () => hook.result.current.set({ pace: "fast" }));
+    act(() => hook.result.current.set({ lyrics: "letra" }, { debounce: true }));
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    hidden.mockRestore();
+    // sent at once, without waiting for the first answer, with what that request carries too
+    expect(bodies).toEqual([{ pace: "fast" }, { pace: "fast", lyrics: "letra" }]);
+    await act(async () => answer(200, { pace: "fast" }));
+    await act(async () => answer(200, { pace: "fast", lyrics: "letra" }));
+    await act(async () => answer(200, { pace: "fast", lyrics: "letra" })); // the queued save, as usual
+  });
 });

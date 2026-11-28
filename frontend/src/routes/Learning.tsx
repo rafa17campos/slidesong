@@ -436,7 +436,7 @@ function Corrections({ projects, onChanged }: { projects: LearningProject[]; onC
                   .filter(Boolean)
                   .join(" ")}{" "}
                 · {e.title ?? t("events.deletedProject")} · {t("events.shot", { n: e.slot + 1 })} ·{" "}
-                {day(e.ts)}
+                {day(e.when)}
               </div>
             </div>
             <button
