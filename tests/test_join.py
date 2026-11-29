@@ -88,3 +88,48 @@ def test_video_hash_sees_the_join():
     before = A.video_hash({"slots": s})
     s[1]["join"] = True
     assert A.video_hash({"slots": s}) != before
+
+
+def test_other_actions_refused_on_a_joined_shot(tmp_path, client):  # noqa: F811
+    pid = _project(tmp_path, slots=_slots(3))
+    client.post(f"/api/projects/{pid}/slots/1/join", json={"on": True})
+    for action in ("reject", "lock", "unlock", "clip"):
+        assert client.post(f"/api/projects/{pid}/slots/1", json={"action": action}).status_code == 409
+    assert A.load(pid)["slots"][1]["asset"] is None
+
+
+def test_own_split_avoids_the_image_on_screen_before(tmp_path, client):  # noqa: F811
+    s = _slots(4)
+    s[2].update(join=True, asset=None, alts=[P[0]])
+    s[3].update(join=True, asset=None, alts=[P[0]])
+    s[1]["asset"] = P[0]
+    pid = _project(tmp_path, slots=s, source="own", images=[P[0], P[4]])
+    r = client.post(f"/api/projects/{pid}/slots/3/join", json={"on": False}).json()
+    assert r["slots"][3]["asset"] == P[4]  # shots 2-3 show P0 just before
+
+
+def test_new_pace_keeps_the_joins():
+    from slidesong import analyze
+    old = _slots(4)
+    old[1].update(join=True, asset=None)
+    old[2].update(join=True, asset=None)
+    new = [{"start": 0, "end": 2}, {"start": 2, "end": 5}, {"start": 5, "end": 9}, {"start": 9, "end": 12}]
+    analyze.carry_over(old, new)
+    assert [n.get("asset") for n in new][:1] == [P[0]] and [bool(n.get("join")) for n in new] == [False, True, True, False]
+
+
+def test_suggest_treats_a_joined_run_as_one_shot(monkeypatch):
+    from slidesong import suggest
+    seen = {}
+
+    def fake(project, progress=None, score_missing=None):
+        seen["slots"] = [dict(s) for s in project["slots"]]
+        for k, s in enumerate(project["slots"]):
+            s.update(asset=P[k], alts=[], why={})
+    monkeypatch.setattr(suggest, "_suggest", fake)
+    s = _slots(3)
+    s[1].update(join=True, asset=None)
+    p = {"slots": s}
+    suggest.suggest(p)
+    assert [(v["start"], v["end"], v["lyric"]) for v in seen["slots"]] == [(0, 6, "l0 l1"), (6, 9, "l2")]
+    assert [x["asset"] for x in p["slots"]] == [P[0], None, P[1]] and p["slots"][1]["join"]

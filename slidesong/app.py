@@ -1550,6 +1550,8 @@ def api_slot(pid: str, i: int, c: SlotChange):
         s = p["slots"][i]
         if c.expect is not None and s.get("asset") != c.expect:
             raise HTTPException(409, tr("The photo of that shot had already changed"))
+        if s.get("join") and c.action != "set":  # it has no photo of its own (setting one splits it)
+            raise HTTPException(409, tr("That shot continues the photo of the one before"))
         p.setdefault("assets", {}).update(meta)
         used = {x.get("asset") for x in p["slots"]}
         if c.action == "set":
@@ -1643,7 +1645,12 @@ def api_slot_join(pid: str, i: int, t: JoinToggle):
             used = {x.get("asset") for x in slots}
             bad = set(p.get("excluded") or [])
             if p.get("source") == "own":  # the project's own images may repeat, only not next to each other
-                near = {slots[i - 1].get("asset")} | ({slots[i + 1].get("asset")} if i + 1 < len(slots) else set())
+                h, j = i - 1, i + 1  # the photos on screen just before and just after this run
+                while h > 0 and slots[h].get("join"):
+                    h -= 1
+                while j < len(slots) and slots[j].get("join"):
+                    j += 1
+                near = {slots[h].get("asset")} | ({slots[j].get("asset")} if j < len(slots) else set())
                 pool = [a for a in s.get("alts", []) + (p.get("images") or []) if a not in near]
             else:
                 pool = [a for a in s.get("alts", []) if a not in used and a not in bad]
