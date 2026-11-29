@@ -285,8 +285,10 @@ function ChooserBody({
   });
   // a search covers the project's dates until a window is chosen here
   const searchDays = daysSet && daysSet !== "any" ? dayValue : null;
+  // Immich orders a search by likeness only: sorting by date gets a wider net of matches to sort
+  const searchSize = sort === "new" || sort === "old" ? 200 : 60;
   const search = useQuery({
-    queryKey: ["choose-search", p.id, i, mode, query, people, together, daysSet, between],
+    queryKey: ["choose-search", p.id, i, mode, query, people, together, daysSet, between, searchSize],
     queryFn: () => {
       const qs = new URLSearchParams({
         q: query,
@@ -295,6 +297,7 @@ function ChooserBody({
         only_dates: String(daysSet !== "any"),
         pair: String(mode === "pair"),
         together: String(together),
+        size: String(searchSize),
         ...between,
       });
       if (searchDays != null) qs.set("days", String(searchDays));

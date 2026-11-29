@@ -1887,12 +1887,16 @@ def api_analysis(pid: str, aid: str, slot: int | None = None):
     return insight.analyze(aid, load(pid), slot)
 
 
+SEARCH_SHOWN = 60  # text search: the closest matches shown
+SEARCH_WIDE = 200  # when sorting them by date (Immich only orders by likeness: a wider net to sort)
+
+
 @app.get("/api/projects/{pid}/search")
 def api_search(pid: str, q: str, only_people: bool = True, only_dates: bool = False,
                people: list[str] | None = Query(None), slot: int | None = None, days: int | None = None,
                pair: bool = False, together: bool = False, date_from: str | None = Query(None, pattern=DAY),
-               date_to: str | None = Query(None, pattern=DAY)):
-    """Text search. `date_from` / `date_to` = those days; `days` = around the photo of `slot` (-1: the project's album)
+               date_to: str | None = Query(None, pattern=DAY), size: int = Query(SEARCH_SHOWN, ge=1, le=SEARCH_WIDE)):
+    """Text search (the `size` closest matches). `date_from` / `date_to` = those days; `days` = around the photo of `slot` (-1: the project's album)
     instead of the project dates; `pair` = for the second photo of `slot`; `together` = only photos with all of the
     people."""
     p = load(pid)
@@ -1911,10 +1915,10 @@ def api_search(pid: str, q: str, only_people: bool = True, only_dates: bool = Fa
         d_from, d_to = suggest.widen(date_from, date_to)
     # ask for more than shown, since some are dropped afterwards
     ids = immich.search(q, (people or p.get("people")) if only_people else None, d_from, d_to,
-                        limit=1000 if album is not None else min(1000, 60 + len(exclude)), exclude=exclude,
+                        limit=1000 if album is not None else min(1000, size + len(exclude)), exclude=exclude,
                         together=together)
     ids = [x for x in ids if (album is None or x in album)
-           and (not between or suggest.taken_between((immich._info.get(x) or {}).get("date"), date_from, date_to))][:60]
+           and (not between or suggest.taken_between((immich._info.get(x) or {}).get("date"), date_from, date_to))][:size]
     if on_slot:
         return _why(suggest.rank_for_slot(p, slot, ids))  # with fit, quality, dates... for sorting and filtering
     return [{"id": a, "date": immich._info.get(a, {}).get("date")} for a in ids]

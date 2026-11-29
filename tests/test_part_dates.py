@@ -63,3 +63,18 @@ def test_search_asks_a_day_more_and_keeps_only_those_days(api, monkeypatch):
     assert asked["range"] == ("2024-02-29", "2024-05-13")
     assert [x["id"] for x in r.json()] == ["in"]
     assert c.get("/api/projects/p/search", params={"q": "x", "date_to": "mayo"}).status_code == 422
+
+
+def test_search_sorted_by_date_asks_for_more_matches(api, monkeypatch):
+    A, c = api
+    asked = {}
+
+    def search(q, people, d_from, d_to, limit, **k):
+        asked["limit"] = limit
+        return [f"a{n}" for n in range(limit)]
+    monkeypatch.setattr(A.immich, "search", search)
+    monkeypatch.setattr(A.immich, "_info", {})
+    assert len(c.get("/api/projects/p/search", params={"q": "playa"}).json()) == 60
+    assert len(c.get("/api/projects/p/search", params={"q": "playa", "size": 200}).json()) == 200
+    assert asked["limit"] == 200
+    assert c.get("/api/projects/p/search", params={"q": "playa", "size": 5000}).status_code == 422
