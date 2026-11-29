@@ -351,7 +351,7 @@ WORDS: dict[str, str] = {
     "forest": "bosque", "water": "agua", "camp": "campamento", "wind": "viento", "night": "noche",
     "christmas": "navidad", "flowers": "flores", "laughter": "risas",
     # settings (undo labels: «change the theme»)
-    "where the images come from": "el origen de las imágenes", "the title": "el título", "the opening text": "el texto del principio", "the people": "las personas",
+    "the title": "el título", "the opening text": "el texto del principio", "the people": "las personas",
     "the dates": "las fechas", "the theme": "el tema", "the pace": "el ritmo", "the lyrics": "la letra",
     "the album": "el álbum", "the order": "el orden", "the videos": "los vídeos", "the date margin": "el margen de fechas",
     "the learning": "el aprendizaje", "the sensitive photos": "las fotos sensibles", "the subtitles": "los subtítulos",

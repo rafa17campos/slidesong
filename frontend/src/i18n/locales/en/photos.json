@@ -198,16 +198,6 @@
     "noAnalysis": "No photo analysis is set up (the optional GPU worker), so photo quality doesn't count when choosing.",
     "noAnalysisRest": "No photo analysis is set up (the optional GPU worker): the photos not analyzed yet have no quality data and no sensitive photo warning."
   },
-  "source": {
-    "label": "Where the images come from",
-    "immich": "Photos from Immich",
-    "own": "My own images",
-    "confirm": {
-      "title": "Change where the images come from?",
-      "body": "The images chosen for the shots, pins and framing are dropped. You can undo it.",
-      "confirm": "Change"
-    }
-  },
   "own": {
     "title": "Images",
     "sub": "A couple are enough: they take turns over the parts of the song.",

@@ -7,7 +7,8 @@ y hace el vídeo.
 *English version: [user-guide.md](user-guide.md).*
 
 ## Inicio
-- **Nuevo vídeo**: ponle un título; después vienen la canción y las fotos.
+- **Nuevo vídeo**: ponle un título y elige su tipo, *Fotos de Immich* o *Mis imágenes* (ver
+  [Con tus propias imágenes](#con-tus-propias-imágenes)); no se puede cambiar después. Luego vienen la canción y las fotos.
 - Cada tarjeta dice en qué paso está el proyecto y qué toca después («Subir el MP3», «Sugerir fotos», «Revisar el
   montaje», «Ver el vídeo»…). Las versiones de un proyecto salen justo detrás de él.
 - **El PC de la GPU** (arriba a la derecha), si lo hay: *listo*, *ocupado* (lo nuevo espera a que termine) o
@@ -69,7 +70,7 @@ Mientras dura un paso largo, una barra bajo el título enseña cómo va y permit
 
 ### Con tus propias imágenes
 Para un vídeo que no va de tus fotos de Immich (una canción para compartir por ahí, con la letra en pantalla), elige
-**Mis imágenes** arriba en ② Fotos. Sube unas cuantas, arrástralas o pega la dirección de una imagen de internet;
+**Mis imágenes** al crearlo. En ② Fotos, sube unas cuantas, arrástralas o pega la dirección de una imagen de internet;
 con un par basta. Immich no se usa.
 
 - El **ritmo** pasa a *Por partes*: una imagen por cada parte de la canción (según sus etiquetas `[Verse]`,

@@ -198,16 +198,6 @@
     "noAnalysis": "No hay análisis de fotos configurado (el worker con GPU, opcional), así que la calidad de las fotos no cuenta al elegir.",
     "noAnalysisRest": "No hay análisis de fotos configurado (el worker con GPU, opcional): las fotos sin analizar no tienen datos de calidad ni aviso de foto sensible."
   },
-  "source": {
-    "label": "De dónde salen las imágenes",
-    "immich": "Fotos de Immich",
-    "own": "Mis imágenes",
-    "confirm": {
-      "title": "¿Cambiar de dónde salen las imágenes?",
-      "body": "Se quitan las imágenes elegidas en los planos, las fijadas y los encuadres. Se puede deshacer.",
-      "confirm": "Cambiar"
-    }
-  },
   "own": {
     "title": "Imágenes",
     "sub": "Con un par basta: se turnan por las partes de la canción.",
