@@ -63,6 +63,10 @@ SECTIONS = {"prechorus": ("pre-estribillo",), "chorus": ("estribillo", "coro"), 
 # ---------------- the interface: the server's messages (English -> Spanish) ----------------
 TEXTS: dict[str, str] = {
     # errors and refusals
+    "Request refused: it does not come from Slidesong's own page. Behind a proxy, the proxy must pass on the Host header.":
+        "Petición rechazada: no viene de la propia página de Slidesong. Detrás de un proxy, el proxy debe conservar la cabecera Host.",
+    "Slidesong does not answer to the name «{name}». If it is yours, list it in SLIDESONG_ALLOWED_HOSTS with every other name and address you use (see the README).":
+        "Slidesong no responde al nombre «{name}». Si es tuyo, ponlo en SLIDESONG_ALLOWED_HOSTS junto con todos los demás nombres y direcciones que uses (ver el README).",
     "Project not found": "Proyecto no encontrado",
     "The project is locked: unlock it (⋯ menu) or create a new version to change it":
         "El proyecto está bloqueado: desbloquéalo (menú ⋯) o crea una versión nueva para cambiarlo",

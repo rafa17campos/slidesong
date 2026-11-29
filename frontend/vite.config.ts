@@ -12,7 +12,8 @@ export default defineConfig({
   server: {
     host: true,
     port: 5196,
-    proxy: { "/api": api },
+    // changeOrigin false: the server must see the Host the browser asked for (it refuses changes from other origins)
+    proxy: { "/api": { target: api, changeOrigin: false } },
   },
   build: { outDir: "dist", sourcemap: false },
   test: {

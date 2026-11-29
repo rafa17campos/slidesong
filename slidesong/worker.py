@@ -282,6 +282,22 @@ def _run_script(folder, script, data, d, prog, result_name, fold=None):
     (d / result_name).write_text(json.dumps(fold(recs) if fold else recs), encoding="utf-8")
 
 
+PLAIN_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def _items(text: str) -> list[dict]:
+    """The photos a client asks about. An id goes into Immich's addresses and into file names here, so only plain
+    ones; `image` (a local file the analyser reads) is the worker's own to set, never a client's."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+    if not (isinstance(data, list) and all(isinstance(it, dict) and isinstance(it.get("id"), str)
+                                           and PLAIN_ID.fullmatch(it["id"]) for it in data)):
+        raise HTTPException(400, "items is a list of {id, …} with Immich asset ids")
+    return [{k: v for k, v in it.items() if k != "image"} for it in data]
+
+
 def _video_mode(v):
     v = (v or "").strip() or "fast"
     if v not in VIDEO_MODES:
@@ -385,7 +401,7 @@ async def post_score(items: str = Form(...), video_mode: str = Form(""), client:
         raise HTTPException(503, "scorer not installed on this worker")
     mode = _video_mode(video_mode)
     _can_fetch(client)
-    data = json.loads(items)
+    data = _items(items)
 
     def fn(d, prog):
         _immich_faces(data)
@@ -404,7 +420,7 @@ async def post_tag(items: str = Form(...), video_mode: str = Form(""), client: s
         raise HTTPException(503, "tagger not installed on this worker")
     mode = _video_mode(video_mode)
     _can_fetch(client)
-    data = json.loads(items)
+    data = _items(items)
 
     def fn(d, prog):
         _analyse(TAGGER_DIR, "tag", "tag.py", data, d, prog, mode)
