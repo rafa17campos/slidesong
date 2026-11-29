@@ -112,7 +112,10 @@ export function Home() {
         )}
       </header>
       <main className="page">
-        <ImmichBanner style={{ marginBottom: 16 }} />
+        {/* not for someone whose videos all use their own images */}
+        {!(data?.length && data.every((p) => p.source === "own")) && (
+          <ImmichBanner style={{ marginBottom: 16 }} />
+        )}
         <div className="hero">
           <div className="grow">
             <div className="eyebrow">{t("hero.eyebrow")}</div>
