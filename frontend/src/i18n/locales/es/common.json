@@ -65,5 +65,12 @@
   "footer": {
     "free": "Slidesong es software libre con licencia GNU AGPL v3.",
     "source": "Código fuente"
+  },
+  "immich": {
+    "title": "Slidesong no puede usar Immich.",
+    "unreachable": "Immich no responde. Comprueba que está en marcha y que IMMICH_URL apunta a él.",
+    "key": "Immich rechaza la clave de API. Revisa IMMICH_API_KEY.",
+    "permission": "A la clave de API le falta un permiso. Necesita asset.read, asset.view, asset.download, album.read, person.read y face.read.",
+    "error": "En IMMICH_URL responde algo, pero no como Immich. Revisa la dirección."
   }
 }

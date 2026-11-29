@@ -50,6 +50,57 @@ def parse_date(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
 
 
+class _Unusable(Exception):
+    def __init__(self, kind: str, why: str):
+        self.kind, self.why = kind, why
+
+
+def _ask(method, path, *, optional=False, **kw):
+    """One request of the check. `optional`: about one photo, so only a refusal counts (its thumbnail may simply
+    not be made yet)."""
+    r = _client.request(method, path, timeout=8, **kw)
+    why = f"{method} {path}: HTTP {r.status_code}"
+    if r.status_code in (401, 403):
+        raise _Unusable("key" if r.status_code == 401 else "permission", why)
+    if r.status_code != 200 and not optional:  # 5xx: Immich, or the proxy in front of it, is down or restarting
+        raise _Unusable("unreachable" if r.status_code >= 500 else "error", why)
+    return r
+
+
+def _check():
+    """Ask for something with each permission the key needs, except asset.download (a whole original)."""
+    if "people" not in _ask("GET", "/people", params={"page": 1, "size": 1}).json():  # person.read
+        raise _Unusable("error", "GET /people: not Immich's answer")
+    found = _ask("POST", "/search/metadata", json={"size": 1}).json()["assets"]  # asset.read
+    _ask("GET", "/albums")  # album.read
+    if found.get("items"):  # an empty library has no photo to try the others on
+        aid = found["items"][0]["id"]
+        _ask("GET", f"/assets/{aid}/thumbnail", params={"size": "thumbnail"}, optional=True)  # asset.view
+        _ask("GET", "/faces", params={"id": aid}, optional=True)  # face.read
+
+
+_last_problem = None
+
+
+def problem() -> str | None:
+    """Why Immich cannot be used right now (None: it can): "unreachable", "key" (refused), "permission" (the key
+    lacks one it needs) or "error" (something else answered). The log says what showed it, when it changes."""
+    global _last_problem
+    kind, why = None, ""
+    try:
+        _check()
+    except _Unusable as e:
+        kind, why = e.kind, e.why
+    except httpx.HTTPError as e:
+        kind, why = "unreachable", f"{type(e).__name__}: {e}"
+    except (ValueError, TypeError, KeyError, AttributeError) as e:
+        kind, why = "error", f"unexpected answer, {type(e).__name__}"
+    if kind != _last_problem:
+        _last_problem = kind
+        print(f"Immich at {IMMICH_URL}: {kind} ({why})" if kind else f"Immich at {IMMICH_URL}: answering again")
+    return kind
+
+
 # ---------- metadata cache (filled by searches) ----------
 _info: dict[str, dict] = {}
 _info_lock = threading.Lock()
@@ -327,7 +378,9 @@ def vectors(asset_ids):
     except Exception as e:  # no vectors: the app keeps working
         print("vectors unavailable:", e)
         return None
-    dim = len(parse_vec(next(iter(got.values())))) if got else 1152
+    if not got:
+        return None  # none processed yet: their size (the model's) is not known
+    dim = len(parse_vec(next(iter(got.values()))))
     emb = np.zeros((len(asset_ids), dim), np.float32)
     for k, a in enumerate(asset_ids):
         if a in got:
@@ -338,6 +391,22 @@ def vectors(asset_ids):
 
 def parse_vec(s: str) -> np.ndarray:
     return np.array(s.strip("[]").split(","), dtype=np.float32)
+
+
+_mismatch_said = set()
+
+
+def same_model(text_vec, dim: int) -> bool:
+    """Whether a text embedding can be compared with Immich's stored vectors of `dim` values: they must come from
+    the same CLIP model (only a different size can be told apart). Says so in the log once when not."""
+    if len(text_vec) == dim:
+        return True
+    if dim not in _mismatch_said:
+        _mismatch_said.add(dim)
+        print(f"Immich's photo vectors have {dim} values and the text model asked for ({CLIP_MODEL}) gives "
+              f"{len(text_vec)}: photos are not matched with texts. Set IMMICH_CLIP_MODEL to the model of Immich's "
+              "Smart Search.")
+    return False
 
 
 # ---------- ML: text embeddings ----------

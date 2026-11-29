@@ -16,45 +16,86 @@ gets livelier cuts. Made for family songs (for example ones made with Suno) and 
 - Interface in **English and Spanish**; songs in English or Spanish (other languages work with the lyrics model).
 - Your photos never leave your network: Slidesong reads them from Immich and renders on your own machines.
 
+![The storyboard: a photo for every shot, and the editor of the selected one](docs/images/storyboard.webp)
+
+<p align="center"><img src="docs/images/photos.webp" width="66%" alt="Choosing people, dates and theme">
+<img src="docs/images/phone.webp" width="23%" alt="The storyboard on a phone"></p>
+
+*Screenshots with made-up people and drawings in place of photos.*
+
 How to use it, step by step: the [user guide](docs/user-guide.md) ([en español](docs/user-guide.es.md)).
 
 ## Requirements
-- Immich, reachable from the machine that runs Slidesong, and an API key of your user (see below).
-- Docker (or Python 3.12 + [uv](https://docs.astral.sh/uv/) and Node 26 to run it from source).
+- [Immich](https://immich.app), reachable from the machine that runs Slidesong, and an API key of your user (see
+  below). Developed against Immich 3.4; albums are also read the way Immich 2 lists them.
+- A Linux machine with Docker (the compose file uses host networking), or Python 3.12, [uv](https://docs.astral.sh/uv/),
+  Node 26 and FFmpeg to [run it from source](#development).
 - Optional: an NVIDIA GPU machine for the [worker](#gpu-worker-optional) (photo quality scores and tags, faster
   transcription and rendering); an [Anthropic API key](#lyrics-model-optional) for a better reading of the lyrics.
 
 ## Quick start
 ```sh
-cp secrets.env.example secrets.env && chmod 600 secrets.env   # then fill it in
-docker compose up -d --build                                  # http://localhost:8096
+git clone https://github.com/rafa17campos/slidesong.git && cd slidesong
+cp secrets.env.example secrets.env && chmod 600 secrets.env   # then set IMMICH_URL and IMMICH_API_KEY
+mkdir -p data                                                  # yours: if Docker creates it, it is root's
+docker compose up -d --build                                   # http://localhost:8096
 ```
-`secrets.env.example` lists every setting. The data (projects, songs, videos, what was learned) lives in `./data`, or wherever `SLIDESONG_DATA` points in
-`.env` (for example next to your other Docker volumes).
+The container runs as user 1000:1000. If yours is another (`id -u`, `id -g`), put `PUID=…` and `PGID=…` in a `.env`
+file next to `docker-compose.yml`. That file also takes `TZ` and `SLIDESONG_DATA`, to keep the data (projects, songs,
+videos, what was learned) somewhere else than `./data`, for example next to your other Docker volumes.
+
+If the page cannot use Immich it says so at the top. `docker compose logs slidesong` has the details. The first song
+you analyze downloads the speech model (about 1.5 GB) into the data folder.
+
+**Without the GPU worker** everything works except the quality scores and tags of the photos, so **no photo is
+recognised as sensitive** (swimwear, shirtless…); transcribing and rendering are much slower.
 
 ### Immich access
-- **API key** (Immich → Account settings → API keys) with read permissions only: `asset.read`, `asset.view`,
-  `asset.download`, `album.read`, `person.read`, `face.read`. Set `IMMICH_URL` and `IMMICH_API_KEY`.
-- **Machine learning**: Slidesong asks Immich's machine-learning service for text embeddings (to match lyrics with
-  photos): `IMMICH_ML_URLS`. Immich's compose file does not publish its port (3003): publish it, or run Slidesong
-  where it can reach the `immich-machine-learning` container.
-- **Optional, better suggestions**: the CLIP vectors Immich already computed, through a Postgres role that can only
-  read them (`IMMICH_VEC_DSN`). Vectors are only read for photos the API already returned, so Immich's permissions
-  still hold:
-  ```sql
-  CREATE ROLE slidesong_ro LOGIN PASSWORD 'change-me' CONNECTION LIMIT 5;
-  ALTER ROLE slidesong_ro SET default_transaction_read_only = on;
-  GRANT CONNECT ON DATABASE immich TO slidesong_ro;
-  GRANT USAGE ON SCHEMA public TO slidesong_ro;
-  GRANT SELECT ("assetId", embedding) ON smart_search TO slidesong_ro;
-  ```
-  Without vectors the app still works, with simpler suggestions.
+**API key** (Immich → Account settings → API keys) with read permissions only: `asset.read`, `asset.view`,
+`asset.download`, `album.read`, `person.read`, `face.read`. Set `IMMICH_URL` and `IMMICH_API_KEY`.
+
+### Better matching with Immich's CLIP vectors (optional)
+Without it the app works, with simpler suggestions: photos are matched with the lyrics through people, places and dates
+(and tags, with photo analysis), not by what they show. With it, Slidesong compares the vectors Immich already computed with each line.
+It takes three things:
+
+1. A Postgres role that can only read the vectors. Vectors are only read for photos the API already returned, so
+   Immich's permissions still hold. Then set `IMMICH_VEC_DSN`.
+   ```sql
+   CREATE ROLE slidesong_ro LOGIN PASSWORD 'change-me' CONNECTION LIMIT 5;
+   ALTER ROLE slidesong_ro SET default_transaction_read_only = on;
+   GRANT CONNECT ON DATABASE immich TO slidesong_ro;
+   GRANT USAGE ON SCHEMA public TO slidesong_ro;
+   GRANT SELECT ("assetId", embedding) ON smart_search TO slidesong_ro;
+   ```
+2. Immich's machine-learning service, for the text side: `IMMICH_ML_URLS`.
+3. **The same CLIP model as Immich**: `IMMICH_CLIP_MODEL`, the one in Immich → Administration → Settings → Machine
+   Learning → Smart Search. Slidesong asks for `nllb-clip-large-siglip__mrl` (multilingual) unless told otherwise;
+   Immich's own default is `ViT-B-32__openai`. With vectors of a model of another size, Slidesong leaves them aside
+   and says so in its log; two models of the same size cannot be told apart and would give meaningless matches.
+
+Immich's compose file publishes neither Postgres (5432) nor machine learning (3003). Publish them where only
+Slidesong reaches them, for example `ports: ["127.0.0.1:5432:5432"]` on `database` and
+`ports: ["127.0.0.1:3003:3003"]` on `immich-machine-learning`.
 
 ### Security
 **Slidesong has no login.** Anyone who can reach it can see any photo of the Immich user whose key it uses, and
 change or delete projects. Keep it on your home network or VPN, or behind an authenticating proxy (for example
 Cloudflare Access, Authelia or oauth2-proxy). `SLIDESONG_ALLOWED_HOSTS` limits the host names it answers to
-(protection against DNS rebinding).
+(protection against DNS rebinding). It listens on every interface: behind a proxy on the same machine, firewall the
+port or make it listen on the machine only, with a `docker-compose.override.yml`:
+```yaml
+services:
+  slidesong:
+    command: ["uvicorn", "slidesong.app:app", "--host", "127.0.0.1", "--port", "8096"]
+```
+
+## Updating
+Make a [backup](#backups) first. Then:
+```sh
+git pull && docker compose up -d --build
+```
+With a [GPU worker](#gpu-worker-optional), copy its files again too and restart it, so both run the same code.
 
 ## GPU worker (optional)
 `slidesong/worker.py` runs the heavy jobs on a machine with an NVIDIA GPU: Whisper large-v3 on CUDA, rendering
@@ -62,19 +103,23 @@ with NVENC, the photo quality scores (`scorer/`: aesthetics, faces, sharpness) a
 the sensitive-photo warnings and part of the matching come from. Without it everything except the photo scores
 and tags runs on the Slidesong machine, more slowly.
 
+What the GPU machine needs: an NVIDIA driver, [uv](https://docs.astral.sh/uv/) (it installs the Python each part
+asks for), FFmpeg and ffprobe on the PATH (built with NVENC), and Git (the tagger installs RAM++ from GitHub). The
+first jobs download several gigabytes of models.
+
 1. Copy `slidesong/`, `pyproject.toml`, `uv.lock` and `worker/start-worker.bat` (Windows) or
    `worker/start-worker.sh` (Linux) to a folder on the GPU machine; run `uv sync --extra gpu` there. For the
-   scores and tags, copy `scorer/` and `tagger/` next to it and run `uv sync` inside each. FFmpeg with NVENC must
-   be on the PATH. (Tested on Windows with an RTX 2070; on Linux you need CUDA 12 and cuDNN 9 for
-   faster-whisper.)
+   scores and tags, copy `scorer/` and `tagger/` next to it and run `uv sync` inside each. (Tested on Windows with
+   an RTX 2070; on Linux you also need CUDA 12 and cuDNN 9 for faster-whisper.)
 2. `worker.env` next to the start script (see `worker/worker.env.example`): a token, and a read-only Immich key of
    its own (`asset.read`, `asset.view`, `asset.download`, `face.read`) so it fetches photos and faces itself
    (`asset.download` is for the originals the scorer measures small faces on). Without that key it
    gets them through Slidesong (`SLIDESONG_IMAGES_URL`).
-3. In Slidesong's `secrets.env`: `SLIDESONG_WORKER_URL` and the same `WORKER_TOKEN`.
-4. Start it by hand when you make videos. Before each job Slidesong checks `GET /health`; if the worker is off or
-   busy, jobs run locally (the photo analysis waits for it). One job at a time. Firewall its port (8097) so only
-   its clients reach it.
+3. In Slidesong's `secrets.env`: `SLIDESONG_WORKER_URL` and the same `WORKER_TOKEN`. If you set
+   `SLIDESONG_ALLOWED_HOSTS`, include the host name the worker uses to reach Slidesong.
+4. Start it by hand when you make videos. Before each job Slidesong checks `GET /health`; if the worker is off,
+   jobs run locally; if it is busy, they wait for it (up to 15 minutes). The photo analysis waits for it. One job at
+   a time. Firewall its port (8097) so only its clients reach it.
 
 The scorer and the tagger are replaceable: any program that keeps the contract in
 [docs/analysers.md](docs/analysers.md) works (`SCORER_DIR`, `TAGGER_DIR`). The worker can serve other apps too,
@@ -96,7 +141,9 @@ for Spanish only, [opus-mt-es-en](https://huggingface.co/Helsinki-NLP/opus-mt-es
 ct2-transformers-converter --model facebook/nllb-200-distilled-600M --output_dir data/models/nllb-600m-ct2 \
   --quantization int8 --copy_files sentencepiece.bpe.model
 ```
-(for opus-mt, `--copy_files source.spm target.spm`).
+(for opus-mt, `--copy_files source.spm target.spm`). The converter needs `transformers` and `torch`, which
+Slidesong does not install: run it where you have them. With both models, `SLIDESONG_TRANSLATOR` (`nllb`, the
+default, or `opus`) chooses the one for Spanish.
 Without either, lines are matched in their own language only.
 
 ## Photo analysis kept by another service (optional)
@@ -130,8 +177,10 @@ To restore: stop Slidesong, unzip over the data folder (`unzip -o backup.zip -d 
 
 ## Development
 - Server: `uv sync`, then `set -a; . ./secrets.env; set +a; uv run uvicorn slidesong.app:app --port 8096 --reload`.
-- Interface: `cd frontend && npm install && npm run dev` (port 5196, proxies `/api` to 8096).
-- Checks: `uv run pytest` (no Immich needed); `cd frontend && npm run typecheck && npm run lint && npm test`.
+- Interface: `cd frontend && npm install && npm run dev` (port 5196, proxies `/api` to 8096). To have the server
+  serve it instead, `npm run build` and start the server with `SLIDESONG_WEB=frontend/dist`.
+- Checks, the ones CI runs: `uv run pytest` (no Immich needed); in `frontend/`, `npm run typecheck`, `npm run lint`,
+  `npm run format:check`, `npm test` and `npm run build`.
 - Code, comments and commits in English; every text people see goes through the translations (`frontend/src/i18n`,
   `slidesong/i18n.py` with `slidesong/languages/`).
 

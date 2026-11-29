@@ -17,6 +17,7 @@ import { api, assetUrl } from "@/api/client";
 import { keys, useBackupInfo, useLearning, useProjects, useWorker } from "@/api/queries";
 import type { ProjectSummary } from "@/api/types";
 import { AppFooter } from "@/components/AppFooter";
+import { ImmichBanner } from "@/components/ImmichBanner";
 import { LanguageSwitch } from "@/components/LanguageSwitch";
 import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
@@ -83,7 +84,7 @@ export function Home() {
         </Link>
         <span className="spacer" />
         <LanguageSwitch />
-        {worker && (
+        {worker?.configured && (
           <span className={`worker ${worker.online ? "" : "off"}`} title={t("worker.title")}>
             <span className={`dot ${!worker.online ? "off" : worker.busy ? "warn" : "ok"}`} />
             <span>{worker.name}</span>
@@ -106,6 +107,7 @@ export function Home() {
         )}
       </header>
       <main className="page">
+        <ImmichBanner style={{ marginBottom: 16 }} />
         <div className="hero">
           <div className="grow">
             <div className="eyebrow">{t("hero.eyebrow")}</div>

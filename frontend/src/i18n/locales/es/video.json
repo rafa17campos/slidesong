@@ -46,11 +46,12 @@
     "offline": "{{name}} está apagado: se hará aquí, bastante más lento que estos tiempos.",
     "occupied": "{{name}} está ocupado con otra cosa: el vídeo esperará a que termine.",
     "runsOn": "Se hace en {{name}} (los tiempos son con él).",
-    "fallbackName": "el PC de la GPU"
+    "fallbackName": "el PC de la GPU",
+    "none": "Estos tiempos son con un PC con GPU (opcional; no hay ninguno configurado): aquí tarda bastante más."
   },
   "export": {
     "title": "Exportar para editar",
-    "body": "Un zip con un vídeo por plano (con su movimiento), las fotos originales, la canción y la línea de tiempo para DaVinci Resolve, Premiere, Final Cut o Kdenlive.",
+    "body": "Un zip con un vídeo por plano (con su movimiento), las fotos originales, la canción y la línea de tiempo para DaVinci Resolve, Premiere o Kdenlive.",
     "button": "Exportar proyecto editable"
   },
   "files": {

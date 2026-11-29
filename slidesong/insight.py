@@ -95,6 +95,10 @@ def analyze(asset_id, project=None, slot=None):
         out["vector"] = None
         return out
     v = vec[0]
+    V = _vocab_matrix()
+    if not immich.same_model(V[0], len(v)):
+        out["vector"] = None
+        return out
     out["vector"] = True
 
     # reference set to calibrate against: the project's photos (cached), else this photo alone
@@ -102,7 +106,6 @@ def analyze(asset_id, project=None, slot=None):
     if project is not None:
         people = project.get("people") or []
         _, _, _, ref = immich.candidates(people, project.get("date_from"), project.get("date_to"))
-    V = _vocab_matrix()
     sims = V @ v
     if ref is not None and len(ref) > 50:
         rs = ref @ V.T
@@ -132,4 +135,6 @@ def analyze(asset_id, project=None, slot=None):
 
 def warm_up():
     """Embed the vocabulary in the background at startup so the first info panel opens quickly."""
+    if not immich.VEC_DSN:
+        return  # without photo vectors nothing is compared with it: don't have Immich load the text model for it
     threading.Thread(target=lambda: _vocab_matrix(), daemon=True).start()

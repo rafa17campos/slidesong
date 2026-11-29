@@ -42,16 +42,23 @@ Which photos the app can use, and how it tells the story. Then **Suggest photos*
 - **Sensitive photos** (shirtless, swimwear, diaper, bath…, from the photo tags): *suggest with a warning*, *avoid
   them* (only when nothing better fits) or *never suggest them*.
 - **Pace**: *slow* (short lines share a photo), *normal* (about one photo per line), *fast* (two per line).
-- **Photo order**: *by date, flexible* (a photo may move a few days to fit a line better), *strict* or *free*.
+- **Photo order**: *by date, flexible* (a photo may move a few days to fit a line better; *Date margin* sets how many,
+  or *Other…* for your own number), *strict* or *free*.
 - **Camera movement**: *calm*, *normal* or *lively*.
 - **Videos**: none, some (≈ 15 % of the shots) or plenty (≈ 35 %): short clips of your Immich videos, without sound.
 - **Opening text** over the first shot, and **Subtitles**: off, all lines, or the ones you choose.
 - **Learning**: use what the app learned from your corrections, or start from scratch for this project.
   **This project's settings** fine-tunes how much each thing counts here.
+- **Removed from this video**: the photos you took out with *Don't use*; tap one to restore it.
+
+Photo quality and the sensitive-photo warnings need the photo analysis of the optional GPU worker. Without it, no
+photo is recognised as sensitive: check the storyboard yourself.
 
 The panel on the right sums up the video (shots with a photo, pinned, videos, warnings) and the **candidate
 photos**: how many there are and how many are analysed on the GPU (quality and tags). If you change settings after
 suggesting, it reminds you: **Suggest again** keeps the photos you pinned and may change the rest.
+
+While a long step runs, a bar under the title shows its progress and lets you cancel it.
 
 ## ③ Storyboard
 Every shot as a card, grouped by the parts of the song, with its line. Click (or tap) a shot to open it in the editor
@@ -70,11 +77,13 @@ Every shot as a card, grouped by the parts of the song, with its line. Click (or
 - **Why this photo**: the reasons (the line names a place or a month, smiling, favorite, from the album…) and its
   warnings.
 - **Same burst**: other photos of the same moment; one tap to use another.
-- **Camera**: the framing (zoom in or out, pan, whole photo, album print, two album prints, diptych with the next
+- **Camera**: the framing (zoom in or out, pan, whole photo, album photo, two album prints, diptych with the next
   shot or with another photo) and **How much it moves** (green is safe; yellow and red ask more resolution than the
   photo has). Album prints carry a handwritten text (month and year by default; you can write your own).
 - **Transition** into the next shot: automatic (with the reason) or the one you choose.
-- **Photo details**: date, place, people, what the AI sees, and its quality.
+- **Photo details**: date, place, people, what the AI sees, and its quality. For a video, play it and use *Start here*
+  to choose the part the shot uses.
+- **Subtitle on this shot** (with «Subtitles: Chosen»): puts the lines of the shot on the video.
 - **More**: undo / redo and other actions.
 
 **Change photo (the chooser)**

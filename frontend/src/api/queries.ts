@@ -9,9 +9,10 @@ import { useEffect, useRef } from "react";
 
 import { api } from "./client";
 import type {
+  Album,
   BackupInfo,
   Coverage,
-  Album,
+  ImmichStatus,
   JobKind,
   Learning,
   LearningDetail,
@@ -43,6 +44,15 @@ export const useWorker = () =>
     queryKey: keys.worker,
     queryFn: ({ signal }) => api.get<WorkerStatus>("/api/worker", signal),
     refetchInterval: 30_000,
+  });
+
+export const useImmich = () =>
+  useQuery({
+    queryKey: ["immich"],
+    queryFn: ({ signal }) => api.get<ImmichStatus>("/api/immich", signal),
+    // while it is down, look often: the page recovers by itself
+    refetchInterval: (q) => (q.state.data?.problem ? 10_000 : 120_000),
+    staleTime: 30_000,
   });
 
 export const usePeople = () =>

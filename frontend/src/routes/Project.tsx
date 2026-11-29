@@ -41,6 +41,7 @@ import { PhotosStep } from "@/features/project/PhotosStep";
 import { BackupDialog } from "@/features/backup/BackupDialog";
 import { NewVersion } from "@/features/project/NewVersion";
 import { VideoStep } from "@/features/project/VideoStep";
+import { ImmichBanner } from "@/components/ImmichBanner";
 import { useSettings } from "@/hooks/useSettings";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { locale } from "@/i18n";
@@ -193,7 +194,7 @@ function ProjectPage() {
         } catch {
           /* not knowing is no reason to block the suggestion */
         }
-        if (cov && cov.pending > 0 && !cov.can_analyse) {
+        if (cov && cov.configured && cov.pending > 0 && !cov.can_analyse) {
           const ok = await ask({
             title: t("suggest.noGpu.title", { name: cov.name }),
             body: (
@@ -439,6 +440,7 @@ function ProjectPage() {
             />
           </div>
         )}
+        <ImmichBanner style={{ margin: "12px 16px 0" }} />
         {step === "storyboard" && <StoryboardStep project={p} plan={plan} readOnly={ctx.readOnly} />}
         {step === "song" && <SongStep />}
         {step === "photos" && <PhotosStep />}
