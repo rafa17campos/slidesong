@@ -48,7 +48,8 @@
     "suggest": "Sugerir fotos",
     "finalReady": "Vídeo final listo",
     "watch": "Ver el vídeo",
-    "review": "Revisar el montaje"
+    "review": "Revisar el montaje",
+    "addImages": "Añadir imágenes"
   },
   "card": {
     "locked": "Bloqueado",

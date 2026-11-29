@@ -22,6 +22,7 @@ FPS = 30         # previews, shot snippets and the per-shot clips of the export
 FINAL_FPS = 60   # final videos: slow zooms and pans look much smoother
 SIZES = {"preview": (640, 360), "final": (1920, 1080), "final2k": (2560, 1440), "final4k": (3840, 2160)}
 XFADE = 0.45          # crossfade between shots, in seconds
+TITLE_MAX = 8.0       # the opening text stays over the first shot, but no longer than this
 FADE_IN, FADE_OUT = 0.8, 1.8
 # slidesong/fonts; an older copy of the GPU worker may still have them where the first interface kept them
 FONT_DIR = next((d for d in (Path(__file__).resolve().parent / "fonts",
@@ -834,7 +835,7 @@ def render(project, assets, song_path, out_path, size=(1920, 1080), progress=Non
     dur = project["song"]["duration"]
     nframes = int(dur * FPS)
     title = title_overlay(project.get("title_overlay") or "", W, H)
-    title_end = slots[0]["end"]
+    title_end = min(slots[0]["end"], TITLE_MAX)
     subs = sorted(project.get("subs") or [], key=lambda x: x["start"])  # [{start, end, text}], chosen by the app
     sub_img = {}
 

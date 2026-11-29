@@ -2,8 +2,10 @@
 import io
 import json
 import shutil
+import time
 import zipfile
 
+import httpx
 import numpy as np
 import pytest
 import soundfile as sf
@@ -119,3 +121,77 @@ def test_makes_the_video_without_immich(project, tmp_path):
     render.render({**p, "subs": A.subtitle_lines(p)}, p["assets"], song, out, (320, 180), None,
                   use_original=True, fps=10)
     assert out.stat().st_size > 1000
+
+
+def test_spreading_again_changes_the_turns(project):
+    c, pid = project
+    red, blue = upload(c, pid, "red", "blue")["images"]
+    p = A.load(pid)
+    own.spread(p, again=True)
+    assert [s["asset"] for s in p["slots"]] == [blue, red]
+
+
+def test_switching_source_forgets_photos_waiting_for_an_analysis(project):
+    c, pid = project
+    upload(c, pid, "red")
+    A.update(pid, lambda p: p.update(slots_kept=p["slots"], slots=[]))  # as after a new song
+    c.patch(f"/api/projects/{pid}", json={"source": "immich"})
+    assert "slots_kept" not in A.load(pid)
+
+
+def test_a_failed_batch_leaves_no_files(project, monkeypatch):
+    c, pid = project
+    files = [("files", ("a.png", png("red"), "image/png")), ("files", ("b.png", b"broken", "image/png"))]
+    assert c.post(f"/api/projects/{pid}/images", files=files).status_code == 400
+    monkeypatch.setattr(own, "MAX_PIXELS", 1000)
+    assert c.post(f"/api/projects/{pid}/images", files=files[:1]).status_code == 400
+    assert not list((A.PROJECTS / pid).glob("images/*"))
+
+
+def test_names_fit_any_file_system():
+    assert own.safe_name('photo?1:"x".png') == "photo_1__x_.jpg"
+    assert own.safe_name("a\\b.png") == "a_b.jpg" and own.safe_name("..") == "image.jpg"
+
+
+def test_a_link_tries_the_next_address(monkeypatch):
+    asked = []
+
+    def send(client, req, **kw):
+        asked.append(req.url.host)
+        if len(asked) == 1:
+            raise httpx.ConnectError("no route")
+        return httpx.Response(200, content=b"bytes", headers={"content-type": "image/png"}, request=req)
+    monkeypatch.setattr(own, "_public_addresses", lambda host, port: ["2001:4860::1", "8.8.8.8"])
+    monkeypatch.setattr(httpx.Client, "send", send)
+    assert own.download("https://example.com/x.png") == (b"bytes", "x.png")
+    assert asked == ["2001:4860::1", "8.8.8.8"]
+
+
+def test_extra_folders_are_forgotten(tmp_path):
+    with own.root(tmp_path):
+        assert tmp_path in own._extra_roots
+    assert tmp_path not in own._extra_roots
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_the_worker_renders_with_the_images_sent(project, tmp_path, monkeypatch):
+    from slidesong import worker
+    c, pid = project
+    upload(c, pid, "red", "blue")
+    p = A.ensure_plan(pid)
+    files = A.own_files(p["images"])
+    monkeypatch.setattr(worker, "TOKENS", {"slidesong": "t"})
+    monkeypatch.setattr(worker.config, "DATA", tmp_path / "elsewhere")  # the project's folder is not there
+    monkeypatch.setitem(render.SIZES, "preview", (160, 90))
+    monkeypatch.setattr(render, "FPS", 5)
+    w = TestClient(worker.app)
+    auth = {"Authorization": "Bearer t"}
+    sent = [("song", ("song.wav", (A.PROJECTS / pid / "song.wav").read_bytes()))] + remote._images(files)
+    jid = w.post("/render", headers=auth, data={"project": json.dumps(p, default=str)}, files=sent).json()["id"]
+    for _ in range(600):
+        job = w.get(f"/jobs/{jid}", headers=auth).json()
+        if job["state"] not in ("running", "queued"):
+            break
+        time.sleep(0.1)
+    assert job["state"] == "done", job
+    assert not own._extra_roots

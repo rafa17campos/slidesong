@@ -495,7 +495,7 @@ def ensure_lyrics_ai(pid):
 def job_suggest(pid):
     def fn(progress):
         if load(pid).get("source") == "own":  # nothing to choose from: the images take turns
-            update(pid, own.spread, undo="spread the images", job=True)
+            update(pid, lambda p: own.spread(p, again=True), undo="spread the images", job=True)
             return
         ensure_lyrics_ai(pid)
         if remote.available():  # analyze the whole pool first (only what is new; usually already done)
@@ -976,7 +976,7 @@ def api_projects():
         running = _running.get(p["id"])
         job = (p.get("jobs") or {}).get(running) or {} if running else {}
         out.append({"id": p["id"], "title": p["title"], "updated": clock.aware(p.get("updated")), "cover": cover,
-                    "slots": len(p.get("slots", [])), "renders": len(p.get("renders", [])),
+                    "slots": len(p.get("slots", [])), "source": p.get("source") or "immich", "renders": len(p.get("renders", [])),
                     # what the home page needs to say where each project is
                     "song": bool(p.get("song")), "photos": sum(1 for s in p.get("slots", []) if s.get("asset")),
                     "finals": sum(1 for r in p.get("renders", []) if str(r.get("quality", "")).startswith("final")),
@@ -1295,6 +1295,7 @@ def api_settings(pid: str, s: Settings):
             for k in (*SHOT_SETTINGS, "transition_overrides"):
                 p[k] = {}
             p.pop("suggested_with", None)
+            p.pop("slots_kept", None)  # photos waiting for the next analysis
             if p["source"] == "own":
                 p["pace"] = "parts"
                 if (p.get("subtitles") or "off") == "off":
@@ -1398,26 +1399,35 @@ def _for_images(pid):
     return p
 
 
-def _add_images(pid, items):
-    """Store [(bytes, name)] and share them among the shots. All or none."""
-    d = pdir(pid)
-    if len(_for_images(pid).get("images") or []) + len(items) > own.MAX_IMAGES:
+def _check_room(pid, count):
+    if len(_for_images(pid).get("images") or []) + count > own.MAX_IMAGES:
         raise HTTPException(400, tr("Too many images"))
-    try:
-        ids = [own.add(d, data, name) for data, name in items]
-    except own.BadImage as e:
-        raise HTTPException(400, tr(str(e)))
+
+
+def _add_images(pid, items):
+    """Store each (bytes, name) and share them among the shots. All or none. `items` may be read one at a time."""
+    d = pdir(pid)
+    ids = []
 
     def f(p):
         p["images"] = [*(p.get("images") or []), *ids]
         own.spread(p)
-    return reply(update(pid, f, undo="add images"))
+    try:
+        for data, name in items:
+            ids.append(own.add(d, data, name))
+        return reply(update(pid, f, undo="add images"))
+    except Exception as e:
+        for aid in ids:
+            own.remove(d, aid)
+        if isinstance(e, own.BadImage):
+            raise HTTPException(400, tr(str(e)))
+        raise
 
 
 @app.post("/api/projects/{pid}/images")
 async def api_add_images(pid: str, files: list[UploadFile] = File(...)):
-    _for_images(pid)
-    items = [(await f.read(own.MAX_BYTES + 1), f.filename) for f in files[:own.MAX_IMAGES + 1]]
+    _check_room(pid, len(files))
+    items = ((f.file.read(own.MAX_BYTES + 1), f.filename) for f in files)  # one in memory at a time
     return await run_in_threadpool(_add_images, pid, items)
 
 
@@ -1427,7 +1437,7 @@ class ImageLink(BaseModel):
 
 @app.post("/api/projects/{pid}/images/link")
 def api_add_image_link(pid: str, link: ImageLink):
-    _for_images(pid)
+    _check_room(pid, 1)
     try:
         got = own.download(link.url)
     except own.BadImage as e:
@@ -1702,6 +1712,7 @@ def api_move(pid: str, slot: int, c: MoveChange):
         return plan_reply(pid)
 
 
+SNIP_MAX = 10  # seconds of a shot's preview at most
 SNIPS_KEEP = 3600  # snippet previews are throwaway: removed after an hour
 
 
@@ -1719,6 +1730,7 @@ def api_snippet(pid: str, i: int):
     if b - a < 6:  # short shots: show a bit more around them
         pad = (6 - (b - a)) / 2
         a, b = max(0.0, a - pad), min(dur, b + pad)
+    b = min(b, a + SNIP_MAX)  # a long shot (one image per part): its beginning, not half a minute of render
     d = PROJECTS / pid / "snips"
     d.mkdir(exist_ok=True)
     for old in d.glob("*.mp4"):

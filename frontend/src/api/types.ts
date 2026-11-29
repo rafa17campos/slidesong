@@ -262,6 +262,7 @@ export interface ProjectSummary {
   progress: number | null;
   frozen: boolean;
   parent: string | null;
+  source: Source;
 }
 
 export interface Album {

@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 import traceback
+from contextlib import nullcontext
 from pathlib import Path
 
 # Windows: CUDA DLLs installed with pip (nvidia-cublas-cu12; cuDNN ships with ctranslate2)
@@ -190,11 +191,13 @@ async def _read_images(images):
 
 
 def _keep_images(d, sent):
-    if sent:
-        (d / "images").mkdir()
-        for name, data in sent.items():
-            (d / "images" / name).write_bytes(data)
-        own.add_root(d / "images")
+    """Write the images sent into the job's folder; they are looked up there while the result is used."""
+    if not sent:
+        return nullcontext()
+    (d / "images").mkdir()
+    for name, data in sent.items():
+        (d / "images" / name).write_bytes(data)
+    return own.root(d / "images")
 
 
 @app.post("/render", dependencies=[Depends(auth)])
@@ -208,9 +211,10 @@ async def post_render(project: str = Form(...), quality: str = Form("preview"), 
 
     def fn(d, prog):
         (d / f"song{ext}").write_bytes(data)
-        _keep_images(d, sent)
-        render.render(p, p["assets"], d / f"song{ext}", d / "out.mp4", size, prog, use_original=quality.startswith("final"),
-                      fps=render.FINAL_FPS if quality.startswith("final") else render.FPS)
+        with _keep_images(d, sent):
+            render.render(p, p["assets"], d / f"song{ext}", d / "out.mp4", size, prog,
+                          use_original=quality.startswith("final"),
+                          fps=render.FINAL_FPS if quality.startswith("final") else render.FPS)
 
     jid, d, target = _start("render", fn)
     threading.Thread(target=target, daemon=True).start()
@@ -225,8 +229,8 @@ async def post_clips(project: str = Form(...), images: list[UploadFile] = File([
 
     def fn(d, prog):
         import zipfile
-        _keep_images(d, sent)
-        info = render.render_clips(p, p["assets"], d / "clips", (1920, 1080), prog, use_original=True)
+        with _keep_images(d, sent):
+            info = render.render_clips(p, p["assets"], d / "clips", (1920, 1080), prog, use_original=True)
         with zipfile.ZipFile(d / "clips.zip", "w", zipfile.ZIP_STORED) as z:
             z.writestr("clips.json", json.dumps(info))
             for c in info:

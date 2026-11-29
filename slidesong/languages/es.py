@@ -78,6 +78,7 @@ TEXTS: dict[str, str] = {
     "That image is not in this project": "Esa imagen no está en este proyecto",
     "This project uses Immich photos": "Este proyecto usa fotos de Immich",
     "Too many images": "Demasiadas imágenes",
+    "The image has too many pixels (100 megapixels at most)": "La imagen tiene demasiados píxeles (100 megapíxeles como máximo)",
     "Add an image first": "Añade antes una imagen",
     "add images": "añadir imágenes",
     "remove an image": "quitar una imagen",

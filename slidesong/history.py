@@ -20,7 +20,7 @@ SETTINGS = ("title", "title_overlay", "people", "date_from", "date_to", "theme",
             "order", "videos", "flex_days", "learned", "shirtless", "subtitles", "motion", "avoid", "tuning", "lyrics_lang",
             "source")
 STATE = SETTINGS + ("slots", "excluded", "shot_overrides", "pair_overrides", "transition_overrides", "move",
-                    "captions", "images")
+                    "captions", "images", "slots_kept")
 _MISSING = "__missing__"
 
 
