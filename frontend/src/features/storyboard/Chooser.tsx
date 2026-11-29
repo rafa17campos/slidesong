@@ -15,7 +15,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { api, assetUrl } from "@/api/client";
@@ -37,6 +37,7 @@ import {
   type Sort,
 } from "@/lib/chooser";
 import { photoDate } from "@/lib/format";
+import { useSensitiveAsk } from "./useSensitiveAsk";
 import { isQualityWarning, SECTION_COLOR, sectionName } from "@/lib/names";
 import { fmtTime, type Group } from "@/lib/storyboard";
 
@@ -599,7 +600,7 @@ function ChooserBody({
   );
 }
 
-function PickCard({
+export function PickCard({
   x,
   usedIn,
   video,
@@ -618,17 +619,36 @@ function PickCard({
 }) {
   const { t } = useTranslation("chooser");
   const why = x.why ?? [];
+  const card = useRef<HTMLButtonElement>(null);
+  const asks = useId();
+  const cancel = () => {
+    onCancel();
+    card.current?.focus();
+  };
   return (
-    <div style={{ position: "relative" }}>
+    // Esc closes the question from wherever the focus is in the card, not the whole chooser
+    <div
+      style={{ position: "relative" }}
+      onKeyDown={(e) => {
+        if (!confirming || e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        cancel();
+      }}
+    >
       <button
+        ref={card}
         type="button"
         className="pick"
+        aria-disabled={confirming || undefined}
+        tabIndex={confirming ? -1 : undefined}
         aria-label={
           x.sensitive
             ? t("card.putWarned", { date: fmtDay(x.date), warning: x.sensitive })
             : t("card.put", { date: fmtDay(x.date) })
         }
-        onClick={onPut}
+        // while its question is open the card behind it does nothing: only «Yes» places the photo
+        onClick={() => !confirming && onPut()}
       >
         <div className="photo frame-43" style={{ backgroundImage: `url(${assetUrl(x.id)})` }}>
           <span className="d">{fmtDay(x.date)}</span>
@@ -680,17 +700,23 @@ function PickCard({
         </button>
       )}
       {confirming && (
-        <div className="confirm" role="alertdialog" aria-label={t("card.confirm.label")}>
-          <b>
+        <div
+          className="confirm"
+          role="alertdialog"
+          aria-label={t("card.confirm.label")}
+          aria-describedby={`${asks}why ${asks}ask`}
+        >
+          <b id={`${asks}why`}>
             <TriangleAlert className="ico ico-sm" aria-hidden />{" "}
             {t("card.confirm.warning", { warning: x.sensitive })}
           </b>
-          <span>{t("card.confirm.ask")}</span>
+          <span id={`${asks}ask`}>{t("card.confirm.ask")}</span>
           <div className="row">
-            <button type="button" className="btn sm light" onClick={onPut} autoFocus>
+            <button type="button" className="btn sm light" onClick={onPut}>
               {t("card.confirm.yes")}
             </button>
-            <button type="button" className="btn sm clear" onClick={onCancel}>
+            {/* the safe answer has the focus: a second Enter must not place the photo */}
+            <button type="button" className="btn sm clear" onClick={cancel} autoFocus>
               {t("card.confirm.no")}
             </button>
           </div>
@@ -707,6 +733,7 @@ function BurstNow({ project: p, i, onPick }: { project: Project; i: number; onPi
   const known = (s.burst?.length ?? 0) > 1;
   const { data } = useBurst(p.id, i, s.asset, known);
   const strip = useRef<HTMLDivElement>(null);
+  const [allowed, question] = useSensitiveAsk();
   useEffect(() => {
     const el = strip.current?.querySelector<HTMLElement>(".b.cur");
     if (el && strip.current)
@@ -729,7 +756,7 @@ function BurstNow({ project: p, i, onPick }: { project: Project; i: number; onPi
           <div className="strip" ref={strip}>
             {data.map((b, k) => {
               const cur = b.id === s.asset;
-              const q = b.why.find((w) => /^(😑|💨|〰️)/.test(w))?.slice(0, 2);
+              const q = b.sensitive ? "⚠️" : b.why.find((w) => /^(😑|💨|〰️)/.test(w))?.slice(0, 2);
               return (
                 <button
                   key={b.id}
@@ -739,9 +766,10 @@ function BurstNow({ project: p, i, onPick }: { project: Project; i: number; onPi
                     t("burst.photo", { n: k + 1 }),
                     ...(cur ? [t("burst.isSet")] : []),
                     ...(b.best ? [t("burst.isBest")] : []),
+                    ...(b.sensitive ? [b.sensitive] : []),
                   ].join(", ")}
-                  onClick={() => !cur && onPick(b.id)}
-                  title={b.why.join(" · ")}
+                  onClick={() => !cur && void allowed(b.sensitive).then((yes) => yes && onPick(b.id))}
+                  title={[b.sensitive, ...b.why].filter(Boolean).join(" · ")}
                 >
                   <div className="photo frame-43" style={{ backgroundImage: `url(${assetUrl(b.id)})` }} />
                   {cur ? (
@@ -758,6 +786,7 @@ function BurstNow({ project: p, i, onPick }: { project: Project; i: number; onPi
       ) : (
         <div />
       )}
+      {question}
     </div>
   );
 }

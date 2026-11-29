@@ -46,6 +46,7 @@ import { useSettings } from "@/hooks/useSettings";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { locale } from "@/i18n";
 import { blocksEdits, jobLabel } from "@/lib/jobs";
+import { mostlyUnsure } from "@/lib/lyrics";
 import { initialStep, isStep, lastStep, rememberStep } from "@/lib/steps";
 
 export function ProjectRedirect() {
@@ -96,7 +97,10 @@ function ProjectPage() {
       render: [t("done.render"), step === "video" ? undefined : go("video", t("done.see"))],
       export: [t("done.export"), step === "video" ? undefined : go("video", t("done.see"))],
       suggest: [t("done.suggest"), step === "storyboard" ? undefined : go("storyboard", t("done.review"))],
-      analyze: [t("done.analyze"), step === "photos" ? undefined : go("photos", t("done.choosePhotos"))],
+      // lyrics that could not be synced: no inviting to go on; the Song step says what to check
+      analyze: mostlyUnsure(p.lines)
+        ? [t("done.analyzeUnsynced"), step === "song" ? undefined : go("song", t("done.see"))]
+        : [t("done.analyze"), step === "photos" ? undefined : go("photos", t("done.choosePhotos"))],
     };
     const [text, action] = done[was] ?? [];
     if (text) toast({ text, action });
@@ -436,7 +440,7 @@ function ProjectPage() {
               t={t}
               i18nKey="versionOf"
               values={{ title: p.parent.title }}
-              components={{ link: <Link to={`/p/${p.parent.id}`} /> }}
+              components={{ go: <Link to={`/p/${p.parent.id}`} /> }}
             />
           </div>
         )}

@@ -219,6 +219,7 @@ export function PhotosStep() {
               <div className="v">
                 <input
                   className="input"
+                  aria-label={t("theme.label")}
                   value={p.theme ?? ""}
                   placeholder={t("theme.placeholder")}
                   onChange={(e) => set({ theme: e.target.value }, { debounce: true })}
@@ -235,6 +236,7 @@ export function PhotosStep() {
               <div className="v">
                 <input
                   className="input"
+                  aria-label={t("avoid.label")}
                   value={p.avoid ?? ""}
                   placeholder={t("avoid.placeholder")}
                   onChange={(e) => set({ avoid: e.target.value }, { debounce: true })}
@@ -372,6 +374,7 @@ export function PhotosStep() {
                 <input
                   className="input grow"
                   style={{ minWidth: 180 }}
+                  aria-label={t("opening.label")}
                   value={p.title_overlay ?? ""}
                   placeholder={t("opening.placeholder")}
                   onChange={(e) => set({ title_overlay: e.target.value }, { debounce: true })}
@@ -503,7 +506,7 @@ export function PhotosStep() {
                 <Trans
                   t={t}
                   i18nKey="suggest.needsSong"
-                  components={{ link: <Link to={`/p/${p.id}/song`} /> }}
+                  components={{ go: <Link to={`/p/${p.id}/song`} /> }}
                 />
               </p>
             )}

@@ -33,7 +33,12 @@
     "subHint": " Toca el icono de subtítulo para que la frase salga escrita en el vídeo.",
     "sub": "Subtítulo en «{{line}}»",
     "shots_one": "plano {{list}}",
-    "shots_other": "planos {{list}}"
+    "shots_other": "planos {{list}}",
+    "approx": "momento aproximado",
+    "unsure_one": "{{count}} frase no se ha oído con claridad en la canción: su momento es aproximado (marcado con ≈).",
+    "unsure_other": "{{count}} frases no se han oído con claridad en la canción: sus momentos son aproximados (marcados con ≈).",
+    "unsureMost_one": "<b>No se ha podido sincronizar la letra con la canción</b>: el momento de {{count}} de {{total}} frases es una estimación, así que las fotos pueden no caer en su frase. Comprueba que la letra es la que se canta, y el idioma, y vuelve a analizar.",
+    "unsureMost_other": "<b>No se ha podido sincronizar la letra con la canción</b>: los momentos de {{count}} de {{total}} frases son una estimación, así que las fotos pueden no caer en su frase. Comprueba que la letra es la que se canta, y el idioma, y vuelve a analizar."
   },
   "file": {
     "confirm": {

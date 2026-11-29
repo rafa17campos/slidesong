@@ -6,7 +6,8 @@
     "analyze": "Song analyzed",
     "see": "View",
     "review": "Review",
-    "choosePhotos": "Choose photos"
+    "choosePhotos": "Choose photos",
+    "analyzeUnsynced": "Song analyzed, but the lyrics could not be synced with it"
   },
   "saveFailed": "Your change wasn't saved: {{error}}",
   "history": {
@@ -93,7 +94,7 @@
     "newVersionShort": "New version",
     "unlock": "Unlock"
   },
-  "versionOf": "Version of <link>“{{title}}”</link>",
+  "versionOf": "Version of <go>“{{title}}”</go>",
   "menu": {
     "label": "More project options",
     "newVersion": "Create a new version…",

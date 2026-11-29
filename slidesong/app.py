@@ -546,10 +546,13 @@ def video_hash(p):
 
 
 def _why(items):
-    """Candidate photos with their «why» chips in the request's language."""
+    """Candidate photos with their «why» chips and their warning in the request's language."""
     for x in items or []:
-        if isinstance(x, dict) and x.get("why"):
-            x["why"] = [localize(w) for w in x["why"]]
+        if isinstance(x, dict):
+            if x.get("why"):
+                x["why"] = [localize(w) for w in x["why"]]
+            if x.get("sensitive"):
+                x["sensitive"] = i18n.words(x["sensitive"])
     return items
 
 
@@ -1506,7 +1509,8 @@ def api_burst(pid: str, i: int):
     for a in ids:
         q, hints = suggest.burst_quality(have.get(a), p.get("people") or [])
         inf = immich._info.get(a) or {}
-        out.append({"id": a, "date": inf.get("date"), "current": a == s.get("asset"), "q": q, "why": hints})
+        out.append({"id": a, "date": inf.get("date"), "current": a == s.get("asset"), "q": q, "why": hints,
+                    "sensitive": suggest.sensitive((have.get(a) or {}).get("tags"))})
     best = s.get("burst_best")  # same criterion as the suggestion; the simple ranking only as a fallback
     scored = [x for x in out if x["q"] is not None]
     if best in ids:
