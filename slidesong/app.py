@@ -1561,6 +1561,7 @@ class SlotOptions(BaseModel):
     people: list[str] | None = None  # None = the project's people
     days: int | None = None          # window around the current photo; None = any date
     all: bool = False                # every photo of the filters, not only the best ones
+    pair: bool = False               # for the second photo of the shot
 
 
 @app.post("/api/projects/{pid}/slots/{i}/options")
@@ -1568,7 +1569,7 @@ def api_slot_options(pid: str, i: int, o: SlotOptions):
     p = load(pid)
     if not 0 <= i < len(p.get("slots", [])):
         raise HTTPException(404)
-    return _why(suggest.options_for_slot(p, i, o.people, o.days, everything=o.all))
+    return _why(suggest.options_for_slot(p, i, o.people, o.days, everything=o.all, pair=o.pair))
 
 
 class MoveChange(BaseModel):
@@ -1644,9 +1645,18 @@ def api_pair(pid: str, i: int, c: PairChange):
     if c.asset and not immich.UUID_RE.match(c.asset):
         raise HTTPException(400)
 
+    if c.asset:
+        info = immich._info_one(c.asset)
+        if not info:
+            raise HTTPException(404, tr("Can't find that photo in Immich (is it another user's?)"))
+        if info.get("type") == "VIDEO":
+            raise HTTPException(400, tr("A video can't be the second photo"))
+
     def f(p):
         if not 0 <= i < len(p.get("slots", [])):
             raise HTTPException(404)
+        if c.asset and c.asset in suggest.pair_taken(p, i):
+            raise HTTPException(409, tr("That photo is already in another shot"))
         po = p.setdefault("pair_overrides", {})
         if c.asset:
             po[str(i)] = c.asset
@@ -1752,12 +1762,26 @@ def api_analysis(pid: str, aid: str, slot: int | None = None):
 
 @app.get("/api/projects/{pid}/search")
 def api_search(pid: str, q: str, only_people: bool = True, only_dates: bool = False,
-               people: list[str] | None = Query(None), slot: int | None = None):
+               people: list[str] | None = Query(None), slot: int | None = None, days: int | None = None,
+               pair: bool = False):
+    """Text search. `days` = around the photo of `slot` (-1: the project's album) instead of the project dates;
+    `pair` = for the second photo of `slot`."""
     p = load(pid)
-    ids = immich.search(q, (people or p.get("people")) if only_people else None,
-                        p.get("date_from") if only_dates else None, p.get("date_to") if only_dates else None,
-                        limit=60, exclude=p.get("excluded", []))
-    if slot is not None and 0 <= slot < len(p.get("slots", [])):
+    on_slot = slot is not None and 0 <= slot < len(p.get("slots", []))
+    exclude = set(p.get("excluded", []))
+    if pair and on_slot:
+        exclude |= suggest.pair_taken(p, slot)
+    d_from, d_to = (p.get("date_from"), p.get("date_to")) if only_dates else (None, None)
+    album = None
+    if days is not None and on_slot:
+        d_from, d_to = suggest.date_window(p, slot, days)
+        if days == -1:
+            album = set(immich.album_assets(p.get("album_id")))
+    # ask for more than shown, since some are dropped afterwards
+    ids = immich.search(q, (people or p.get("people")) if only_people else None, d_from, d_to,
+                        limit=1000 if album is not None else min(1000, 60 + len(exclude)), exclude=exclude)
+    ids = [x for x in ids if album is None or x in album][:60]
+    if on_slot:
         return _why(suggest.rank_for_slot(p, slot, ids))  # with fit, quality, dates... for sorting and filtering
     return [{"id": a, "date": immich._info.get(a, {}).get("date")} for a in ids]
 
