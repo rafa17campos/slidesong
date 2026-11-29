@@ -37,6 +37,7 @@ import {
   type Sort,
 } from "@/lib/chooser";
 import { photoDate } from "@/lib/format";
+import { useSensitiveAsk } from "./useSensitiveAsk";
 import { isQualityWarning, SECTION_COLOR, sectionName } from "@/lib/names";
 import { fmtTime, type Group } from "@/lib/storyboard";
 
@@ -625,11 +626,22 @@ export function PickCard({
     card.current?.focus();
   };
   return (
-    <div style={{ position: "relative" }}>
+    // Esc closes the question from wherever the focus is in the card, not the whole chooser
+    <div
+      style={{ position: "relative" }}
+      onKeyDown={(e) => {
+        if (!confirming || e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        cancel();
+      }}
+    >
       <button
         ref={card}
         type="button"
         className="pick"
+        aria-disabled={confirming || undefined}
+        tabIndex={confirming ? -1 : undefined}
         aria-label={
           x.sensitive
             ? t("card.putWarned", { date: fmtDay(x.date), warning: x.sensitive })
@@ -693,12 +705,6 @@ export function PickCard({
           role="alertdialog"
           aria-label={t("card.confirm.label")}
           aria-describedby={`${asks}why ${asks}ask`}
-          onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
-            e.preventDefault(); // else it closes the whole chooser
-            e.stopPropagation();
-            cancel();
-          }}
         >
           <b id={`${asks}why`}>
             <TriangleAlert className="ico ico-sm" aria-hidden />{" "}
@@ -727,6 +733,7 @@ function BurstNow({ project: p, i, onPick }: { project: Project; i: number; onPi
   const known = (s.burst?.length ?? 0) > 1;
   const { data } = useBurst(p.id, i, s.asset, known);
   const strip = useRef<HTMLDivElement>(null);
+  const [allowed, question] = useSensitiveAsk();
   useEffect(() => {
     const el = strip.current?.querySelector<HTMLElement>(".b.cur");
     if (el && strip.current)
@@ -749,7 +756,7 @@ function BurstNow({ project: p, i, onPick }: { project: Project; i: number; onPi
           <div className="strip" ref={strip}>
             {data.map((b, k) => {
               const cur = b.id === s.asset;
-              const q = b.why.find((w) => /^(😑|💨|〰️)/.test(w))?.slice(0, 2);
+              const q = b.sensitive ? "⚠️" : b.why.find((w) => /^(😑|💨|〰️)/.test(w))?.slice(0, 2);
               return (
                 <button
                   key={b.id}
@@ -759,9 +766,10 @@ function BurstNow({ project: p, i, onPick }: { project: Project; i: number; onPi
                     t("burst.photo", { n: k + 1 }),
                     ...(cur ? [t("burst.isSet")] : []),
                     ...(b.best ? [t("burst.isBest")] : []),
+                    ...(b.sensitive ? [b.sensitive] : []),
                   ].join(", ")}
-                  onClick={() => !cur && onPick(b.id)}
-                  title={b.why.join(" · ")}
+                  onClick={() => !cur && void allowed(b.sensitive).then((yes) => yes && onPick(b.id))}
+                  title={[b.sensitive, ...b.why].filter(Boolean).join(" · ")}
                 >
                   <div className="photo frame-43" style={{ backgroundImage: `url(${assetUrl(b.id)})` }} />
                   {cur ? (
@@ -778,6 +786,7 @@ function BurstNow({ project: p, i, onPick }: { project: Project; i: number; onPi
       ) : (
         <div />
       )}
+      {question}
     </div>
   );
 }

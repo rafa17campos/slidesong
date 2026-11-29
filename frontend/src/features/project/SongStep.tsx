@@ -145,7 +145,7 @@ export function SongStep() {
             </div>
             <LyricsLanguage />
             {/* in either view: after a first analysis the card still shows the text box */}
-            <SyncNotice lines={p.lines} />
+            <SyncNotice lines={p.lines} frozen={frozen} />
             {view === "text" ? (
               <>
                 <p className="card-sub">
@@ -302,12 +302,12 @@ function SongFile({ project: p, busy, frozen }: { project: Project; busy: boolea
   );
 }
 
-/** Says when the lyrics' times are, in part or mostly, a guess. */
-function SyncNotice({ lines }: { lines: Line[] }) {
+/** Says when the lyrics' times are, in part or mostly, a guess (on a locked project, without what to do). */
+function SyncNotice({ lines, frozen }: { lines: Line[]; frozen: boolean }) {
   const { t } = useTranslation("song");
   const unsure = unsureLines(lines);
   if (!unsure.size) return null;
-  const most = mostlyUnsure(lines);
+  const most = !frozen && mostlyUnsure(lines);
   return (
     <div className={`callout ${most ? "warn" : "info"}`} role="status" style={{ marginBottom: 12 }}>
       <TriangleAlert className="ico" aria-hidden />

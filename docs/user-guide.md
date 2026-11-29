@@ -31,8 +31,8 @@ illustrating it would show) and which shots it falls on. The subtitle icon next 
 video (with «Subtitles: Chosen» in ② Photos). If you change the lyrics or the MP3, analyze again: the photos you had
 chosen move to the new shots at the same moments.
 
-A time marked **≈** was not clearly heard in the song: it is an estimate. If most are, the lyrics could not be
-synced: check that they are what is sung, and the language, and analyze again.
+A time marked **≈** was not clearly heard in the song: it is an estimate. If half or more are, the lyrics could
+not be synced: check that they are what is sung, and the language, and analyze again.
 
 ## ② Photos
 Which photos the app can use, and how it tells the story. Then **Suggest photos**.

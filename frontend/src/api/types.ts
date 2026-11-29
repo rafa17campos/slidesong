@@ -304,6 +304,8 @@ export interface BurstPhoto {
   best?: boolean;
   q: number | null;
   why: string[];
+  /** the warning of a sensitive photo («in swimwear»), null when it has none */
+  sensitive: string | null;
 }
 
 export interface Partner {

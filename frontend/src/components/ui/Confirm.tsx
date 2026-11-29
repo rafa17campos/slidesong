@@ -8,6 +8,8 @@ interface Ask {
   body?: ReactNode;
   confirm: string;
   tone?: "primary" | "danger" | "warning";
+  /** the focus starts on «Cancel»: a second Enter must not go ahead */
+  safe?: boolean;
 }
 
 /** `const [ask, dialog] = useConfirm()`; `if (!(await ask({...}))) return;` and render `{dialog}`. */
@@ -35,14 +37,19 @@ export function useConfirm(): [(a: Ask) => Promise<boolean>, ReactNode] {
         </div>
       )}
       <div className="row" style={{ justifyContent: "flex-end" }}>
-        <button type="button" className="btn ghost" onClick={() => done(false)}>
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={() => done(false)}
+          data-autofocus={cur?.safe ? "" : undefined}
+        >
           {t("actions.cancel")}
         </button>
         <button
           type="button"
           className={`btn ${cur?.tone ?? "primary"}`}
           onClick={() => done(true)}
-          data-autofocus=""
+          data-autofocus={cur?.safe ? undefined : ""}
         >
           {cur?.confirm}
         </button>

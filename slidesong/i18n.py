@@ -58,11 +58,11 @@ _AND = {"en": " and ", "es": " y "}
 
 
 def _word(v: str, target: str) -> str:
-    """A placeholder's value in the target language (lists «a, b and c» part by part)."""
+    """A placeholder's value in the target language (lists «a, b and c» and «a / b» part by part)."""
     joiners = set(_AND.values())
     out = []
-    for p in re.split(r"(, | and | y )", v):
-        if p == ", ":
+    for p in re.split(r"(, | / | and | y )", v):
+        if p in (", ", " / "):
             out.append(p)
         elif p in joiners:
             out.append(_AND.get(target, " and "))
@@ -70,6 +70,11 @@ def _word(v: str, target: str) -> str:
             en = next((w[p] for w in _WORDS_EN.values() if p in w), p)  # to English first
             out.append(en if target == "en" else WORDS.get(target, {}).get(en, en))
     return "".join(out)
+
+
+def words(v: str) -> str:
+    """Known words (or a list of them) in the request's language."""
+    return _word(v, LANG.get())
 
 
 def tr(text: str, **kw) -> str:

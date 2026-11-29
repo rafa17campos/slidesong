@@ -50,4 +50,13 @@ describe("the question before using a sensitive photo", () => {
     const ids = screen.getByRole("alertdialog").getAttribute("aria-describedby")!.split(" ");
     expect(ids.map((id) => document.getElementById(id)!.textContent).join(" ")).toContain("swimwear");
   });
+
+  it("takes the card out of the way, and Esc from it closes the question alone", () => {
+    const { calls } = show();
+    const card = document.querySelector<HTMLButtonElement>("button.pick")!;
+    expect(card.tabIndex).toBe(-1);
+    expect(card.getAttribute("aria-disabled")).toBe("true");
+    expect(fireEvent.keyDown(card, { key: "Escape" })).toBe(false);
+    expect(calls).toEqual({ put: 0, cancel: 1 });
+  });
 });

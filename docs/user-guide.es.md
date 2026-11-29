@@ -32,8 +32,8 @@ ilustraría) y en qué planos cae. El icono de subtítulo junto a una frase la p
 «Subtítulos: Elegidas» en ② Fotos). Si cambias la letra o el MP3, vuelve a analizar: las fotos que habías elegido
 pasan a los planos nuevos del mismo momento.
 
-Un momento marcado con **≈** no se ha oído con claridad en la canción: es una estimación. Si lo están casi todos,
-no se ha podido sincronizar la letra: comprueba que es la que se canta, y el idioma, y vuelve a analizar.
+Un momento marcado con **≈** no se ha oído con claridad en la canción: es una estimación. Si lo están la mitad o
+más, no se ha podido sincronizar la letra: comprueba que es la que se canta, y el idioma, y vuelve a analizar.
 
 ## ② Fotos
 Qué fotos puede usar la app y cómo se cuenta la historia. Luego, **Sugerir fotos**.
