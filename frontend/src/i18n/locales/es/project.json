@@ -10,6 +10,7 @@
     "analyzeUnsynced": "Canción analizada, pero no se ha podido sincronizar la letra"
   },
   "saveFailed": "No se ha guardado el cambio: {{error}}",
+  "saveLost": "No se ha guardado tu último cambio en «{{title}}»: {{error}}",
   "history": {
     "undone": "Deshecho: {{what}}",
     "redone": "Rehecho: {{what}}",
@@ -138,6 +139,7 @@
     "failed": "{{job}}: no se pudo terminar",
     "details": "Detalles",
     "prep": "Analizando las fotos<span> del proyecto en la GPU</span>:",
+    "prepSaid": "Analizando las fotos de este proyecto",
     "prepCount": "{{done}} de {{total}}",
     "left": " · quedan ≈ {{left}}",
     "waiting": "esperando a {{where}}"

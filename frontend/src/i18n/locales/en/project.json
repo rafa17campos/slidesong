@@ -10,6 +10,7 @@
     "analyzeUnsynced": "Song analyzed, but the lyrics could not be synced with it"
   },
   "saveFailed": "Your change wasn't saved: {{error}}",
+  "saveLost": "Your last change to “{{title}}” wasn't saved: {{error}}",
   "history": {
     "undone": "Undone: {{what}}",
     "redone": "Redone: {{what}}",
@@ -138,6 +139,7 @@
     "failed": "{{job}}: couldn't finish",
     "details": "Details",
     "prep": "Analyzing photos<span> for this project on the GPU</span>:",
+    "prepSaid": "Analyzing this project's photos",
     "prepCount": "{{done}} of {{total}}",
     "left": " · ≈ {{left}} left",
     "waiting": "waiting for {{where}}"

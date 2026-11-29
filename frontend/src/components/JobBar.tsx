@@ -43,10 +43,25 @@ export function JobBar({ project: p }: { project: Project }) {
   }, [cancelled, key]);
   const prep = p.prep?.state === "running" && p.prep.total ? p.prep : null;
   const local = cur?.job.where && cur.job.remote === false ? cur.job.where : null;
+  // what a screen reader is told: a job starting, being cancelled or cancelled, the photo analysis starting;
+  // never the percentage or the time, which change every second (an error is an alert of its own)
+  const said =
+    cur?.job.state === "running"
+      ? p.cancelling
+        ? t("job.cancelling", { job: jobLabel(cur.kind) })
+        : jobLabel(cur.kind)
+      : cur?.job.state === "cancelled"
+        ? t("job.cancelled", { job: jobLabel(cur.kind) })
+        : prep
+          ? t("job.prepSaid")
+          : "";
   return (
     <>
+      <div className="sr-only" role="status">
+        {said}
+      </div>
       {cur?.job.state === "running" && !p.cancelling && (
-        <div className="jobbar" role="status">
+        <div className="jobbar">
           <LoaderCircle className="ico spin jic" aria-hidden />
           <span className="what">{jobLabel(cur.kind)}</span>
           {cur.job.where && (
@@ -76,14 +91,14 @@ export function JobBar({ project: p }: { project: Project }) {
         </div>
       )}
       {cur?.job.state === "running" && p.cancelling && (
-        <div className="jobbar cancelled" role="status">
+        <div className="jobbar cancelled">
           <LoaderCircle className="ico spin jic" aria-hidden />
           <span className="what">{t("job.cancelling", { job: jobLabel(cur.kind) })}</span>
           <span className="nums muted">{t("job.nothingHalfDone")}</span>
         </div>
       )}
       {cur?.job.state === "cancelled" && (
-        <div className="jobbar cancelled" role="status">
+        <div className="jobbar cancelled">
           <CirclePause className="ico jic muted" aria-hidden />
           <span className="what">{t("job.cancelled", { job: jobLabel(cur.kind) })}</span>
           <span className="nums muted">{t("job.unchanged")}</span>
@@ -116,7 +131,7 @@ export function JobBar({ project: p }: { project: Project }) {
         </div>
       )}
       {prep && (
-        <div className="jobbar prep" role="status">
+        <div className="jobbar prep">
           <ScanFace className="ico muted" aria-hidden />
           <span className="muted">
             <Trans t={t} i18nKey="job.prep" components={{ span: <span className="hide-mobile" /> }} />
