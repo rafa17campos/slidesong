@@ -93,7 +93,7 @@
     "newVersionShort": "New version",
     "unlock": "Unlock"
   },
-  "versionOf": "Version of <link>“{{title}}”</link>",
+  "versionOf": "Version of <go>“{{title}}”</go>",
   "menu": {
     "label": "More project options",
     "newVersion": "Create a new version…",

@@ -436,7 +436,7 @@ function ProjectPage() {
               t={t}
               i18nKey="versionOf"
               values={{ title: p.parent.title }}
-              components={{ link: <Link to={`/p/${p.parent.id}`} /> }}
+              components={{ go: <Link to={`/p/${p.parent.id}`} /> }}
             />
           </div>
         )}

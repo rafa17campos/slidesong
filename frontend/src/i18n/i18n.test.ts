@@ -40,4 +40,13 @@ describe("languages", () => {
     await i18n.changeLanguage("es");
     expect(i18n.t("common:steps.storyboard")).toBe("Montaje");
   });
+
+  it("wraps no text in a tag HTML cannot fill (<link>…</link> left an empty link and the words outside)", () => {
+    const files = import.meta.glob("./locales/*/*.json", { eager: true, query: "?raw", import: "default" });
+    const bad = Object.entries(files).filter(([, text]) =>
+      /<(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)>/.test(text as string),
+    );
+    expect(Object.keys(files).length).toBeGreaterThan(10);
+    expect(bad.map(([file]) => file)).toEqual([]);
+  });
 });

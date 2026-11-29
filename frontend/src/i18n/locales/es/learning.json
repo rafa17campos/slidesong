@@ -65,7 +65,7 @@
   },
   "tuning": {
     "title": "Ajustes de este proyecto",
-    "intro": "Solo para este proyecto, encima de lo general (lo aprendido y <link>tus ajustes para todos</link>). Por ejemplo, en un vídeo de fotos antiguas, menos «Desenfocadas». Se nota en «Cambiar foto» y al volver a sugerir.",
+    "intro": "Solo para este proyecto, encima de lo general (lo aprendido y <go>tus ajustes para todos</go>). Por ejemplo, en un vídeo de fotos antiguas, menos «Desenfocadas». Se nota en «Cambiar foto» y al volver a sugerir.",
     "resetAll": "Todo «Como siempre»"
   },
   "page": {

@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Captions, Image, Music, RefreshCw, Sparkles, Upload } from "lucide-react";
+import { Captions, Image, Music, RefreshCw, Sparkles, Upload, TriangleAlert } from "lucide-react";
 import { useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 
 import { locale } from "@/i18n";
 
@@ -11,6 +11,7 @@ import type { Project } from "@/api/types";
 import { useConfirm } from "@/components/ui/Confirm";
 import { useToast } from "@/components/ui/Toast";
 import { SongMap } from "@/features/storyboard/SongMap";
+import { unsureLines } from "@/lib/lyrics";
 import { energy, SECTION_COLOR, sectionKindName, sectionName } from "@/lib/names";
 import { fmtTime, sectionsFromLines, shotsOfLines } from "@/lib/storyboard";
 
@@ -152,6 +153,7 @@ export function SongStep() {
                 <textarea
                   disabled={readOnly}
                   className="textarea"
+                  aria-label={t("lyrics.title")}
                   style={{ minHeight: 420 }}
                   value={p.lyrics ?? ""}
                   placeholder={t("lyrics.placeholder")}
@@ -311,6 +313,8 @@ function SyncedLyrics({
   const qc = useQueryClient();
   const toast = useToast();
   const shots = shotsOfLines(p);
+  const unsure = unsureLines(p.lines);
+  const most = unsure.size * 2 >= p.lines.length;
   const choose = p.subtitles === "some" && !frozen;
   const toggle = async (k: number, on: boolean) => {
     try {
@@ -326,6 +330,24 @@ function SyncedLyrics({
         {t("lyrics.syncedHint")}
         {choose ? t("lyrics.subHint") : ""}
       </p>
+      {unsure.size > 0 && (
+        <div className={`callout ${most ? "warn" : "info"}`} role="status" style={{ marginBottom: 12 }}>
+          <TriangleAlert className="ico" aria-hidden />
+          <div>
+            {most ? (
+              <Trans
+                t={t}
+                i18nKey="lyrics.unsureMost"
+                count={unsure.size}
+                values={{ total: p.lines.length }}
+                components={{ b: <b /> }}
+              />
+            ) : (
+              t("lyrics.unsure", { count: unsure.size })
+            )}
+          </div>
+        </div>
+      )}
       <div className="lines">
         {sections.map((x, n) => (
           <div key={n}>
@@ -348,7 +370,15 @@ function SyncedLyrics({
               const sh = shots.get(k) ?? [];
               return (
                 <div key={k} className="ln">
-                  <span className="t">{fmtTime(l.start)}</span>
+                  <span className="t" title={unsure.has(k) ? t("lyrics.approx") : undefined}>
+                    {unsure.has(k) && (
+                      <>
+                        <span aria-hidden>≈ </span>
+                        <span className="sr-only">{t("lyrics.approx")} </span>
+                      </>
+                    )}
+                    {fmtTime(l.start)}
+                  </span>
                   <div>
                     <div className="orig">{l.text}</div>
                     {l.ai?.english && <div className="en">{l.ai.english}</div>}

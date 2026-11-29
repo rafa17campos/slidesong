@@ -599,7 +599,7 @@ function ChooserBody({
   );
 }
 
-function PickCard({
+export function PickCard({
   x,
   usedIn,
   video,
@@ -618,9 +618,15 @@ function PickCard({
 }) {
   const { t } = useTranslation("chooser");
   const why = x.why ?? [];
+  const card = useRef<HTMLButtonElement>(null);
+  const cancel = () => {
+    onCancel();
+    card.current?.focus();
+  };
   return (
     <div style={{ position: "relative" }}>
       <button
+        ref={card}
         type="button"
         className="pick"
         aria-label={
@@ -680,17 +686,28 @@ function PickCard({
         </button>
       )}
       {confirming && (
-        <div className="confirm" role="alertdialog" aria-label={t("card.confirm.label")}>
+        <div
+          className="confirm"
+          role="alertdialog"
+          aria-label={t("card.confirm.label")}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault(); // else it closes the whole chooser
+            e.stopPropagation();
+            cancel();
+          }}
+        >
           <b>
             <TriangleAlert className="ico ico-sm" aria-hidden />{" "}
             {t("card.confirm.warning", { warning: x.sensitive })}
           </b>
           <span>{t("card.confirm.ask")}</span>
           <div className="row">
-            <button type="button" className="btn sm light" onClick={onPut} autoFocus>
+            <button type="button" className="btn sm light" onClick={onPut}>
               {t("card.confirm.yes")}
             </button>
-            <button type="button" className="btn sm clear" onClick={onCancel}>
+            {/* the safe answer has the focus: a second Enter must not place the photo */}
+            <button type="button" className="btn sm clear" onClick={cancel} autoFocus>
               {t("card.confirm.no")}
             </button>
           </div>

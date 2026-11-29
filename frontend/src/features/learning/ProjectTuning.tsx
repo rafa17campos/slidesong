@@ -29,7 +29,7 @@ export function ProjectTuning({
       {open && (
         <div className="stack">
           <p className="text-small secondary" style={{ margin: 0 }}>
-            <Trans t={t} i18nKey="tuning.intro" components={{ link: <Link to="/learning" /> }} />
+            <Trans t={t} i18nKey="tuning.intro" components={{ go: <Link to="/learning" /> }} />
           </p>
           {data ? (
             <SignalLevels

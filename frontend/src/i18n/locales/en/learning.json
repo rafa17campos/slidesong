@@ -53,7 +53,7 @@
   },
   "tuning": {
     "title": "This project's settings",
-    "intro": "Only for this project, on top of the general ones (what's learned and <link>your settings for all</link>). For example, in a video of old photos, less “Blurry”. You'll see it in “Change photo” and when you suggest again.",
+    "intro": "Only for this project, on top of the general ones (what's learned and <go>your settings for all</go>). For example, in a video of old photos, less “Blurry”. You'll see it in “Change photo” and when you suggest again.",
     "resetAll": "All to “As usual”"
   },
   "page": {

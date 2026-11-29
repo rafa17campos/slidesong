@@ -43,6 +43,8 @@ export interface Line {
   start: number;
   end: number;
   match?: number;
+  /** not found in the song: its time was filled in between the lines around it */
+  guess?: boolean;
   section?: Section;
   ai?: LineAI;
   /** shown as a subtitle in the "only the chosen ones" mode */
