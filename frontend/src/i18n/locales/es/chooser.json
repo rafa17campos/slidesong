@@ -19,6 +19,7 @@
   },
   "days": {
     "label": "Fechas",
+    "day": "Mismo día",
     "same": "Misma época",
     "sameHint": "± 3 sem.",
     "14": "± 2 semanas",
@@ -63,7 +64,6 @@
   "search": {
     "label": "Buscar o pegar un enlace de Immich",
     "placeholder": "Buscar (playa, nieve, tarta…) o pegar un enlace de Immich",
-    "placeholderPair": "Pegar un enlace de Immich",
     "openImmich": "Abrir Immich"
   },
   "autoPick": "Que elija la app",

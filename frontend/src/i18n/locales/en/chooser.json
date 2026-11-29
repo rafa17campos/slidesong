@@ -19,6 +19,7 @@
   },
   "days": {
     "label": "Dates",
+    "day": "Same day",
     "same": "Around the same time",
     "sameHint": "± 3 wks",
     "14": "± 2 weeks",
@@ -63,7 +64,6 @@
   "search": {
     "label": "Search or paste an Immich link",
     "placeholder": "Search (beach, snow, cake…) or paste an Immich link",
-    "placeholderPair": "Paste an Immich link",
     "openImmich": "Open Immich"
   },
   "autoPick": "Let the app choose",

@@ -138,7 +138,10 @@ function ChooserBody({
 
   const [q, setQ] = useState("");
   const [query, setQuery] = useState(""); // the search actually run
-  const [days, setDays] = useState<Days>("same");
+  // a second photo starts with the same moment and day; with none there, on the weeks around
+  const partners = usePartners(p.id, i, mode === "pair");
+  const [daysSet, setDays] = useState<Days | null>(null);
+  const days: Days = daysSet ?? (mode !== "pair" ? "same" : partners.data?.length === 0 ? "same" : "day");
   // people named in the line join the filter («With Nico and Lía»), unless the user changes it
   const named = useMemo(() => namedIn(s.lyric, allPeople ?? []), [s.lyric, allPeople]);
   const [peopleSet, setPeople] = useState<string[] | null>(null);
@@ -161,15 +164,20 @@ function ChooserBody({
   const [fine] = useState(() => window.matchMedia("(pointer: fine)").matches);
 
   const samePeople = people.length === (p.people ?? []).length && people.every((n) => p.people?.includes(n));
-  const source: "alts" | "options" | "search" | "partners" =
-    mode === "pair"
+  const source: "alts" | "options" | "search" | "partners" = query
+    ? "search"
+    : mode === "pair" && days === "day" && samePeople && !all
       ? "partners"
-      : query
-        ? "search"
-        : days === "same" && samePeople && !all
-          ? "alts"
-          : "options";
-  const effSort: Sort = source === "search" && sort === "fit" ? "query" : sort;
+      : mode === "change" && days === "same" && samePeople && !all
+        ? "alts"
+        : "options";
+  // the moment-and-day list comes already in order and without fit or distance in days
+  const effSort: Sort =
+    source === "search" && sort === "fit"
+      ? "query"
+      : source === "partners" && (sort === "fit" || sort === "near")
+        ? "fit"
+        : sort;
 
   // ---- data ----
   const altIds = useMemo(() => (s.alts ?? []).filter((a) => !p.excluded.includes(a)), [s.alts, p.excluded]);
@@ -215,14 +223,15 @@ function ChooserBody({
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
-  const partners = usePartners(p.id, i, mode === "pair");
   const current = { alts, options, search, partners }[source];
-  const items: Candidate[] = useMemo(() => {
+  const found: Candidate[] = useMemo(() => {
     if (source === "partners")
       return (partners.data ?? []).map((x, n) => ({ ...x, quality: x.q, landscape: !x.portrait, rank: n }));
     const raw = current.data ?? [];
     return source === "search" ? raw.map((x) => ({ ...x, why: [`🔎 ${query}`, ...(x.why ?? [])] })) : raw;
   }, [source, partners.data, current.data, query]);
+  // a second photo cannot be a video or a photo another shot already shows: the plan would ignore it
+  const items = useMemo(() => (mode === "pair" ? pairable(found, p, i) : found), [mode, found, p, i]);
   const { visible, hidden } = useMemo(() => chooserView(items, effSort, show), [items, effSort, show]);
   const usedAt = useMemo(() => new Map(p.slots.map((x, k) => [x.asset, k])), [p.slots]);
 
@@ -290,74 +299,72 @@ function ChooserBody({
 
   const side = (
     <aside ref={sideRef} className={`side ${filtersOpen ? "open" : ""}`} aria-label={t("filters")}>
-      {mode === "change" && (
-        <>
-          <div>
-            <h3 data-filter="days">{t("days.label")}</h3>
-            <div role="radiogroup" aria-label={t("days.label")}>
-              {DAYS.filter((d) => d.id !== "album" || p.album_id).map((d) => (
-                <button
-                  key={d.id}
-                  type="button"
-                  className="opt"
-                  role="radio"
-                  aria-checked={days === d.id}
-                  onClick={() => (setDays(d.id), reset())}
-                >
-                  <span className="radio" />
-                  {daysLabel(d.id)}
-                  {daysHint(d.id) && <span className="hint">{daysHint(d.id)}</span>}
-                </button>
+      <div>
+        <h3 data-filter="days">{t("days.label")}</h3>
+        <div role="radiogroup" aria-label={t("days.label")}>
+          {DAYS.filter((d) => (d.id !== "album" || p.album_id) && (d.id !== "day" || mode === "pair")).map(
+            (d) => (
+              <button
+                key={d.id}
+                type="button"
+                className="opt"
+                role="radio"
+                aria-checked={days === d.id}
+                onClick={() => (setDays(d.id), reset())}
+              >
+                <span className="radio" />
+                {daysLabel(d.id)}
+                {daysHint(d.id) && <span className="hint">{daysHint(d.id)}</span>}
+              </button>
+            ),
+          )}
+        </div>
+      </div>
+      <div>
+        <h3 data-filter="people">{t("people.label")}</h3>
+        <div className="row wrap" style={{ gap: 6 }}>
+          {people.map((n) => (
+            <button
+              key={n}
+              type="button"
+              className="chip on"
+              aria-label={t("people.remove", { name: n })}
+              onClick={() => (setPeople(people.filter((x) => x !== n)), reset())}
+            >
+              {n} <X className="ico ico-sm x" aria-hidden />
+            </button>
+          ))}
+          <label className="chip" style={{ position: "relative" }}>
+            <Plus className="ico ico-sm" aria-hidden />
+            {t("people.add")}
+            <select
+              aria-label={t("people.addPerson")}
+              value=""
+              onChange={(e) => e.target.value && (setPeople([...people, e.target.value]), reset())}
+              style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }}
+            >
+              <option value="">{t("people.addPlaceholder")}</option>
+              {addable.map((x) => (
+                <option key={x.name} value={x.name}>
+                  {x.name}
+                </option>
               ))}
-            </div>
-          </div>
-          <div>
-            <h3 data-filter="people">{t("people.label")}</h3>
-            <div className="row wrap" style={{ gap: 6 }}>
-              {people.map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  className="chip on"
-                  aria-label={t("people.remove", { name: n })}
-                  onClick={() => (setPeople(people.filter((x) => x !== n)), reset())}
-                >
-                  {n} <X className="ico ico-sm x" aria-hidden />
-                </button>
-              ))}
-              <label className="chip" style={{ position: "relative" }}>
-                <Plus className="ico ico-sm" aria-hidden />
-                {t("people.add")}
-                <select
-                  aria-label={t("people.addPerson")}
-                  value=""
-                  onChange={(e) => e.target.value && (setPeople([...people, e.target.value]), reset())}
-                  style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }}
-                >
-                  <option value="">{t("people.addPlaceholder")}</option>
-                  {addable.map((x) => (
-                    <option key={x.name} value={x.name}>
-                      {x.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <p className="text-caption muted" style={{ margin: "8px 0 0" }}>
-              {people.length ? t("people.any") : t("people.none")}
-            </p>
-          </div>
-        </>
-      )}
+            </select>
+          </label>
+        </div>
+        <p className="text-caption muted" style={{ margin: "8px 0 0" }}>
+          {people.length ? t("people.any") : t("people.none")}
+        </p>
+      </div>
       <div>
         <h3 data-filter="sort">{t("sort.label")}</h3>
         <div role="radiogroup" aria-label={t("sort.label")}>
           {(
             [
               ...(source === "search" ? (["query"] as Sort[]) : []),
-              ...(mode === "change" ? (["fit"] as Sort[]) : []),
+              "fit",
               "quality",
-              ...(mode === "change" ? (["near"] as Sort[]) : []),
+              ...(source === "partners" ? [] : (["near"] as Sort[])),
               "new",
               "old",
             ] as Sort[]
@@ -378,11 +385,13 @@ function ChooserBody({
       </div>
       <div>
         <h3 data-filter="show">{t("show.label")}</h3>
-        <Toggle
-          label={t("show.hideUsed")}
-          on={show.hideUsed}
-          set={(v) => setShow({ ...show, hideUsed: v })}
-        />
+        {mode === "change" && (
+          <Toggle
+            label={t("show.hideUsed")}
+            on={show.hideUsed}
+            set={(v) => setShow({ ...show, hideUsed: v })}
+          />
+        )}
         <Toggle
           label={
             <Trans
@@ -415,40 +424,40 @@ function ChooserBody({
           ]}
           set={(v) => setShow({ ...show, shape: v })}
         />
-        <Seg
-          label={t("show.type")}
-          value={show.type}
-          options={[
-            ["all", t("show.typeAll")],
-            ["photo", t("show.photos")],
-            ["video", t("show.videos")],
-          ]}
-          set={(v) => setShow({ ...show, type: v })}
-        />
-      </div>
-      {mode === "change" && (
-        <div>
-          <h3>{t("howMany.label")}</h3>
+        {mode === "change" && (
           <Seg
-            label={t("howMany.label")}
-            value={all ? "all" : "fit"}
+            label={t("show.type")}
+            value={show.type}
             options={[
-              ["fit", t("howMany.fit")],
-              ["all", t("howMany.all")],
+              ["all", t("show.typeAll")],
+              ["photo", t("show.photos")],
+              ["video", t("show.videos")],
             ]}
-            set={(v) => {
-              setAll(v === "all");
-              setQuery("");
-              if (v === "all" && sort === "fit") setSort("near");
-              if (v === "fit" && sort === "near") setSort("fit");
-              reset();
-            }}
+            set={(v) => setShow({ ...show, type: v })}
           />
-          <p className="text-caption muted" style={{ margin: "8px 0 0" }}>
-            {t("howMany.hint")}
-          </p>
-        </div>
-      )}
+        )}
+      </div>
+      <div>
+        <h3>{t("howMany.label")}</h3>
+        <Seg
+          label={t("howMany.label")}
+          value={all ? "all" : "fit"}
+          options={[
+            ["fit", t("howMany.fit")],
+            ["all", t("howMany.all")],
+          ]}
+          set={(v) => {
+            setAll(v === "all");
+            setQuery("");
+            if (v === "all" && sort === "fit") setSort("near");
+            if (v === "fit" && sort === "near") setSort("fit");
+            reset();
+          }}
+        />
+        <p className="text-caption muted" style={{ margin: "8px 0 0" }}>
+          {t("howMany.hint")}
+        </p>
+      </div>
       <button
         type="button"
         className="btn primary only-mobile see-photos"
@@ -481,7 +490,7 @@ function ChooserBody({
               data-autofocus={fine ? "" : undefined}
               className="input"
               type="search"
-              placeholder={mode === "pair" ? t("search.placeholderPair") : t("search.placeholder")}
+              placeholder={t("search.placeholder")}
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);
@@ -498,20 +507,16 @@ function ChooserBody({
         </form>
 
         <div className="chipbar" role="toolbar" aria-label={t("filters")}>
-          {mode === "change" && (
-            <>
-              <button type="button" className="chip" onClick={() => openFilter("days")}>
-                <Calendar className="ico ico-sm" aria-hidden />
-                {daysLabel(days)}
-                <ChevronDown className="ico ico-sm" aria-hidden />
-              </button>
-              <button type="button" className="chip" onClick={() => openFilter("people")}>
-                <Users className="ico ico-sm" aria-hidden />
-                {people.length ? people.join(", ") : t("people.everyone")}
-                <ChevronDown className="ico ico-sm" aria-hidden />
-              </button>
-            </>
-          )}
+          <button type="button" className="chip" onClick={() => openFilter("days")}>
+            <Calendar className="ico ico-sm" aria-hidden />
+            {daysLabel(days)}
+            <ChevronDown className="ico ico-sm" aria-hidden />
+          </button>
+          <button type="button" className="chip" onClick={() => openFilter("people")}>
+            <Users className="ico ico-sm" aria-hidden />
+            {people.length ? people.join(", ") : t("people.everyone")}
+            <ChevronDown className="ico ico-sm" aria-hidden />
+          </button>
           <button type="button" className="chip" onClick={() => openFilter("sort")}>
             <ArrowUpDown className="ico ico-sm" aria-hidden />
             {sortName(effSort)}
@@ -597,6 +602,13 @@ function ChooserBody({
       </section>
     </div>
   );
+}
+
+/** The photos that can be the second photo of shot i. */
+export function pairable(items: Candidate[], p: Project, i: number): Candidate[] {
+  const taken = new Set(p.slots.map((x) => x.asset));
+  for (const [k, id] of Object.entries(p.pair_overrides ?? {})) if (Number(k) !== i) taken.add(id);
+  return items.filter((x) => !taken.has(x.id) && !x.used && !x.video && !p.assets[x.id]?.video);
 }
 
 function PickCard({

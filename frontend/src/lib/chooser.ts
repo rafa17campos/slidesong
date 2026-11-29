@@ -57,8 +57,9 @@ export const activeFilters = (s: Show) =>
   (s.shape !== "all" ? 1 : 0) +
   (s.type !== "all" ? 1 : 0);
 
-export type Days = "same" | "14" | "60" | "any" | "album";
+export type Days = "day" | "same" | "14" | "60" | "any" | "album";
 export const DAYS: { id: Days; value: number | null }[] = [
+  { id: "day", value: 0 }, // second photo only
   { id: "same", value: 21 },
   { id: "14", value: 14 },
   { id: "60", value: 60 },

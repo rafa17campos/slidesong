@@ -13,6 +13,12 @@
     font: inherit;
     color: inherit;
   }
+  /* the open list of a <select>: without this it takes the light text on the system's white */
+  select option,
+  select optgroup {
+    background: var(--color-raised);
+    color: var(--color-ink);
+  }
   button {
     cursor: pointer;
   }
@@ -4049,10 +4055,6 @@
     font: inherit;
     padding: 4px 2px;
     cursor: pointer;
-  }
-  .lang-switch select option {
-    background: var(--color-raised);
-    color: var(--color-ink);
   }
 }
 
