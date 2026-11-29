@@ -16,6 +16,16 @@ def test_a_photo_counts_by_its_local_day():
     assert not suggest.taken_between(None, "2025-03-01", None)
 
 
+def test_see_all_keeps_the_photos_of_the_order_chosen():
+    from datetime import datetime, timedelta
+    dates = [datetime(2021, 1, 1) + timedelta(days=30 * k) for k in range(10)]
+    order = list(range(10))
+    assert suggest.keep_all(order, dates, dates[2], "new", limit=3) == [7, 8, 9]
+    assert suggest.keep_all(order, dates, dates[2], "old", limit=3) == [0, 1, 2]
+    assert sorted(suggest.keep_all(order, dates, dates[2], "near", limit=3)) == [1, 2, 3]
+    assert suggest.keep_all(order, dates, None, "new", limit=20) == order
+
+
 @pytest.fixture
 def api(monkeypatch):
     from fastapi.testclient import TestClient
@@ -31,6 +41,10 @@ def test_options_get_the_days(api, monkeypatch):
     monkeypatch.setattr(A.suggest, "options_for_slot", lambda p, i, *a, **k: got.update(k) or [])
     assert c.post("/api/projects/p/slots/0/options", json={"date_from": "2024-03-01", "date_to": "2024-05-12"}).json() == []
     assert got["between"] == ("2024-03-01", "2024-05-12")
+    assert got["order_by"] == "near"
+    c.post("/api/projects/p/slots/0/options", json={"all": True, "order": "new"})
+    assert got["order_by"] == "new"
+    assert c.post("/api/projects/p/slots/0/options", json={"order": "fit"}).status_code == 422
     assert c.post("/api/projects/p/slots/0/options", json={"date_from": "1/3/2024"}).status_code == 422
 
 

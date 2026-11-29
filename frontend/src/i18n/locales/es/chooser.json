@@ -81,6 +81,8 @@
     "count_one": "{{count}} foto",
     "count_other": "{{count}} fotos",
     "capped": "{{n}} fotos (las {{max}} más cercanas)",
+    "cappedNew": "{{n}} fotos (las {{max}} más recientes)",
+    "cappedOld": "{{n}} fotos (las {{max}} más antiguas)",
     "hidden_one": "{{count}} oculta por los filtros",
     "hidden_other": "{{count}} ocultas por los filtros",
     "more": "Mostrar más"

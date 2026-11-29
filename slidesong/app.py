@@ -15,6 +15,7 @@ from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
@@ -1683,6 +1684,7 @@ class SlotOptions(BaseModel):
     pair: bool = False               # for the second photo of the shot
     date_from: str | None = Field(None, pattern=DAY)  # these days (both included), instead of `days`
     date_to: str | None = Field(None, pattern=DAY)
+    order: Literal["near", "new", "old"] = "near"  # with `all`: which ones are kept when there are too many
 
 
 @app.post("/api/projects/{pid}/slots/{i}/options")
@@ -1691,7 +1693,8 @@ def api_slot_options(pid: str, i: int, o: SlotOptions):
     if not 0 <= i < len(p.get("slots", [])):
         raise HTTPException(404)
     return _why(suggest.options_for_slot(p, i, o.people, o.days, everything=o.all, pair=o.pair,
-                                         together=o.together, between=(o.date_from, o.date_to)))
+                                         together=o.together, between=(o.date_from, o.date_to),
+                                         order_by=o.order))
 
 
 class MoveChange(BaseModel):

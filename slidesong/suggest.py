@@ -914,14 +914,28 @@ def rank_for_slot(project, i, asset_ids):
 ALL_LIMIT = 3000  # "Ver todas": cap so a whole library does not land in the browser at once
 
 
+def keep_all(order, dates, center, order_by="near", limit=ALL_LIMIT):
+    """The photos «see all» keeps when there are more than `limit` (`order`: indices sorted by date):
+    the newest, the oldest, or (near) the closest to the current photo's date."""
+    if len(order) <= limit:
+        return order
+    if order_by == "new":
+        return order[-limit:]
+    if order_by == "old":
+        return order[:limit]
+    return sorted(order, key=lambda k: abs((dates[k] - (center or dates[k])).total_seconds()))[:limit]
+
+
 def options_for_slot(project, i, people=None, days=None, limit=48, everything=False, pair=False, together=False,
-                     between=(None, None)):
+                     between=(None, None), order_by="near"):
     """Ranked photos for one shot with a custom people filter and date window (days around the current
     photo; None = any date). Used by the swap dialog. Returns [{id, date, why, ...}].
     together=True: only photos with all of the people, not just any of them.
     everything=True: every photo of the filters (bursts included, no top-N cut, no per-photo face lookups).
     pair=True: for the second photo, so no videos nor photos taken (left out before the top-N cut).
-    between=(from, to): those days instead of the window of `days`."""
+    between=(from, to): those days instead of the window of `days`.
+    order_by: which photos survive the ALL_LIMIT cut of `everything` (near = closest to the current photo,
+    new = the newest, old = the oldest), so sorting them in the browser does not miss the rest."""
     slots = project["slots"]
     s = slots[i]
     people = list(people if people is not None else (project.get("people") or []))
@@ -958,8 +972,7 @@ def options_for_slot(project, i, people=None, days=None, limit=48, everything=Fa
     if not order:
         return []
     if everything:
-        reps = np.array(order[:ALL_LIMIT], dtype=int) if len(order) <= ALL_LIMIT else \
-            np.array(sorted(order, key=lambda k: abs((dates[k] - (center or dates[k])).total_seconds()))[:ALL_LIMIT], dtype=int)
+        reps = np.array(keep_all(order, dates, center, order_by), dtype=int)
         qs = scores.get([ids[k] for k in reps])
         pool.apply_scores(qs)
         sc, lz = pool.row(cue, reps)

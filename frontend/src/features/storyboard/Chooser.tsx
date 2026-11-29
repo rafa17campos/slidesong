@@ -238,8 +238,10 @@ function ChooserBody({
     refetchOnWindowFocus: false,
   });
   const dayValue = DAYS.find((d) => d.id === days)!.value;
+  // "see all" stops at 3000: which ones it keeps follows the order (else "newest" would miss the newest)
+  const keep: "near" | "new" | "old" = all && (effSort === "new" || effSort === "old") ? effSort : "near";
   const options = useQuery({
-    queryKey: ["choose-options", p.id, i, mode, samePeople ? null : people, together, dayValue, between, all],
+    queryKey: ["choose-options", p.id, i, mode, samePeople ? null : people, together, dayValue, between, all, keep],
     queryFn: () =>
       api.post<Candidate[]>(`/api/projects/${p.id}/slots/${i}/options`, {
         people: samePeople ? null : people,
@@ -247,6 +249,7 @@ function ChooserBody({
         days: dayValue,
         ...between,
         all,
+        order: keep,
         pair: mode === "pair",
       }),
     enabled: source === "options",
@@ -337,7 +340,7 @@ function ChooserBody({
           : t("results.fit");
   const count =
     items.length >= 3000
-      ? t("results.capped", { n: items.length, max: 3000 })
+      ? t(`results.capped${keep === "near" ? "" : keep === "new" ? "New" : "Old"}`, { n: items.length, max: 3000 })
       : t("results.count", { count: items.length });
   const names = people.join(together ? " + " : ", ");
   // searching with no window chosen: none of the options applies, so none is marked
