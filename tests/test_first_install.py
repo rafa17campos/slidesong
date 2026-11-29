@@ -20,25 +20,75 @@ def test_a_data_folder_that_cannot_be_written_says_what_to_do(tmp_path, monkeypa
         A.make_data_folder(tmp_path / "file" / "projects")
 
 
-@pytest.mark.parametrize("people, search, expected", [
-    ((200, {"people": []}), (200, {"assets": {}}), None),
-    ((401, {}), None, "key"),
-    ((200, {"people": []}), (403, {}), "permission"),
-    ((404, {}), None, "error"),
-    ((200, "<html>"), None, "error"),
-    (httpx.ConnectError("refused"), None, "unreachable"),
-    ((503, "<html>"), None, "unreachable"),
-])
-def test_why_immich_cannot_be_used(monkeypatch, people, search, expected):
+PHOTO = "11111111-1111-4111-8111-111111111111"
+WELL = {"/people": (200, {"people": []}), "/search/metadata": (200, {"assets": {"items": [{"id": PHOTO}]}}),
+        "/albums": (200, []), f"/assets/{PHOTO}/thumbnail": (200, "jpeg"), "/faces": (200, [])}
+
+
+def _immich(monkeypatch, **changed):
+    """An Immich that answers well, except for `changed` (path -> (status, body) or an exception)."""
+    answers = {**WELL, **changed.get("paths", {})}
+    asked = []
+
     def request(method, path, **kw):
-        got = people if path == "/people" else search
+        asked.append(path)
+        got = answers[path]
         if isinstance(got, Exception):
             raise got
         status, body = got
         return httpx.Response(status, text=body) if isinstance(body, str) else httpx.Response(status, json=body)
     monkeypatch.setattr(immich._client, "request", request)
+    monkeypatch.setattr(immich, "_last_problem", None)
+    return asked
+
+
+@pytest.mark.parametrize("paths, expected", [
+    ({}, None),
+    ({"/people": (401, {})}, "key"),
+    ({"/people": (404, {})}, "error"),
+    ({"/people": (200, "<html>")}, "error"),
+    ({"/people": (503, "<html>")}, "unreachable"),
+    ({"/people": httpx.ConnectError("refused")}, "unreachable"),
+    ({"/search/metadata": (403, {})}, "permission"),
+    ({"/albums": (403, {})}, "permission"),
+    ({f"/assets/{PHOTO}/thumbnail": (403, {})}, "permission"),
+    ({"/faces": (403, {})}, "permission"),
+    # about one photo, only a refusal counts: a thumbnail not made yet is no reason for a banner
+    ({f"/assets/{PHOTO}/thumbnail": (404, {})}, None),
+    ({f"/assets/{PHOTO}/thumbnail": (500, {}), "/faces": (400, {})}, None),
+])
+def test_why_immich_cannot_be_used(monkeypatch, paths, expected):
+    _immich(monkeypatch, paths=paths)
     assert immich.problem() == expected
     assert A.api_immich() == {"problem": expected}
+
+
+def test_an_empty_library_and_no_albums_are_fine(monkeypatch):
+    asked = _immich(monkeypatch, paths={"/search/metadata": (200, {"assets": {"items": []}})})
+    assert immich.problem() is None and asked == ["/people", "/search/metadata", "/albums"]
+
+
+def test_the_log_says_what_showed_the_problem_once(monkeypatch, capsys):
+    _immich(monkeypatch, paths={"/albums": (403, {})})
+    immich.problem()
+    immich.problem()
+    out = capsys.readouterr().out
+    assert out.count("GET /albums: HTTP 403") == 1
+    monkeypatch.setattr(immich._client, "request", lambda method, path, **kw: httpx.Response(
+        200, json=WELL.get(path, (200, []))[1]))
+    immich.problem()
+    assert "answering again" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("url, token, said", [("http://gpu", "", "SLIDESONG_WORKER_URL is set"),
+                                             ("", "t", "WORKER_TOKEN is set"), ("http://gpu", "t", ""), ("", "", "")])
+def test_half_a_worker_setup_is_said(monkeypatch, capsys, url, token, said):
+    from slidesong import remote
+    monkeypatch.setattr(remote, "URL", url)
+    monkeypatch.setattr(remote, "TOKEN", token)
+    remote.warn_if_half_configured()
+    out = capsys.readouterr().out
+    assert said in out if said else out == ""
 
 
 def test_vectors_of_another_clip_model_are_not_compared_with_texts(monkeypatch, capsys):

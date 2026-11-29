@@ -375,7 +375,7 @@ function Files({
                   {[
                     fmtWhen(f.created),
                     fmtSize(f.size),
-                    f.kind === "export" ? "DaVinci, Premiere, Final Cut, Kdenlive" : "",
+                    f.kind === "export" ? "DaVinci, Premiere, Kdenlive" : "",
                   ]
                     .filter(Boolean)
                     .join(" · ")}

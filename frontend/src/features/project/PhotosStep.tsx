@@ -860,7 +860,7 @@ function Candidates({ project: p }: { project: Project }) {
     );
   if (!c?.pool && !prep) return null;
   // nothing set up to analyse them (it is optional): no progress to show and nothing to switch on
-  if (c && !c.configured && c.pending > 0 && !prep)
+  if (c && !c.configured && c.pending === c.pool && !prep)
     return (
       <section className="card-default p-5" aria-labelledby="f-pool">
         <div className="card-head" style={{ marginBottom: 8 }}>
@@ -876,7 +876,8 @@ function Candidates({ project: p }: { project: Project }) {
     );
   const total = prep?.total ?? c?.pool ?? 0;
   const done = prep ? (prep.done ?? 0) : Math.max(0, (c?.pool ?? 0) - (c?.pending ?? 0));
-  const offline = !!c && c.pending > 0 && !c.can_analyse && !prep;
+  const unset = !!c && !c.configured && c.pending > 0 && !prep; // some were analysed once
+  const offline = !!c && c.configured && c.pending > 0 && !c.can_analyse && !prep;
   return (
     <section className="card-default p-5" aria-labelledby="f-pool">
       <div className="card-head" style={{ marginBottom: 8 }}>
@@ -905,6 +906,10 @@ function Candidates({ project: p }: { project: Project }) {
             />
           </div>
         </div>
+      ) : unset ? (
+        <p className="text-caption muted" style={{ margin: "6px 0 0" }}>
+          {t("pool.noAnalysisRest")}
+        </p>
       ) : (
         <p className="text-caption muted" style={{ margin: "6px 0 0" }}>
           {t("pool.note")}

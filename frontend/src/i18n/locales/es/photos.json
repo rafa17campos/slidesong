@@ -192,6 +192,7 @@
     "note": "Calidad, caras y etiquetas (de ahí salen los avisos de fotos sensibles).",
     "analyzingNow": "Analizando ahora.",
     "onSuggest": "Lo que falte se hace al sugerir.",
-    "noAnalysis": "No hay análisis de fotos configurado (el worker con GPU, opcional), así que la calidad de las fotos no cuenta al elegir."
+    "noAnalysis": "No hay análisis de fotos configurado (el worker con GPU, opcional), así que la calidad de las fotos no cuenta al elegir.",
+    "noAnalysisRest": "No hay análisis de fotos configurado (el worker con GPU, opcional): las fotos sin analizar no tienen datos de calidad ni aviso de foto sensible."
   }
 }

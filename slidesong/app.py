@@ -45,15 +45,17 @@ def make_data_folder(projects: Path):
         writable, why = False, f" ({e.strerror})"
     if not writable:
         user = f"{os.getuid()}:{os.getgid()}" if hasattr(os, "getuid") else "this user"
-        raise SystemExit(f"Slidesong cannot write in its data folder ({projects.parent}) as user {user}{why}. With Docker: "
-                         "create the folder before starting (mkdir -p data) and give it to that user "
-                         f"(sudo chown -R {user} data), or set PUID and PGID in .env to its owner.")
+        raise SystemExit(f"Slidesong cannot write in its data folder ({projects.parent}) as user {user}{why}. With Docker "
+                         "it is ./data on your machine, or what SLIDESONG_DATA in .env says: create that folder before "
+                         f"starting (mkdir -p) and give it to that user (sudo chown -R {user} <folder>), or set PUID "
+                         "and PGID in .env to its owner.")
 
 
 make_data_folder(PROJECTS)
 
 @asynccontextmanager
 async def lifespan(_app):
+    remote.warn_if_half_configured()
     try:
         await asyncio.to_thread(cleanup_after_restart)
     except Exception as e:

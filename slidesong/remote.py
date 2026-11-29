@@ -35,6 +35,12 @@ def configured() -> bool:
     return bool(URL and TOKEN)
 
 
+def warn_if_half_configured():
+    if bool(URL) != bool(TOKEN):
+        print(f"GPU worker left aside: it needs both SLIDESONG_WORKER_URL and WORKER_TOKEN, and only "
+              f"{'SLIDESONG_WORKER_URL' if URL else 'WORKER_TOKEN'} is set")
+
+
 def health() -> dict | None:
     """The worker's /health (with `busy`), or None when it does not answer."""
     if not configured():

@@ -50,24 +50,55 @@ def parse_date(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
 
 
+class _Unusable(Exception):
+    def __init__(self, kind: str, why: str):
+        self.kind, self.why = kind, why
+
+
+def _ask(method, path, *, optional=False, **kw):
+    """One request of the check. `optional`: about one photo, so only a refusal counts (its thumbnail may simply
+    not be made yet)."""
+    r = _client.request(method, path, timeout=8, **kw)
+    why = f"{method} {path}: HTTP {r.status_code}"
+    if r.status_code in (401, 403):
+        raise _Unusable("key" if r.status_code == 401 else "permission", why)
+    if r.status_code != 200 and not optional:  # 5xx: Immich, or the proxy in front of it, is down or restarting
+        raise _Unusable("unreachable" if r.status_code >= 500 else "error", why)
+    return r
+
+
+def _check():
+    """Ask for something with each permission the key needs, except asset.download (a whole original)."""
+    if "people" not in _ask("GET", "/people", params={"page": 1, "size": 1}).json():  # person.read
+        raise _Unusable("error", "GET /people: not Immich's answer")
+    found = _ask("POST", "/search/metadata", json={"size": 1}).json()["assets"]  # asset.read
+    _ask("GET", "/albums")  # album.read
+    if found.get("items"):  # an empty library has no photo to try the others on
+        aid = found["items"][0]["id"]
+        _ask("GET", f"/assets/{aid}/thumbnail", params={"size": "thumbnail"}, optional=True)  # asset.view
+        _ask("GET", "/faces", params={"id": aid}, optional=True)  # face.read
+
+
+_last_problem = None
+
+
 def problem() -> str | None:
     """Why Immich cannot be used right now (None: it can): "unreachable", "key" (refused), "permission" (the key
-    lacks one it needs) or "error" (something else answered)."""
+    lacks one it needs) or "error" (something else answered). The log says what showed it, when it changes."""
+    global _last_problem
+    kind, why = None, ""
     try:
-        for method, path, kw, field in (("GET", "/people", {"params": {"page": 1, "size": 1}}, "people"),
-                                        ("POST", "/search/metadata", {"json": {"size": 1}}, "assets")):
-            r = _client.request(method, path, timeout=8, **kw)
-            if r.status_code != 200:
-                if r.status_code >= 500:  # Immich, or the proxy in front of it, is down or restarting
-                    return "unreachable"
-                return {401: "key", 403: "permission"}.get(r.status_code, "error")
-            if field not in r.json():
-                return "error"
-    except httpx.HTTPError:
-        return "unreachable"
-    except (ValueError, TypeError):
-        return "error"
-    return None
+        _check()
+    except _Unusable as e:
+        kind, why = e.kind, e.why
+    except httpx.HTTPError as e:
+        kind, why = "unreachable", f"{type(e).__name__}: {e}"
+    except (ValueError, TypeError, KeyError, AttributeError) as e:
+        kind, why = "error", f"unexpected answer, {type(e).__name__}"
+    if kind != _last_problem:
+        _last_problem = kind
+        print(f"Immich at {IMMICH_URL}: {kind} ({why})" if kind else f"Immich at {IMMICH_URL}: answering again")
+    return kind
 
 
 # ---------- metadata cache (filled by searches) ----------

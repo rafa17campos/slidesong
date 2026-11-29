@@ -192,6 +192,7 @@
     "note": "Quality, faces and tags (that's where the sensitive photo warnings come from).",
     "analyzingNow": "Analyzing now.",
     "onSuggest": "Anything left gets done when you suggest.",
-    "noAnalysis": "No photo analysis is set up (the optional GPU worker), so photo quality doesn't count when choosing."
+    "noAnalysis": "No photo analysis is set up (the optional GPU worker), so photo quality doesn't count when choosing.",
+    "noAnalysisRest": "No photo analysis is set up (the optional GPU worker): the photos not analyzed yet have no quality data and no sensitive photo warning."
   }
 }
