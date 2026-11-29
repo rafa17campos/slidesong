@@ -153,7 +153,7 @@ _hosts = [h.strip() for h in config.env("ALLOWED_HOSTS", "").split(",") if h.str
 if _hosts:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=_hosts)
 else:
-    app.add_middleware(guard.LocalNames, also=_redirects)
+    app.add_middleware(guard.LocalNames, also=[*_redirects, *_redirects.values()])
 
 _locks: dict[str, threading.RLock] = {}
 _glock = threading.Lock()

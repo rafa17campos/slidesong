@@ -3,7 +3,7 @@ worker client must not choose what the worker reads (worker._items)."""
 import json
 
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from slidesong import guard
@@ -41,13 +41,23 @@ def test_the_names_answered_without_a_list(host, ok):
     assert guard.local_name(guard.host_name(host)) is ok
 
 
-def test_names_redirected_from_are_answered_too():
-    inner = FastAPI()
-    inner.get("/x")(lambda: {"ok": True})
-    inner.add_middleware(guard.LocalNames, also={"Old.example.com": "new.example.com"})
-    c = TestClient(inner)
-    assert c.get("/x", headers={"host": "old.example.com"}).status_code == 200
-    assert c.get("/x", headers={"host": "other.example.com"}).status_code == 400
+def test_both_ends_of_a_redirect_are_answered(tmp_path):
+    """With SLIDESONG_HOST_REDIRECTS and no list of names: as the app is put together at start."""
+    import os
+    import subprocess
+    import sys
+    code = """
+from fastapi.testclient import TestClient
+from slidesong import app
+c = TestClient(app.app)
+for host in ("old.example.com", "new.example.com", "other.example.com"):
+    print(c.get("/api/config", headers={"host": host}, follow_redirects=False).status_code)
+"""
+    env = {k: v for k, v in os.environ.items() if k != "SLIDESONG_ALLOWED_HOSTS"}
+    env.update(SLIDESONG_HOST_REDIRECTS="Old.example.com=New.example.com:8443", SLIDESONG_DATA=str(tmp_path))
+    r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True,
+                       cwd=os.path.dirname(os.path.dirname(__file__)))
+    assert [l for l in r.stdout.splitlines() if l.isdigit()] == ["301", "200", "400"], r.stdout + r.stderr
 
 
 @pytest.fixture

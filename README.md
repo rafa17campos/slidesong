@@ -86,10 +86,11 @@ Cloudflare Access, Authelia or oauth2-proxy).
 Two things keep other web sites from using it through your browser:
 - **It only answers to names they cannot fake**: IP addresses, `localhost`, names without dots and names ending in
   `.local`, `.lan`, `.home`, `.home.arpa`, `.internal` or `.ts.net`. **If you open it by a domain name, set
-  `SLIDESONG_ALLOWED_HOSTS`** to the names you use (then only those work); `*` answers to any name, without this
+  `SLIDESONG_ALLOWED_HOSTS`**. Then only the listed ones work, so list every name and address in use: `localhost`,
+  LAN addresses and the one in the worker's `SLIDESONG_IMAGES_URL` too. `*` answers to any name, without this
   protection against DNS rebinding.
 - **Changes are only accepted from its own page.** Scripts such as `curl` are not affected. A reverse proxy on plain
-  http must pass on the `Host` header.
+  http must pass on the `Host` header with its port (in nginx, `proxy_set_header Host $http_host;`).
 
 It listens on every interface: behind a proxy on the same machine, firewall the port or make it listen on the machine
 only, with a `docker-compose.override.yml`:
@@ -100,8 +101,8 @@ services:
 ```
 
 ## Updating
-If you open Slidesong by a domain name and have never set `SLIDESONG_ALLOWED_HOSTS`, set it first: it no longer
-answers to any name (see [Security](#security)).
+If you open Slidesong by a domain name, or the GPU worker reaches it by one, and you have never set
+`SLIDESONG_ALLOWED_HOSTS`, set it first: it no longer answers to any name (see [Security](#security)).
 
 Make a [backup](#backups) first. Then:
 ```sh

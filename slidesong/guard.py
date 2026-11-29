@@ -75,7 +75,7 @@ class SameOrigin:
 
 class LocalNames:
     def __init__(self, app, also=()):
-        self.app, self.also = app, {x.lower() for x in also}
+        self.app, self.also = app, {host_name(x) for x in also}
         self.said = set()
 
     async def __call__(self, scope, receive, send):
@@ -85,10 +85,12 @@ class LocalNames:
             if not (local_name(name) or name in self.also):
                 if name not in self.said and len(self.said) < 20:
                     self.said.add(name)
-                    print(f"Refused a request for the host name {name!r}: if it is yours, set SLIDESONG_ALLOWED_HOSTS")
+                    print(f"Refused a request for the host name {name!r}: if it is yours, list it in SLIDESONG_ALLOWED_HOSTS "
+                          "with every other name and address in use")
                 i18n.use(headers.get("accept-language"))
-                why = tr("Slidesong does not answer to the name «{name}». If it is yours, add it to "
-                         "SLIDESONG_ALLOWED_HOSTS (see the README).", name=name)
+                why = tr("Slidesong does not answer to the name «{name}». If it is yours, list it in "
+                         "SLIDESONG_ALLOWED_HOSTS with every other name and address you use (see the README).",
+                         name=name)
                 await PlainTextResponse(why, status_code=400)(scope, receive, send)
                 return
         await self.app(scope, receive, send)
