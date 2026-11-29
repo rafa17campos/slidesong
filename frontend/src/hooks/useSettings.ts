@@ -165,7 +165,10 @@ export function useSettings(pid: string, opts: { onLeftUnsaved?: (error: string)
       window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibility);
       // leaving this project in the app: if it fails now, nothing retries it, so at least say so
-      void flush().catch((e) => onLeftUnsaved.current?.((e as Error).message));
+      void flush().catch((e) => {
+        if (e instanceof ApiError && e.status === 404) return; // the project is gone (deleted): nothing to save
+        onLeftUnsaved.current?.((e as Error).message);
+      });
     };
   }, [pid, flush, unsavedFields]);
 

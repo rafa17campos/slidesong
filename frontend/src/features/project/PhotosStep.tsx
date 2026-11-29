@@ -726,6 +726,7 @@ function People({ project: p, onChange }: { project: Project; onChange: (people:
   const { data: all } = usePeople();
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0); // the suggestion Enter would add (arrows move it)
+  const [open, setOpen] = useState(false); // the suggestions show while the box has the focus
   const listId = useId();
   const sel = useMemo(() => p.people ?? [], [p.people]);
   const add = (n: string) => {
@@ -733,12 +734,13 @@ function People({ project: p, onChange }: { project: Project; onChange: (people:
     setQ("");
     setActive(0);
   };
-  const matches = useMemo(() => {
+  const found = useMemo(() => {
     const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
     return q
       ? (all ?? []).filter((x) => !sel.includes(x.name) && norm(x.name).includes(norm(q))).slice(0, 8)
       : [];
   }, [q, all, sel]);
+  const matches = open ? found : [];
   // "most frequent": by how many of your projects they are in
   const top = (all ?? [])
     .filter((x) => !sel.includes(x.name) && x.used > 0)
@@ -777,7 +779,13 @@ function People({ project: p, onChange }: { project: Project; onChange: (people:
               matches.length ? `${listId}-${Math.min(active, matches.length - 1)}` : undefined
             }
             value={q}
-            onChange={(e) => (setQ(e.target.value), setActive(0))}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setActive(0);
+              setOpen(true);
+            }}
+            onFocus={() => setOpen(true)}
+            onBlur={() => setOpen(false)} // Tab away: the list closes (a click on an option keeps the focus)
             onKeyDown={(e) => {
               const n = matches.length;
               const at = Math.min(active, n - 1);

@@ -261,4 +261,24 @@ describe("useSettings", () => {
     });
     expect(lost).toHaveLength(1);
   });
+
+  it("says nothing when the project was deleted meanwhile", async () => {
+    const lost: string[] = [];
+    const qc = new QueryClient();
+    qc.setQueryData(keys.project("p1"), { id: "p1", title: "Viejo" } as unknown as Project);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ detail: "Project not found" }), { status: 404 })),
+    );
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    );
+    const hook = renderHook(() => useSettings("p1", { onLeftUnsaved: (e) => lost.push(e) }), { wrapper });
+    act(() => hook.result.current.set({ title: "Escrito" }, { debounce: true }));
+    hook.unmount();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(lost).toEqual([]);
+  });
 });

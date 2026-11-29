@@ -373,7 +373,8 @@ function ChooserBody({
           aria-label={t("days.label")}
           onKeyDown={radioKeys(
             dayChoices.map((d) => d.id),
-            days,
+            // none chosen (dates of a song part): the arrows start from the first option, where Tab lands
+            unchosen || !dayChoices.some((x) => x.id === days) ? dayChoices[0]!.id : days,
             (id) => (setDays(id), reset()),
           )}
         >
