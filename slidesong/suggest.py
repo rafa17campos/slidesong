@@ -12,7 +12,7 @@ import json
 import os
 import re
 import unicodedata
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -857,6 +857,20 @@ def date_window(project, i, days):
     return (center - timedelta(days=days)).date().isoformat(), (center + timedelta(days=days)).date().isoformat()
 
 
+def widen(date_from, date_to):
+    """The range to ask Immich for: it compares instants in UTC and a photo's day is the local one where it was
+    taken, so a day more on each side, then filtered with taken_between."""
+    def shift(d, n):
+        return d and (date.fromisoformat(d) + timedelta(days=n)).isoformat()
+    return shift(date_from, -1), shift(date_to, 1)
+
+
+def taken_between(taken, date_from, date_to):
+    """Whether a photo's local date (`localDateTime`) is within those days, both included."""
+    day = str(taken or "")[:10]
+    return bool(day) and (not date_from or day >= date_from) and (not date_to or day <= date_to)
+
+
 def _pick_item(pool, k, cue, fit, lz, center, used, rec):
     """One photo of the swap dialog with everything the dialog sorts and filters by."""
     a = pool.ids[k]
@@ -900,12 +914,14 @@ def rank_for_slot(project, i, asset_ids):
 ALL_LIMIT = 3000  # "Ver todas": cap so a whole library does not land in the browser at once
 
 
-def options_for_slot(project, i, people=None, days=None, limit=48, everything=False, pair=False, together=False):
+def options_for_slot(project, i, people=None, days=None, limit=48, everything=False, pair=False, together=False,
+                     between=(None, None)):
     """Ranked photos for one shot with a custom people filter and date window (days around the current
     photo; None = any date). Used by the swap dialog. Returns [{id, date, why, ...}].
     together=True: only photos with all of the people, not just any of them.
     everything=True: every photo of the filters (bursts included, no top-N cut, no per-photo face lookups).
-    pair=True: for the second photo, so no videos nor photos taken (left out before the top-N cut)."""
+    pair=True: for the second photo, so no videos nor photos taken (left out before the top-N cut).
+    between=(from, to): those days instead of the window of `days`."""
     slots = project["slots"]
     s = slots[i]
     people = list(people if people is not None else (project.get("people") or []))
@@ -914,7 +930,8 @@ def options_for_slot(project, i, people=None, days=None, limit=48, everything=Fa
     if cur:
         center = immich.parse_date((project.get("assets", {}).get(cur) or {}).get("date")
                                    or (immich._info.get(cur) or {}).get("date"))
-    d_from, d_to = date_window(project, i, days)
+    ranged = any(between)
+    d_from, d_to = widen(*between) if ranged else date_window(project, i, days)
     cue = slot_cues(slots, _all_names(), people, project.get("lines"), lyrics_language(project))[i]
     album = immich.album_assets(project.get("album_id")) if project.get("album_id") else []
     if days == -1:  # the project's Immich album only
@@ -935,7 +952,9 @@ def options_for_slot(project, i, people=None, days=None, limit=48, everything=Fa
     excluded = set(project.get("excluded", [])) | {cur}
     if pair:
         excluded |= pair_taken(project, i) | {a for a in ids if (immich._info.get(a) or {}).get("type") == "VIDEO"}
-    order = sorted([k for k, a in enumerate(ids) if a not in excluded], key=lambda k: dates[k])
+    order = sorted([k for k, a in enumerate(ids) if a not in excluded
+                    and (not ranged or taken_between(dates[k] and dates[k].isoformat(), *between))],
+                   key=lambda k: dates[k])
     if not order:
         return []
     if everything:

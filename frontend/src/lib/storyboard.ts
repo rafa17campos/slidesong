@@ -27,6 +27,25 @@ export function groupBySection(p: Project, plan: Plan | undefined): Group[] {
   });
 }
 
+/** First and last day ("yyyy-mm-dd") of the photos in these shots; null with no dated photo. */
+export function photoDays(p: Project, slots: number[]): { from: string; to: string } | null {
+  const days = slots
+    .flatMap((i) => {
+      const id = p.slots[i]?.asset;
+      const date = id ? p.assets[id]?.date : undefined;
+      return date ? [date.slice(0, 10)] : [];
+    })
+    .sort();
+  return days.length ? { from: days[0]!, to: days.at(-1)! } : null;
+}
+
+/** "yyyy-mm-dd" moved by months and days; a month after 31 January is the end of February. */
+export function shiftDay(day: string, { months = 0, days = 0 }): string {
+  const [y, m, d] = day.split("-").map(Number) as [number, number, number];
+  const last = new Date(Date.UTC(y, m + months, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, last) + days)).toISOString().slice(0, 10);
+}
+
 /** slot index -> the shot that shows it (a diptych or two prints can cover two slots). */
 export function shotBySlot(plan: Plan | undefined): Map<number, Shot> {
   const m = new Map<number, Shot>();

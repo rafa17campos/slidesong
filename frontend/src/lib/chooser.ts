@@ -57,7 +57,7 @@ export const activeFilters = (s: Show) =>
   (s.shape !== "all" ? 1 : 0) +
   (s.type !== "all" ? 1 : 0);
 
-export type Days = "day" | "same" | "14" | "60" | "any" | "album";
+export type Days = "day" | "part" | "same" | "14" | "60" | "any" | "album";
 export const DAYS: { id: Days; value: number | null }[] = [
   { id: "day", value: 0 }, // second photo only
   { id: "same", value: 21 },
@@ -65,7 +65,20 @@ export const DAYS: { id: Days; value: number | null }[] = [
   { id: "60", value: 60 },
   { id: "any", value: null },
   { id: "album", value: -1 },
+  // the days of this song part's photos, plus the margins (last: its margins follow the list)
+  { id: "part", value: null },
 ];
+export const MARGINS = {
+  none: {},
+  w1: { days: 7 },
+  w2: { days: 14 },
+  m1: { months: 1 },
+  m3: { months: 3 },
+  m6: { months: 6 },
+  y1: { months: 12 },
+} as const;
+export type Margin = keyof typeof MARGINS;
+
 export const daysLabel = (d: Days): string => i18n.t(`chooser:days.${d}`);
 export const daysHint = (d: Days): string | undefined =>
   d === "same" ? i18n.t("chooser:days.sameHint") : undefined;

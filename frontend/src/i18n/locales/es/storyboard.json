@@ -7,7 +7,8 @@
     "editShot": "Editar el plano {{n}}",
     "counter": "Aviso {{n}} de {{total}}",
     "shots_one": "{{count}} plano",
-    "shots_other": "{{count}} planos"
+    "shots_other": "{{count}} planos",
+    "photoDays": "Fechas de las fotos de esta parte"
   },
   "filters": {
     "label": "Mostrar",
@@ -154,7 +155,8 @@
     "sharesWith": "Comparte pantalla con el plano {{n}}",
     "instrumental": "♪ instrumental",
     "withSubtitle": "con subtítulo",
-    "continues": "↳ sigue: "
+    "continues": "↳ sigue: ",
+    "photoDate": "foto del {{date}}"
   },
   "songMap": {
     "label": "Mapa de la canción: toca una parte para ir a sus planos",

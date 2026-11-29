@@ -27,7 +27,8 @@
     "60": "± 2 meses",
     "any": "Cualquier fecha",
     "album": "Del álbum",
-    "project": "Fechas del proyecto"
+    "project": "Fechas del proyecto",
+    "part": "Fechas de esta parte"
   },
   "people": {
     "label": "Personas",
@@ -119,5 +120,17 @@
     "isBest": "la mejor",
     "set": "Puesta",
     "best": "★ La mejor"
+  },
+  "margin": {
+    "label": "Margen de esta parte",
+    "before": "Antes",
+    "after": "Después",
+    "none": "Nada",
+    "w1": "1 semana",
+    "w2": "2 semanas",
+    "m1": "1 mes",
+    "m3": "3 meses",
+    "m6": "6 meses",
+    "y1": "1 año"
   }
 }

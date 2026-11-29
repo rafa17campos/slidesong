@@ -7,7 +7,8 @@
     "editShot": "Edit shot {{n}}",
     "counter": "Warning {{n}} of {{total}}",
     "shots_one": "{{count}} shot",
-    "shots_other": "{{count}} shots"
+    "shots_other": "{{count}} shots",
+    "photoDays": "Dates of this part's photos"
   },
   "filters": {
     "label": "Show",
@@ -154,7 +155,8 @@
     "sharesWith": "Shares the screen with shot {{n}}",
     "instrumental": "♪ instrumental",
     "withSubtitle": "with subtitle",
-    "continues": "↳ cont.: "
+    "continues": "↳ cont.: ",
+    "photoDate": "photo from {{date}}"
   },
   "songMap": {
     "label": "Song map: tap a part to go to its shots",
