@@ -188,7 +188,8 @@ With the lyrics model, songs in other languages work too, without the word lists
 `project.json`, undo history and song (and, if asked, the videos made), plus what was learned, the levels set by
 hand and the photo analysis for a whole backup. Photos stay in Immich. `backup-manifest.json` lists every file with its SHA-256
 (`python -c "from pathlib import Path; from slidesong import backup; print(backup.verify(Path('backup.zip')))"`).
-To restore: stop Slidesong, unzip over the data folder (`unzip -o backup.zip -d data`), start it again.
+To restore: stop Slidesong, unzip over the data folder (`unzip -o backup.zip -d data`), start it again. Projects
+from an older Slidesong are brought up to date when it starts; one saved by a newer Slidesong only opens there.
 
 ## Development
 - Server: `uv sync`, then `set -a; . ./secrets.env; set +a; uv run uvicorn slidesong.app:app --port 8096 --reload`.

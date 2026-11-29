@@ -98,7 +98,7 @@ def test_the_kind_is_kept_for_good(project):
     p = A.load(pid)
     assert p["source"] == "own" and p["motion"] == "calm" and all(s.get("asset") for s in p["slots"])
     immich = c.post("/api/projects", data={"title": "Photos"}).json()["id"]
-    assert "source" not in A.load(immich)
+    assert A.load(immich)["source"] == "immich"
     assert c.post(f"/api/projects/{immich}/images", files=[("files", ("a.png", png("red"), "image/png"))]).status_code == 409
     assert c.post("/api/projects", data={"title": "x", "source": "other"}).status_code == 400
 
