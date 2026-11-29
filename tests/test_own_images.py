@@ -103,6 +103,23 @@ def test_the_kind_is_kept_for_good(project):
     assert c.post("/api/projects", data={"title": "x", "source": "other"}).status_code == 400
 
 
+def test_an_older_undo_step_brings_back_the_kind_too(project):
+    from slidesong import history
+    c, pid = project
+    upload(c, pid, "red")
+    p = A.load(pid)
+    before = {**history.snapshot(p), "source": history._MISSING}  # an Immich project, before a switch
+    for s in before["slots"]:
+        s.pop("asset", None)
+    history.push(A.PROJECTS / pid, "change where the images come from", before)
+    p = c.post(f"/api/projects/{pid}/undo").json()
+    assert "source" not in p and not any(s.get("asset") for s in p["slots"])
+    old = {k: v for k, v in history.snapshot(A.load(pid)).items() if k not in history.OPTIONAL}
+    history.push(A.PROJECTS / pid, "change the theme", old)  # a step recorded before: no kind in it
+    p = c.post(f"/api/projects/{pid}/undo").json()
+    assert "source" not in p
+
+
 def test_copied_and_backed_up_with_the_project(project, tmp_path):
     c, pid = project
     aid = upload(c, pid, "red")["images"][0]

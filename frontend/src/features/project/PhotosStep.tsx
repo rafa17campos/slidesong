@@ -26,6 +26,7 @@ import { useConfirm } from "@/components/ui/Confirm";
 import { ProjectTuning } from "@/features/learning/ProjectTuning";
 import { useToast } from "@/components/ui/Toast";
 import i18n, { locale } from "@/i18n";
+import { radioKeys } from "@/lib/radio";
 import { open as openWarnings, warningsFor } from "@/lib/storyboard";
 
 import { useProjectCtx } from "./context";
@@ -691,7 +692,16 @@ function Cards<T extends string>({
   set: (v: T) => void;
 }) {
   return (
-    <div className="radios" role="radiogroup" aria-label={label}>
+    <div
+      className="radios"
+      role="radiogroup"
+      aria-label={label}
+      onKeyDown={radioKeys(
+        options.map(([v]) => v),
+        value,
+        set,
+      )}
+    >
       {options.map(([v, t, d, tag]) => (
         <button
           key={v}
@@ -699,6 +709,7 @@ function Cards<T extends string>({
           className="rcard"
           role="radio"
           aria-checked={value === v}
+          tabIndex={value === v ? 0 : -1}
           onClick={() => set(v)}
         >
           {tag && <span className="badge rec">{tag}</span>}

@@ -192,8 +192,6 @@ export interface Settings {
   avoid: string;
   /** this project's levels per signal, on top of the general ones (missing = «Normal») */
   tuning: Record<string, Level>;
-  /** where the images come from: Immich photos, or the project's own */
-  source: Source;
 }
 
 export interface Song {
@@ -220,6 +218,8 @@ export interface Project extends Partial<Settings> {
   slots: Slot[];
   assets: Record<string, Asset>;
   excluded: string[];
+  /** its kind, chosen when it was created (missing: Immich photos) */
+  source?: Source;
   /** the project's own images (source "own"), as asset ids */
   images?: string[];
   renders: RenderFile[];

@@ -24,6 +24,7 @@ import { useToast } from "@/components/ui/Toast";
 import { BackupDialog } from "@/features/backup/BackupDialog";
 import i18n, { locale } from "@/i18n";
 import { jobLabel } from "@/lib/jobs";
+import { radioKeys } from "@/lib/radio";
 import { stepLabel } from "@/lib/steps";
 
 const when = (d: string | null) => {
@@ -264,6 +265,8 @@ function ProjectCard({ p, of }: { p: ProjectSummary; of: ProjectSummary | null }
   );
 }
 
+const KINDS = ["immich", "own"] as const;
+
 function NewProject({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation(["home", "common"]);
   const [title, setTitle] = useState("");
@@ -272,6 +275,12 @@ function NewProject({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const toast = useToast();
+  // the next «New video» starts afresh, also after cancelling: the kind is for good
+  const close = () => {
+    setTitle("");
+    setSource("immich");
+    onClose();
+  };
   const create = async () => {
     if (!title.trim()) return;
     setBusy(true);
@@ -281,9 +290,7 @@ function NewProject({ open, onClose }: { open: boolean; onClose: () => void }) {
       fd.append("source", source);
       const r = await api.post<{ id: string }>("/api/projects", fd);
       void qc.invalidateQueries({ queryKey: keys.projects });
-      onClose();
-      setTitle("");
-      setSource("immich");
+      close();
       navigate(`/p/${r.id}/song`);
     } catch (e) {
       toast({ text: (e as Error).message, tone: "error" });
@@ -292,7 +299,7 @@ function NewProject({ open, onClose }: { open: boolean; onClose: () => void }) {
     }
   };
   return (
-    <Dialog open={open} onClose={onClose} title={t("newVideo")}>
+    <Dialog open={open} onClose={close} title={t("newVideo")}>
       <form
         className="stack"
         onSubmit={(e) => {
@@ -316,14 +323,20 @@ function NewProject({ open, onClose }: { open: boolean; onClose: () => void }) {
           <span className="label" id="kind-label">
             {t("create.kind")}
           </span>
-          <div className="radios" role="radiogroup" aria-labelledby="kind-label">
-            {(["immich", "own"] as const).map((k) => (
+          <div
+            className="radios"
+            role="radiogroup"
+            aria-labelledby="kind-label"
+            onKeyDown={radioKeys(KINDS, source, setSource)}
+          >
+            {KINDS.map((k) => (
               <button
                 key={k}
                 type="button"
                 className="rcard"
                 role="radio"
                 aria-checked={source === k}
+                tabIndex={source === k ? 0 : -1}
                 onClick={() => setSource(k)}
               >
                 <b>{t(`create.${k}.title`)}</b>
@@ -334,7 +347,7 @@ function NewProject({ open, onClose }: { open: boolean; onClose: () => void }) {
           <span className="hint">{t("create.kindFixed")}</span>
         </div>
         <div className="row" style={{ justifyContent: "flex-end" }}>
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <button type="button" className="btn ghost" onClick={close}>
             {t("common:actions.cancel")}
           </button>
           <button type="submit" className="btn primary" disabled={busy || !title.trim()}>
