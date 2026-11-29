@@ -37,6 +37,10 @@
     "addPlaceholder": "Añadir persona…",
     "any": "Salen fotos con cualquiera de ellos.",
     "none": "Sin personas: fotos de cualquiera.",
+    "match": "Quién tiene que salir",
+    "matchAny": "Alguna",
+    "matchAll": "Todas",
+    "together": "Solo fotos en las que salen todos.",
     "everyone": "Todas",
     "everyoneLower": "todas las personas"
   },

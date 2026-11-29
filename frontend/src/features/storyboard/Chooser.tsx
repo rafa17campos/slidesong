@@ -152,6 +152,9 @@ function ChooserBody({
   );
   const [peopleSet, setPeople] = useState<string[] | null>(null);
   const people = peopleSet ?? [...(p.people ?? []), ...named.filter((n) => !p.people?.includes(n))];
+  // any of the people, or only photos with all of them: chosen each time, for this shot
+  const [match, setMatch] = useState<"any" | "all">("any");
+  const together = match === "all" && people.length > 1;
   const [all, setAll] = useState(false);
   const [sort, setSort] = useState<Sort>("fit");
   const [show, setShow] = useState<Show>(DEFAULT_SHOW);
@@ -172,9 +175,9 @@ function ChooserBody({
   const samePeople = people.length === (p.people ?? []).length && people.every((n) => p.people?.includes(n));
   const source: "alts" | "options" | "search" | "partners" = query
     ? "search"
-    : mode === "pair" && days === "day" && samePeople && !all
+    : mode === "pair" && days === "day" && samePeople && !together && !all
       ? "partners"
-      : mode === "change" && days === "same" && samePeople && !all
+      : mode === "change" && days === "same" && samePeople && !together && !all
         ? "alts"
         : "options";
   // the moment-and-day list comes already in order and without fit or distance in days
@@ -202,10 +205,11 @@ function ChooserBody({
   });
   const dayValue = DAYS.find((d) => d.id === days)!.value;
   const options = useQuery({
-    queryKey: ["choose-options", p.id, i, mode, samePeople ? null : people, dayValue, all],
+    queryKey: ["choose-options", p.id, i, mode, samePeople ? null : people, together, dayValue, all],
     queryFn: () =>
       api.post<Candidate[]>(`/api/projects/${p.id}/slots/${i}/options`, {
         people: samePeople ? null : people,
+        together,
         days: dayValue,
         all,
         pair: mode === "pair",
@@ -217,7 +221,7 @@ function ChooserBody({
   // a search covers the project's dates until a window is chosen here
   const searchDays = daysSet && daysSet !== "any" ? dayValue : null;
   const search = useQuery({
-    queryKey: ["choose-search", p.id, i, mode, query, people, daysSet],
+    queryKey: ["choose-search", p.id, i, mode, query, people, together, daysSet],
     queryFn: () => {
       const qs = new URLSearchParams({
         q: query,
@@ -225,6 +229,7 @@ function ChooserBody({
         only_people: String(people.length > 0),
         only_dates: String(daysSet !== "any"),
         pair: String(mode === "pair"),
+        together: String(together),
       });
       if (searchDays != null) qs.set("days", String(searchDays));
       for (const n of people) qs.append("people", n);
@@ -298,6 +303,7 @@ function ChooserBody({
     items.length >= 3000
       ? t("results.capped", { n: items.length, max: 3000 })
       : t("results.count", { count: items.length });
+  const names = people.join(together ? " + " : ", ");
   // searching with no window chosen: none of the options applies, so none is marked
   const unchosen = source === "search" && !daysSet;
   const windowLabel = unchosen ? t("days.project") : daysLabel(days);
@@ -306,7 +312,7 @@ function ChooserBody({
   const sub =
     source === "partners"
       ? t("results.count", { count: items.length })
-      : [windowLabel, people.length ? people.join(", ") : t("people.everyoneLower"), count].join(" · ");
+      : [windowLabel, people.length ? names : t("people.everyoneLower"), count].join(" · ");
   const addable = (allPeople ?? []).filter((x) => !people.includes(x.name)).sort((a, b) => b.used - a.used);
 
   const side = (
@@ -364,8 +370,19 @@ function ChooserBody({
             </select>
           </label>
         </div>
+        {people.length > 1 && (
+          <Seg
+            label={t("people.match")}
+            value={match}
+            options={[
+              ["any", t("people.matchAny")],
+              ["all", t("people.matchAll")],
+            ]}
+            set={(v) => (setMatch(v), reset())}
+          />
+        )}
         <p className="text-caption muted" style={{ margin: "8px 0 0" }}>
-          {people.length ? t("people.any") : t("people.none")}
+          {together ? t("people.together") : people.length ? t("people.any") : t("people.none")}
         </p>
       </div>
       <div>
@@ -526,7 +543,7 @@ function ChooserBody({
           </button>
           <button type="button" className="chip" onClick={() => openFilter("people")}>
             <Users className="ico ico-sm" aria-hidden />
-            {people.length ? people.join(", ") : t("people.everyone")}
+            {people.length ? names : t("people.everyone")}
             <ChevronDown className="ico ico-sm" aria-hidden />
           </button>
           <button type="button" className="chip" onClick={() => openFilter("sort")}>

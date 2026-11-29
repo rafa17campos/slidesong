@@ -98,8 +98,8 @@ editor (un panel lateral en el ordenador, la pantalla entera en el móvil).
 **Cambiar foto (el selector)**
 - Busca (*playa, nieve, tarta…*) o pega un enlace de Immich.
 - **Fechas**: misma época, ± 2 semanas, ± 2 meses, cualquier fecha o el álbum del proyecto. **Personas**: quién tiene
-  que salir. **Ordenar por**: mejor para este plano, más bonitas, más cerca de la fecha, más recientes, más
-  antiguas.
+  que salir; con varias, eliges si basta **Alguna** (lo normal) o tienen que salir **Todas**, en cada plano.
+  **Ordenar por**: mejor para este plano, más bonitas, más cerca de la fecha, más recientes, más antiguas.
 - Filtros: ocultar las ya usadas, ocultar las sensibles, solo favoritas, verticales u horizontales, fotos o vídeos.
 - **Las que encajan** enseña las fotos que van con la frase; **Ver todas**, todas las de esas fechas y personas.
 - Arriba, las fotos de la misma ráfaga.

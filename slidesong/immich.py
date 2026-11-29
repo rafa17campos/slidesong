@@ -6,6 +6,7 @@
   If it is not configured or fails, the app works without vectors (simpler suggestions).
 - Text embeddings come from Immich's ML service (to compare against the vectors).
 """
+import itertools
 import json
 import os
 import re
@@ -168,6 +169,16 @@ def person_ids(names):
     return [p["id"] for p in _people_cache["data"] if p["name"] in names]
 
 
+def _person_groups(names, together=False):
+    """The `personIds` to search for, one search per group (Immich wants every id of a search in the photo):
+    each person on their own (any of them), or all the names at once (together). A name that Immich holds
+    twice counts as either of the two. No groups = some name is unknown, so nothing can match."""
+    if not together:
+        return [[i] for i in person_ids(names)]
+    each = [person_ids([n]) for n in sorted(set(names or []))]
+    return [list(g) for g in itertools.product(*each)] if each else []
+
+
 # ---------- searches ----------
 def _date_filters(date_from, date_to):
     f = {}
@@ -187,20 +198,20 @@ def _metadata_all(body):
     return items
 
 
-def candidates(people_names, date_from=None, date_to=None, videos=False):
-    """Photos (and videos if asked) of any of the people within the date range.
+def candidates(people_names, date_from=None, date_to=None, videos=False, together=False):
+    """Photos (and videos if asked) of any of the people (all of them in each, if together) within the date range.
     Returns ids, dates, favorites and vectors (or None)."""
     base = {"visibility": "timeline", "withExif": True, **_date_filters(date_from, date_to)}
     types = ["IMAGE", "VIDEO"] if videos else ["IMAGE"]
-    pids = person_ids(people_names)
-    if people_names and not pids:
+    groups = _person_groups(people_names, together)
+    if people_names and not groups:
         return [], [], np.zeros(0, bool), None
-    key = (tuple(sorted(people_names or [])), date_from, date_to, videos)
+    key = (tuple(sorted(people_names or [])), date_from, date_to, videos, together)
     hit = _cand_cache.get(key)
     if hit and time.time() - hit[0] < 300:
         return hit[1]
     name_of = {p["id"]: p["name"] for p in _people_cache["data"]}
-    groups = [[p] for p in pids] or [None]
+    groups = groups or [None]
     seen, members = {}, {}
     for g, typ in [(g, t) for g in groups for t in types]:
         for it in _metadata_all({**base, "type": typ, **({"personIds": g} if g else {})}):
@@ -208,7 +219,7 @@ def candidates(people_names, date_from=None, date_to=None, videos=False):
                 seen[it["id"]] = it
                 _remember(it)
             if g:
-                members.setdefault(it["id"], set()).add(name_of.get(g[0]))
+                members.setdefault(it["id"], set()).update(name_of.get(i) for i in g)
     for a, names in members.items():
         _info[a].setdefault("people", set()).update(names)
     ids = list(seen)
@@ -253,17 +264,20 @@ def assets_by_ids(asset_ids):
     return ids, dates, favs, vectors(ids)
 
 
-def search(text, people_names=None, date_from=None, date_to=None, limit=60, exclude=(), videos=False):
+def search(text, people_names=None, date_from=None, date_to=None, limit=60, exclude=(), videos=False,
+           together=False):
     base = {"query": text, "language": i18n.lang(), "visibility": "timeline", **({} if videos else {"type": "IMAGE"}),
             "size": limit, **_date_filters(date_from, date_to)}
-    pids = person_ids(people_names) if people_names else []
+    groups = _person_groups(people_names, together) if people_names else []
+    if people_names and together and not groups:
+        return []
     lists = []
-    for g in ([[p] for p in pids] or [None]):
+    for g in groups or [None]:
         items = _post("/search/smart", {**base, **({"personIds": g} if g else {})})["assets"]["items"]
         for it in items:
             _remember(it)
         lists.append([it["id"] for it in items])
-    # interleave the results for each person (any of them)
+    # interleave the results of each group (any of the people)
     out, seen, ex = [], set(), set(exclude)
     for k in range(max((len(l) for l in lists), default=0)):
         for l in lists:

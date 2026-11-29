@@ -37,6 +37,10 @@
     "addPlaceholder": "Add a person…",
     "any": "Photos with any of them.",
     "none": "No people: photos of anyone.",
+    "match": "Who must be in them",
+    "matchAny": "Any",
+    "matchAll": "All",
+    "together": "Only photos with all of them.",
     "everyone": "Everyone",
     "everyoneLower": "everyone"
   },
