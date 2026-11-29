@@ -26,12 +26,17 @@ import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
 import {
   activeFilters,
+  ALL_MAX,
+  altsServe,
   chooserView,
   DAYS,
   daysHint,
   daysLabel,
   DEFAULT_SHOW,
   MARGINS,
+  pickKeep,
+  pickSearchSize,
+  SEARCH_WIDE,
   sortName,
   type Days,
   type Margin,
@@ -46,9 +51,6 @@ import { fmtTime, photoDays, shiftDay, type Group } from "@/lib/storyboard";
 import { immichIdFrom, useBurst, usePartners, useShotActions } from "./actions";
 
 const PAGE = 120;
-const ALL_MAX = 3000; // the server's cap for "see all" (suggest.ALL_LIMIT)
-type Keep = "near" | "new" | "old";
-const KEEPS: Keep[] = ["near", "new", "old"];
 
 export type ChooserMode = "change" | "pair";
 
@@ -214,14 +216,7 @@ function ChooserBody({
     ? "search"
     : mode === "pair" && days === "day" && samePeople && !together && !all
       ? "partners"
-      : // the stored alternatives are a dozen: sorting them by date would hide the newest/oldest photos
-        mode === "change" &&
-          days === "same" &&
-          samePeople &&
-          !together &&
-          !all &&
-          sort !== "new" &&
-          sort !== "old"
+      : mode === "change" && days === "same" && samePeople && !together && !all && altsServe(sort)
         ? "alts"
         : "options";
   // the moment-and-day list comes already in order and without fit or distance in days
@@ -248,8 +243,6 @@ function ChooserBody({
     refetchOnWindowFocus: false,
   });
   const dayValue = DAYS.find((d) => d.id === days)!.value;
-  // "see all" stops at 3000: which ones it keeps follows the order (else "newest" would miss the newest);
-  // a list already fetched whole (under 3000) serves every order, so changing it does not ask again
   const queryClient = useQueryClient();
   const optionsKey = [
     "choose-options",
@@ -262,11 +255,11 @@ function ChooserBody({
     between,
     all,
   ];
-  const wanted: Keep = all && (effSort === "new" || effSort === "old") ? effSort : "near";
-  const whole = KEEPS.find(
-    (k) => (queryClient.getQueryData<Candidate[]>([...optionsKey, k])?.length ?? ALL_MAX) < ALL_MAX,
+  const keep = pickKeep(
+    all,
+    effSort,
+    (k) => queryClient.getQueryData<Candidate[]>([...optionsKey, k])?.length,
   );
-  const keep: Keep = all ? (whole ?? wanted) : "near";
   const options = useQuery({
     queryKey: [...optionsKey, keep],
     queryFn: () =>
@@ -286,9 +279,10 @@ function ChooserBody({
   // a search covers the project's dates until a window is chosen here
   const searchDays = daysSet && daysSet !== "any" ? dayValue : null;
   // Immich orders a search by likeness only: sorting by date gets a wider net of matches to sort
-  const searchSize = sort === "new" || sort === "old" ? 200 : 60;
+  const searchKey = ["choose-search", p.id, i, mode, query, people, together, daysSet, between];
+  const searchSize = pickSearchSize(sort, !!queryClient.getQueryData([...searchKey, SEARCH_WIDE]));
   const search = useQuery({
-    queryKey: ["choose-search", p.id, i, mode, query, people, together, daysSet, between, searchSize],
+    queryKey: [...searchKey, searchSize],
     queryFn: () => {
       const qs = new URLSearchParams({
         q: query,

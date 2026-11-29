@@ -29,6 +29,32 @@ const KEY: Record<Sort, (x: Candidate) => number> = {
   old: (x) => Date.parse(x.date ?? "2999-01-01"),
 };
 
+// The server's limits (keep in step with slidesong): "see all" stops at ALL_MAX photos (suggest.ALL_LIMIT);
+// a text search brings SEARCH_SHOWN matches, or SEARCH_WIDE to sort by date (app.SEARCH_SHOWN / SEARCH_WIDE).
+export const ALL_MAX = 3000;
+export const SEARCH_SHOWN = 60;
+export const SEARCH_WIDE = 200;
+
+const byDate = (s: Sort) => s === "new" || s === "old";
+
+/** The shot's stored alternatives are a dozen: they serve the fit and quality orders, not the date ones. */
+export const altsServe = (s: Sort) => s === "fit" || s === "quality";
+
+export type Keep = "near" | "new" | "old";
+const KEEPS: Keep[] = ["near", "new", "old"];
+/**
+ * Which photos "see all" asks the server to keep past ALL_MAX: those the order puts first. A list already
+ * fetched whole (`cached(k)` under ALL_MAX) serves every order, so changing the order does not ask again.
+ */
+export function pickKeep(all: boolean, sort: Sort, cached: (k: Keep) => number | undefined): Keep {
+  if (!all) return "near";
+  return KEEPS.find((k) => (cached(k) ?? ALL_MAX) < ALL_MAX) ?? (byDate(sort) ? (sort as Keep) : "near");
+}
+
+/** How many matches a search asks for: more to sort by date; a wider list already fetched serves every order. */
+export const pickSearchSize = (sort: Sort, wideCached: boolean) =>
+  byDate(sort) || wideCached ? SEARCH_WIDE : SEARCH_SHOWN;
+
 export function passes(x: Candidate, s: Show): boolean {
   if (s.hideUsed && x.used) return false;
   if (s.hideSensitive && x.sensitive) return false;

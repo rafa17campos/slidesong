@@ -885,9 +885,9 @@ def _pick_item(pool, k, cue, fit, lz, center, used, rec):
             "sensitive": sensitive(pool.tags[k]), "fav": bool(pool.favs[k]), "used": a in used}
 
 
-def rank_for_slot(project, i, asset_ids):
+def rank_for_slot(project, i, asset_ids, faces=None):
     """The same details as options_for_slot for an explicit list (suggested alternatives, search results),
-    keeping the list's order in "rank"."""
+    keeping the list's order in "rank". faces=n: look up faces (an Immich call each) only for the first n."""
     ids, dates, favs, emb = immich.assets_by_ids(list(dict.fromkeys(asset_ids)))
     if not ids:
         return []
@@ -900,12 +900,12 @@ def rank_for_slot(project, i, asset_ids):
     qs = scores.get(ids)
     pool.apply_scores(qs)
     allk = list(range(len(ids)))
-    pool.load_faces(allk)
+    order = {a: n for n, a in enumerate(asset_ids)}
+    pool.load_faces([k for k in allk if faces is None or order.get(ids[k], 0) < faces])
     cue = slot_cues(project["slots"], _all_names(), people, project.get("lines"), lyrics_language(project))[i]
     sc, lz = pool.row(cue, allk)
     center = _slot_center(project, i)
     used = {s.get("asset") for s in project["slots"]}
-    order = {a: n for n, a in enumerate(asset_ids)}
     out = [{**_pick_item(pool, k, cue, sc[k], lz[k], center, used, qs.get(ids[k])), "rank": order.get(ids[k], 0)}
            for k in allk]
     return sorted(out, key=lambda x: x["rank"])
@@ -918,14 +918,15 @@ ALL_LIMIT = 3000  # "Ver todas": cap so a whole library does not land in the bro
 
 def keep_all(order, dates, center, order_by="near", limit=ALL_LIMIT):
     """The photos «see all» keeps when there are more than `limit` (`order`: indices sorted by date):
-    the newest, the oldest, or (near) the closest to the current photo's date."""
+    the newest, the oldest, or (near) the closest to `center` (none: to the middle of their dates)."""
     if len(order) <= limit:
         return order
+    center = center or dates[order[len(order) // 2]]
     if order_by == "new":
         return order[-limit:]
     if order_by == "old":
         return order[:limit]
-    return sorted(order, key=lambda k: abs((dates[k] - (center or dates[k])).total_seconds()))[:limit]
+    return sorted(order, key=lambda k: abs((dates[k] - center).total_seconds()))[:limit]
 
 
 def options_for_slot(project, i, people=None, days=None, limit=OPTIONS_LIMIT, everything=False, pair=False, together=False,

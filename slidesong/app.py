@@ -1895,10 +1895,11 @@ SEARCH_WIDE = 200  # when sorting them by date (Immich only orders by likeness: 
 def api_search(pid: str, q: str, only_people: bool = True, only_dates: bool = False,
                people: list[str] | None = Query(None), slot: int | None = None, days: int | None = None,
                pair: bool = False, together: bool = False, date_from: str | None = Query(None, pattern=DAY),
-               date_to: str | None = Query(None, pattern=DAY), size: int = Query(SEARCH_SHOWN, ge=1, le=SEARCH_WIDE)):
+               date_to: str | None = Query(None, pattern=DAY), size: int = Query(SEARCH_SHOWN, ge=1)):
     """Text search (the `size` closest matches). `date_from` / `date_to` = those days; `days` = around the photo of `slot` (-1: the project's album)
     instead of the project dates; `pair` = for the second photo of `slot`; `together` = only photos with all of the
     people."""
+    size = min(size, SEARCH_WIDE)
     p = load(pid)
     on_slot = slot is not None and 0 <= slot < len(p.get("slots", []))
     exclude = set(p.get("excluded", []))
@@ -1920,7 +1921,9 @@ def api_search(pid: str, q: str, only_people: bool = True, only_dates: bool = Fa
     ids = [x for x in ids if (album is None or x in album)
            and (not between or suggest.taken_between((immich._info.get(x) or {}).get("date"), date_from, date_to))][:size]
     if on_slot:
-        return _why(suggest.rank_for_slot(p, slot, ids))  # with fit, quality, dates... for sorting and filtering
+        # with fit, quality, dates... for sorting and filtering; faces of the closest matches only (the rest are
+        # there to be sorted by date, and each face lookup is an Immich call)
+        return _why(suggest.rank_for_slot(p, slot, ids, faces=SEARCH_SHOWN))
     return [{"id": a, "date": immich._info.get(a, {}).get("date")} for a in ids]
 
 

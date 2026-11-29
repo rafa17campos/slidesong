@@ -24,6 +24,7 @@ def test_see_all_keeps_the_photos_of_the_order_chosen():
     assert suggest.keep_all(order, dates, dates[2], "old", limit=3) == [0, 1, 2]
     assert sorted(suggest.keep_all(order, dates, dates[2], "near", limit=3)) == [1, 2, 3]
     assert suggest.keep_all(order, dates, None, "new", limit=20) == order
+    assert sorted(suggest.keep_all(order, dates, None, "near", limit=4)) == [3, 4, 5, 6]  # no photo: the middle
 
 
 @pytest.fixture
@@ -77,4 +78,4 @@ def test_search_sorted_by_date_asks_for_more_matches(api, monkeypatch):
     assert len(c.get("/api/projects/p/search", params={"q": "playa"}).json()) == 60
     assert len(c.get("/api/projects/p/search", params={"q": "playa", "size": 200}).json()) == 200
     assert asked["limit"] == 200
-    assert c.get("/api/projects/p/search", params={"q": "playa", "size": 5000}).status_code == 422
+    assert len(c.get("/api/projects/p/search", params={"q": "playa", "size": 5000}).json()) == 200  # clamped
