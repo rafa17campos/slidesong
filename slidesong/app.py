@@ -25,7 +25,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 
-from . import analyze, backup, clock, export, history, i18n, insights, lexicon, immich, insight, learn, lyrics_llm, plan, remote, render, scores, suggest
+from . import analyze, backup, clock, export, guard, history, i18n, insights, lexicon, immich, insight, learn, lyrics_llm, plan, remote, render, scores, suggest
 from . import config
 from .i18n import localize, tr
 
@@ -97,9 +97,6 @@ def cleanup_after_restart():
 
 app = FastAPI(title="Slidesong", lifespan=lifespan)
 
-# Only answer to our own names (the public one, the tailnet / LAN ones, localhost): a page elsewhere cannot point
-# a hostname of its own at this server (DNS rebinding) and drive the API from the owner's browser.
-# SLIDESONG_ALLOWED_HOSTS="slidesong.example.com,*.example.com,localhost,127.0.0.1,192.168.1.10"; unset = any host.
 # The project JSON is ~0.5 MB and polled during jobs: compress text, never media (already compressed, ranged).
 app.add_middleware(GZipMiddleware, minimum_size=1024, exclude_content_types=DEFAULT_EXCLUDED_CONTENT_TYPES + (
     "video/mp4", "video/quicktime", "audio/mpeg", "audio/wav", "audio/mp4", "audio/ogg", "audio/flac",
@@ -119,6 +116,7 @@ class Language:
         await self.app(scope, receive, send)
 
 
+app.add_middleware(guard.SameOrigin)  # inside Language: its refusal is in the request's language
 app.add_middleware(Language)
 
 
@@ -147,9 +145,15 @@ _redirects = dict(x.split("=", 1) for x in (config.env("HOST_REDIRECTS", "") or 
 if _redirects:
     app.add_middleware(HostRedirects, redirects={k.lower(): v for k, v in _redirects.items()})
 
+# Only answer to our own names (the public one, the tailnet / LAN ones, localhost): a page elsewhere cannot point
+# a hostname of its own at this server (DNS rebinding) and drive the API from the owner's browser.
+# SLIDESONG_ALLOWED_HOSTS="slidesong.example.com,*.example.com,localhost,127.0.0.1,192.168.1.10" lists them ("*": any);
+# unset, addresses and home-network names (guard.py).
 _hosts = [h.strip() for h in config.env("ALLOWED_HOSTS", "").split(",") if h.strip()]
 if _hosts:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=_hosts)
+else:
+    app.add_middleware(guard.LocalNames, also=_redirects)
 
 _locks: dict[str, threading.RLock] = {}
 _glock = threading.Lock()

@@ -46,7 +46,10 @@ original cannot be had (the worker's Immich key then needs `asset.download`). Fa
 photo, with the person's name (empty when unknown) and `person_id` (the Immich person id, null when the face
 has none); the tagger gets no faces.
 
-An item may instead carry `image`, the path of a local JPEG (a frame the worker took from a video), with an id of
+A client of the worker sends `id` (an Immich asset id: letters, digits, `-` and `_`); anything else is refused
+(`400`), and an `image` it sends is ignored.
+
+An item the worker gives the script may instead carry `image`, the path of a local JPEG (a frame the worker took from a video), with an id of
 the form `<asset id>@<seconds>` and no faces: the script reads that file and fetches nothing. Only analysers whose
 manifest says `local_images` get such items.
 

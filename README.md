@@ -81,9 +81,18 @@ Slidesong reaches them, for example `ports: ["127.0.0.1:5432:5432"]` on `databas
 ### Security
 **Slidesong has no login.** Anyone who can reach it can see any photo of the Immich user whose key it uses, and
 change or delete projects. Keep it on your home network or VPN, or behind an authenticating proxy (for example
-Cloudflare Access, Authelia or oauth2-proxy). `SLIDESONG_ALLOWED_HOSTS` limits the host names it answers to
-(protection against DNS rebinding). It listens on every interface: behind a proxy on the same machine, firewall the
-port or make it listen on the machine only, with a `docker-compose.override.yml`:
+Cloudflare Access, Authelia or oauth2-proxy).
+
+Two things keep other web sites from using it through your browser:
+- **It only answers to names they cannot fake**: IP addresses, `localhost`, names without dots and names ending in
+  `.local`, `.lan`, `.home`, `.home.arpa`, `.internal` or `.ts.net`. **If you open it by a domain name, set
+  `SLIDESONG_ALLOWED_HOSTS`** to the names you use (then only those work); `*` answers to any name, without this
+  protection against DNS rebinding.
+- **Changes are only accepted from its own page.** Scripts such as `curl` are not affected. A reverse proxy on plain
+  http must pass on the `Host` header.
+
+It listens on every interface: behind a proxy on the same machine, firewall the port or make it listen on the machine
+only, with a `docker-compose.override.yml`:
 ```yaml
 services:
   slidesong:
@@ -91,6 +100,9 @@ services:
 ```
 
 ## Updating
+If you open Slidesong by a domain name and have never set `SLIDESONG_ALLOWED_HOSTS`, set it first: it no longer
+answers to any name (see [Security](#security)).
+
 Make a [backup](#backups) first. Then:
 ```sh
 git pull && docker compose up -d --build
@@ -115,8 +127,8 @@ first jobs download several gigabytes of models.
    its own (`asset.read`, `asset.view`, `asset.download`, `face.read`) so it fetches photos and faces itself
    (`asset.download` is for the originals the scorer measures small faces on). Without that key it
    gets them through Slidesong (`SLIDESONG_IMAGES_URL`).
-3. In Slidesong's `secrets.env`: `SLIDESONG_WORKER_URL` and the same `WORKER_TOKEN`. If you set
-   `SLIDESONG_ALLOWED_HOSTS`, include the host name the worker uses to reach Slidesong.
+3. In Slidesong's `secrets.env`: `SLIDESONG_WORKER_URL` and the same `WORKER_TOKEN`. If the worker reaches
+   Slidesong (`SLIDESONG_IMAGES_URL`) by a domain name, or you set `SLIDESONG_ALLOWED_HOSTS`, include that name in it.
 4. Start it by hand when you make videos. Before each job Slidesong checks `GET /health`; if the worker is off,
    jobs run locally; if it is busy, they wait for it (up to 15 minutes). The photo analysis waits for it. One job at
    a time. Firewall its port (8097) so only its clients reach it.
