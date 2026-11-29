@@ -9,6 +9,8 @@ gets livelier cuts. Made for family songs (for example ones made with Suno) and 
   near-duplicates and, if you want, sensitive photos (swimwear, shirtless…).
 - **You review everything**: change a photo (search, paste an Immich link, same burst), pin, swap shots, frame and
   move the camera, transitions, captions under album-style prints, subtitles. Every edit can be undone.
+- **Or brings your own images**: for a song to share, with the lyrics as subtitles, upload a couple of images or
+  paste their links; no Immich photos involved.
 - **Makes the video**: a quick 360p preview or the final 1080p, 2K or 4K at 60 fps, or an editable project for
   DaVinci Resolve, Premiere or Kdenlive.
 - **Learns from your corrections** which signals matter to you (smiles, sharpness, the lyrics…), and lets you tune

@@ -14,7 +14,8 @@ from . import lexicon
 MODELS_DIR = config.DATA / "models"
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "medium")
 
-PACES = {"slow": 5.5, "normal": 4.0, "fast": 2.0}  # target seconds per shot (bent by the song section)
+PACES = {"slow": 5.5, "normal": 4.0, "fast": 2.0,  # target seconds per shot (bent by the song section)
+         "parts": 24.0}  # one image per part of the song (videos made with a few images)
 
 
 def duration(path) -> float:
@@ -202,12 +203,34 @@ def relabel(slots, lines):
     return assign_lines(slots, lines)
 
 
+def part_cuts(dur, snap, lines, target):
+    """Cuts at the start of each part of the song (its Suno tag changes); long parts, and songs without tags,
+    are split evenly into stretches of about `target` seconds."""
+    marks, last = [0.0], None
+    for l in lines:
+        if l.get("start") is None or l["start"] >= dur - 1:
+            continue
+        sec = l.get("section") or {}
+        tag = (sec.get("kind"), sec.get("label"))
+        if last is not None and tag != last and snap(l["start"]) - marks[-1] >= 6 and dur - snap(l["start"]) >= 6:
+            marks.append(snap(l["start"]))
+        last = tag
+    cuts = []
+    for a, b in zip(marks, marks[1:] + [dur]):
+        n = max(1, round((b - a) / target))
+        cuts += [a] + [snap(a + (b - a) * k / n) for k in range(1, n)]
+    return sorted(set(cuts)) + [dur]
+
+
 def plan_slots(dur, beat_times, lines, pace="normal"):
     """Split the song into shots. A shot starts with a lyric line; the pace decides how lines become shots:
     slow lets consecutive short lines of the same section share a photo, fast splits lines in two on a beat.
     The song bends it: choruses / high-energy parts go faster, bridge, intro and outro slower."""
     target = PACES.get(pace, 4.0)
     snap = make_snap(beat_times, dur)
+    if pace == "parts":
+        cuts = part_cuts(dur, snap, lines, target)
+        return assign_lines([{"start": round(a, 3), "end": round(b, 3)} for a, b in zip(cuts[:-1], cuts[1:])], lines)
 
     # a line sung from the very start (< 0.5 s) opens the first shot instead of being dropped
     timed = [(k, l) for k, l in enumerate(lines) if l.get("start") is not None and l["start"] < dur - 1]

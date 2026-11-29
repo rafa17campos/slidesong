@@ -161,7 +161,8 @@ export interface RenderFile {
   vhash?: string;
 }
 
-export type Pace = "slow" | "normal" | "fast";
+export type Pace = "slow" | "normal" | "fast" | "parts";
+export type Source = "immich" | "own";
 export type Order = "strict" | "flex" | "free";
 export type VideosMode = "off" | "some" | "many";
 export type Sensitive = "show" | "avoid" | "never";
@@ -191,6 +192,8 @@ export interface Settings {
   avoid: string;
   /** this project's levels per signal, on top of the general ones (missing = «Normal») */
   tuning: Record<string, Level>;
+  /** where the images come from: Immich photos, or the project's own */
+  source: Source;
 }
 
 export interface Song {
@@ -217,6 +220,8 @@ export interface Project extends Partial<Settings> {
   slots: Slot[];
   assets: Record<string, Asset>;
   excluded: string[];
+  /** the project's own images (source "own"), as asset ids */
+  images?: string[];
   renders: RenderFile[];
   exports?: RenderFile[];
   jobs: Partial<Record<JobKind, Job>>;
@@ -257,6 +262,7 @@ export interface ProjectSummary {
   progress: number | null;
   frozen: boolean;
   parent: string | null;
+  source: Source;
 }
 
 export interface Album {

@@ -116,6 +116,7 @@ export function ShotEditor(props: EditorProps) {
   } = props;
   const { t } = useTranslation(["storyboard", "common"]);
   const s = p.slots[i]!;
+  const own = p.source === "own";
   const a = s.asset ? p.assets[s.asset] : undefined;
   const act = useShotActions(p.id);
   const toast = useToast();
@@ -246,7 +247,7 @@ export function ShotEditor(props: EditorProps) {
           <Play className="ico ico-sm" aria-hidden /> {t("editor.play")}
         </button>
         <span className="spacer" />
-        {s.asset && (
+        {s.asset && !own && (
           <button type="button" className="btn sm ghost" onClick={() => onInfo(s.asset!, i)}>
             <Info className="ico ico-sm" aria-hidden /> {t("editor.photoDetails")}
           </button>
@@ -297,7 +298,7 @@ export function ShotEditor(props: EditorProps) {
       {!mobile && !readOnly && (
         <div className="acts">
           <button type="button" className="btn soft-primary main" onClick={() => onChange(i)}>
-            <Images className="ico" aria-hidden /> {t("editor.changePhoto")}
+            <Images className="ico" aria-hidden /> {own ? t("editor.changeImage") : t("editor.changePhoto")}
           </button>
           <button
             type="button"
@@ -320,24 +321,28 @@ export function ShotEditor(props: EditorProps) {
           >
             <ArrowLeftRight className="ico" />
           </button>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label={t("editor.paste")}
-            title={t("editor.paste")}
-            onClick={paste}
-          >
-            <ClipboardPaste className="ico" />
-          </button>
-          <button
-            type="button"
-            className="btn danger"
-            title={t("editor.rejectTitle")}
-            onClick={reject}
-            disabled={!s.asset || busy}
-          >
-            <Ban className="ico" aria-hidden /> {t("editor.reject")}
-          </button>
+          {!own && (
+            <>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={t("editor.paste")}
+                title={t("editor.paste")}
+                onClick={paste}
+              >
+                <ClipboardPaste className="ico" />
+              </button>
+              <button
+                type="button"
+                className="btn danger"
+                title={t("editor.rejectTitle")}
+                onClick={reject}
+                disabled={!s.asset || busy}
+              >
+                <Ban className="ico" aria-hidden /> {t("editor.reject")}
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -361,7 +366,7 @@ export function ShotEditor(props: EditorProps) {
         <TransitionSection project={p} plan={plan} shot={shot} i={i} mobile={mobile} />
       </fieldset>
 
-      {a && (
+      {a && !own && (
         <div className="meta-foot">
           <Calendar className="ico ico-sm" aria-hidden /> {fmtDate(a.date)}
           <span className="spacer" />
@@ -407,10 +412,12 @@ export function ShotEditor(props: EditorProps) {
             <Images className="ico" aria-hidden />
             {t("editor.change")}
           </button>
-          <button type="button" className="btn danger" onClick={reject} disabled={!s.asset || busy}>
-            <Ban className="ico" aria-hidden />
-            {t("editor.reject")}
-          </button>
+          {!own && (
+            <button type="button" className="btn danger" onClick={reject} disabled={!s.asset || busy}>
+              <Ban className="ico" aria-hidden />
+              {t("editor.reject")}
+            </button>
+          )}
           <button
             type="button"
             className={`btn ${s.locked ? "selected" : ""}`}
@@ -461,9 +468,11 @@ export function ShotEditor(props: EditorProps) {
           <button type="button" onClick={() => (setMore(false), onExchange(i))} disabled={!s.asset || busy}>
             <ArrowLeftRight className="ico" /> {t("editor.swap")}
           </button>
-          <button type="button" onClick={() => (setMore(false), void paste())}>
-            <ClipboardPaste className="ico" /> {t("editor.paste")}
-          </button>
+          {!own && (
+            <button type="button" onClick={() => (setMore(false), void paste())}>
+              <ClipboardPaste className="ico" /> {t("editor.paste")}
+            </button>
+          )}
         </div>
       </Dialog>
     </>
@@ -730,12 +739,12 @@ function CameraSection({
           style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }}
         >
           <option value="">{t("camera.auto")}</option>
-          {lookOptions(a).map((k) => (
+          {lookOptions(a, p.source === "own").map((k) => (
             <option key={k} value={k}>
               {lookName(k)}
             </option>
           ))}
-          {shot.override && !lookOptions(a).includes(shot.override) && (
+          {shot.override && !lookOptions(a, p.source === "own").includes(shot.override) && (
             <option value={shot.override}>{lookName(shot.override)}</option>
           )}
         </select>

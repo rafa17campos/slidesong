@@ -18,6 +18,7 @@ const base: ProjectSummary = {
   progress: null,
   frozen: false,
   parent: null,
+  source: "immich",
 };
 
 describe("projectState", () => {

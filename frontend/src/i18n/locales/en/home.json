@@ -48,7 +48,8 @@
     "suggest": "Suggest photos",
     "finalReady": "Final video ready",
     "watch": "Watch the video",
-    "review": "Review the storyboard"
+    "review": "Review the storyboard",
+    "addImages": "Add images"
   },
   "card": {
     "locked": "Locked",

@@ -54,7 +54,12 @@ export function projectState(p: ProjectSummary): {
     t("home:state.step", { n, step: stepLabel(s) });
   if (!p.song) return { badge: step(1, "song"), next: t("home:state.upload"), to: `/p/${p.id}/song` };
   if (!p.slots) return { badge: step(1, "song"), next: t("home:state.analyze"), to: `/p/${p.id}/song` };
-  if (!p.photos) return { badge: step(2, "photos"), next: t("home:state.suggest"), to: `/p/${p.id}/photos` };
+  if (!p.photos)
+    return {
+      badge: step(2, "photos"),
+      next: t(p.source === "own" ? "home:state.addImages" : "home:state.suggest"),
+      to: `/p/${p.id}/photos`,
+    };
   if (p.finals)
     return {
       badge: t("home:state.finalReady"),
@@ -107,7 +112,10 @@ export function Home() {
         )}
       </header>
       <main className="page">
-        <ImmichBanner style={{ marginBottom: 16 }} />
+        {/* not for someone whose videos all use their own images */}
+        {!(data?.length && data.every((p) => p.source === "own")) && (
+          <ImmichBanner style={{ marginBottom: 16 }} />
+        )}
         <div className="hero">
           <div className="grow">
             <div className="eyebrow">{t("hero.eyebrow")}</div>

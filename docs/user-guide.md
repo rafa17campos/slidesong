@@ -63,6 +63,17 @@ suggesting, it reminds you: **Suggest again** keeps the photos you pinned and ma
 
 While a long step runs, a bar under the title shows its progress and lets you cancel it.
 
+### With your own images
+For a video that is not about your Immich photos (a song to share somewhere, with its lyrics on screen), choose
+**My own images** at the top of ② Photos. Upload a few, drag them in, or paste the address of an image on the
+internet; a couple are enough. Immich is not used.
+
+- The **pace** becomes *By parts*: one image for each part of the song (from its `[Verse]`, `[Chorus]`… tags), split
+  if it is long. The images take turns as soon as you add them, and **Subtitles** are switched on.
+- In ③ Storyboard, **Change image** gives a shot the one you want (and pins it); camera, transitions and subtitles
+  work as usual. **Spread the images again** takes turns anew, keeping the pinned shots.
+- The images are kept with the project (and in its backups). Before sharing a video, check that you may use them.
+
 ## ③ Storyboard
 Every shot as a card, grouped by the parts of the song, with its line. Click (or tap) a shot to open it in the editor
 (a side panel on a computer, a full screen on a phone).

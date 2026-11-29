@@ -32,6 +32,7 @@ def project_files(d: Path, p: dict, videos: bool) -> list[Path]:
     song = (p.get("song") or {}).get("file")
     if song and (d / song).exists():
         out.append(d / song)
+    out += sorted(d.glob("images/*"))  # the project's own images: there is no other copy
     if videos:
         for r in p.get("renders") or []:
             f = d / "renders" / r.get("file", "")

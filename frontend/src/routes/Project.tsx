@@ -178,6 +178,7 @@ function ProjectPage() {
         await run("analyze");
       },
       suggest: async () => {
+        if (p.source === "own") return run("suggest"); // nothing to choose from: no questions
         if (!p.people?.length) {
           const ok = await ask({
             title: t("suggest.noPeople.title"),
@@ -269,7 +270,7 @@ function ProjectPage() {
           </button>
         ) : null;
       case "photos":
-        return p.slots.length && !p.frozen ? (
+        return p.slots.length && !p.frozen && (p.source !== "own" || p.images?.length) ? (
           <button
             type="button"
             className="btn primary"
@@ -278,8 +279,16 @@ function ProjectPage() {
             onClick={() => void ctx.suggest()}
           >
             <Sparkles className="ico" aria-hidden />
-            <span className="hide-mobile">{photos ? t("action.suggestAgain") : t("action.suggest")}</span>
-            <span className="only-mobile">{t("action.suggestShort")}</span>
+            <span className="hide-mobile">
+              {p.source === "own"
+                ? t("action.spread")
+                : photos
+                  ? t("action.suggestAgain")
+                  : t("action.suggest")}
+            </span>
+            <span className="only-mobile">
+              {p.source === "own" ? t("action.spreadShort") : t("action.suggestShort")}
+            </span>
           </button>
         ) : null;
       case "storyboard":
@@ -444,7 +453,7 @@ function ProjectPage() {
             />
           </div>
         )}
-        <ImmichBanner style={{ margin: "12px 16px 0" }} />
+        {p.source !== "own" && <ImmichBanner style={{ margin: "12px 16px 0" }} />}
         {step === "storyboard" && <StoryboardStep project={p} plan={plan} readOnly={ctx.readOnly} />}
         {step === "song" && <SongStep />}
         {step === "photos" && <PhotosStep />}

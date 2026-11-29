@@ -54,7 +54,9 @@
     "preview": "Preview",
     "previewShort": "Preview",
     "final": "Final video",
-    "finalShort": "Final"
+    "finalShort": "Final",
+    "spread": "Spread again",
+    "spreadShort": "Spread"
   },
   "freeze": {
     "confirm": {

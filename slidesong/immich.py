@@ -18,7 +18,7 @@ from datetime import datetime
 
 import httpx
 import numpy as np
-from . import config
+from . import config, own
 from . import i18n
 
 IMMICH_URL = os.environ.get("IMMICH_URL", "http://127.0.0.1:2283").rstrip("/")
@@ -292,6 +292,8 @@ _faces_cache: dict[str, list] = {}
 
 
 def _faces_one(aid):
+    if own.is_own(aid):
+        return []
     if aid in _faces_cache:
         return _faces_cache[aid]
     try:
@@ -316,6 +318,8 @@ def faces(asset_ids, people_names=None):
 
 
 def _info_one(aid):
+    if own.is_own(aid):
+        return own.info(aid)
     if aid not in _info:
         try:
             _remember(_get(f"/assets/{aid}"))
@@ -342,6 +346,8 @@ def fetch(asset_id: str, kind: str) -> tuple[bytes, str] | None:
     """kind: thumbnail | preview | original | video (playable MP4 of a video asset)"""
     if not UUID_RE.match(asset_id):
         return None
+    if own.is_own(asset_id):
+        return own.fetch(asset_id, kind)
     if IMAGES_URL:  # GPU worker: go through the Slidesong app so the Immich API key never leaves its host
         r = httpx.get(f"{IMAGES_URL}/api/assets/{asset_id}/{kind}", timeout=120,
                       headers={"Authorization": f"Bearer {os.environ.get('WORKER_TOKEN', '')}"})
@@ -381,7 +387,7 @@ def video_stream(asset_id: str, range_header: str | None):
 
 # ---------- vectors (optional, read-only access to smart_search) ----------
 def vectors(asset_ids):
-    if not VEC_DSN or not asset_ids:
+    if not VEC_DSN or not asset_ids or all(own.is_own(a) for a in asset_ids):
         return None
     try:
         import psycopg

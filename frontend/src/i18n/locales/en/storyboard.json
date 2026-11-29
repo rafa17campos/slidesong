@@ -82,7 +82,8 @@
     "undo": "Undo: {{what}}",
     "redo": "Redo: {{what}}",
     "nothingToUndo": "Nothing to undo",
-    "nothingToRedo": "Nothing to redo"
+    "nothingToRedo": "Nothing to redo",
+    "changeImage": "Change image"
   },
   "callout": {
     "reviewed": "Reviewed: you pinned it.",
