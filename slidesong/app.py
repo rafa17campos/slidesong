@@ -1557,12 +1557,17 @@ def api_transition(pid: str, after_slot: int, c: TransitionChange):
         return plan_reply(pid)
 
 
+DAY = r"^\d{4}-\d{2}-\d{2}$"
+
+
 class SlotOptions(BaseModel):
     people: list[str] | None = None  # None = the project's people
     together: bool = False           # only photos with all of them (by default, any of them)
     days: int | None = None          # window around the current photo; None = any date
     all: bool = False                # every photo of the filters, not only the best ones
     pair: bool = False               # for the second photo of the shot
+    date_from: str | None = Field(None, pattern=DAY)  # these days (both included), instead of `days`
+    date_to: str | None = Field(None, pattern=DAY)
 
 
 @app.post("/api/projects/{pid}/slots/{i}/options")
@@ -1571,7 +1576,7 @@ def api_slot_options(pid: str, i: int, o: SlotOptions):
     if not 0 <= i < len(p.get("slots", [])):
         raise HTTPException(404)
     return _why(suggest.options_for_slot(p, i, o.people, o.days, everything=o.all, pair=o.pair,
-                                         together=o.together))
+                                         together=o.together, between=(o.date_from, o.date_to)))
 
 
 class MoveChange(BaseModel):
@@ -1765,9 +1770,11 @@ def api_analysis(pid: str, aid: str, slot: int | None = None):
 @app.get("/api/projects/{pid}/search")
 def api_search(pid: str, q: str, only_people: bool = True, only_dates: bool = False,
                people: list[str] | None = Query(None), slot: int | None = None, days: int | None = None,
-               pair: bool = False, together: bool = False):
-    """Text search. `days` = around the photo of `slot` (-1: the project's album) instead of the project dates;
-    `pair` = for the second photo of `slot`; `together` = only photos with all of the people."""
+               pair: bool = False, together: bool = False, date_from: str | None = Query(None, pattern=DAY),
+               date_to: str | None = Query(None, pattern=DAY)):
+    """Text search. `date_from` / `date_to` = those days; `days` = around the photo of `slot` (-1: the project's album)
+    instead of the project dates; `pair` = for the second photo of `slot`; `together` = only photos with all of the
+    people."""
     p = load(pid)
     on_slot = slot is not None and 0 <= slot < len(p.get("slots", []))
     exclude = set(p.get("excluded", []))
@@ -1779,11 +1786,15 @@ def api_search(pid: str, q: str, only_people: bool = True, only_dates: bool = Fa
         d_from, d_to = suggest.date_window(p, slot, days)
         if days == -1:
             album = set(immich.album_assets(p.get("album_id")))
+    between = bool(date_from or date_to)
+    if between:
+        d_from, d_to = suggest.widen(date_from, date_to)
     # ask for more than shown, since some are dropped afterwards
     ids = immich.search(q, (people or p.get("people")) if only_people else None, d_from, d_to,
                         limit=1000 if album is not None else min(1000, 60 + len(exclude)), exclude=exclude,
                         together=together)
-    ids = [x for x in ids if album is None or x in album][:60]
+    ids = [x for x in ids if (album is None or x in album)
+           and (not between or suggest.taken_between((immich._info.get(x) or {}).get("date"), date_from, date_to))][:60]
     if on_slot:
         return _why(suggest.rank_for_slot(p, slot, ids))  # with fit, quality, dates... for sorting and filtering
     return [{"id": a, "date": immich._info.get(a, {}).get("date")} for a in ids]

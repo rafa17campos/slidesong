@@ -14,3 +14,12 @@ export const fmtSize = (b?: number | null) =>
  */
 export const photoDate = (d: string | null | undefined, opts: Intl.DateTimeFormatOptions) =>
   d ? new Date(d).toLocaleString(locale(), { ...opts, timeZone: "UTC" }) : "";
+
+/** «3 Mar 2024 – 12 May 2024» (one date when both are the same day) */
+export const dayRange = (
+  { from, to }: { from: string; to: string },
+  year: "numeric" | "2-digit" = "numeric",
+) => {
+  const fmt = (d: string) => photoDate(d, { day: "numeric", month: "short", year });
+  return from === to ? fmt(from) : `${fmt(from)} – ${fmt(to)}`;
+};

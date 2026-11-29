@@ -75,6 +75,8 @@ editor (un panel lateral en el ordenador, la pantalla entera en el móvil).
   que conviene mirar: una foto sensible, la misma foto (o una muy parecida) dos veces, un movimiento que pixelaría.
 - **Tamaño**: tarjetas con letra, o solo fotos.
 - La barra de arriba es la canción: pulsa una parte para ir a sus planos.
+- La cabecera de cada parte dice de qué fecha a qué fecha van sus fotos y se queda a la vista al bajar; cada
+  plano lleva la fecha de su foto.
 
 **En el editor del plano**
 - **Ver plano con música**: unos segundos de ese plano tal como quedará.
@@ -97,7 +99,8 @@ editor (un panel lateral en el ordenador, la pantalla entera en el móvil).
 
 **Cambiar foto (el selector)**
 - Busca (*playa, nieve, tarta…*) o pega un enlace de Immich.
-- **Fechas**: misma época, ± 2 semanas, ± 2 meses, cualquier fecha o el álbum del proyecto. **Personas**: quién tiene
+- **Fechas**: las de esta parte de la canción (de su primera a su última foto, con el margen que elijas antes y
+  después), misma época, ± 2 semanas, ± 2 meses, cualquier fecha o el álbum del proyecto. **Personas**: quién tiene
   que salir; con varias, eliges si basta **Alguna** (lo normal) o tienen que salir **Todas**, en cada plano.
   **Ordenar por**: mejor para este plano, más bonitas, más cerca de la fecha, más recientes, más antiguas.
 - Filtros: ocultar las ya usadas, ocultar las sensibles, solo favoritas, verticales u horizontales, fotos o vídeos.

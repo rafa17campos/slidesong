@@ -357,7 +357,7 @@ export function ShotEditor(props: EditorProps) {
       {/* a disabled fieldset turns every control inside off at once */}
       <fieldset className="ro stack" disabled={readOnly} style={{ gap: 16 }}>
         <BurstStrip project={p} i={i} onPick={pickBurst} />
-        {shot && <CameraSection project={p} shot={shot} i={i} onInfo={onInfo} />}
+        {shot && <CameraSection project={p} shot={shot} i={i} group={group} onInfo={onInfo} />}
         <TransitionSection project={p} plan={plan} shot={shot} i={i} mobile={mobile} />
       </fieldset>
 
@@ -653,11 +653,13 @@ function CameraSection({
   project: p,
   shot,
   i,
+  group,
   onInfo,
 }: {
   project: Project;
   shot: Shot;
   i: number;
+  group: Group | undefined;
   onInfo: (id: string, slot: number) => void;
 }) {
   const { t } = useTranslation("storyboard");
@@ -791,7 +793,13 @@ function CameraSection({
           onCommit={(factor) => act.move.mutate({ slot: first, factor }, { onError: fail })}
         />
       )}
-      <Chooser project={p} i={pairOpen ? first : null} mode="pair" onClose={() => setPairOpen(false)} />
+      <Chooser
+        project={p}
+        i={pairOpen ? first : null}
+        mode="pair"
+        group={group}
+        onClose={() => setPairOpen(false)}
+      />
     </Section>
   );
 }

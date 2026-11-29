@@ -1,4 +1,4 @@
-import { Captions, Film, Keyboard, LayoutGrid, Pin, Rows3, TriangleAlert } from "lucide-react";
+import { Calendar, Captions, Film, Keyboard, LayoutGrid, Pin, Rows3, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
@@ -9,11 +9,13 @@ import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { shortcutHelp, useShortcuts } from "@/hooks/useShortcuts";
+import { dayRange } from "@/lib/format";
 import { energy, SECTION_COLOR, sectionName } from "@/lib/names";
 import {
   fmtTime,
   groupBySection,
   matches,
+  photoDays,
   shotBySlot,
   warningsFor,
   type Filter,
@@ -253,6 +255,18 @@ export function StoryboardStep({
     }
   }, [dense]);
 
+  // the part headers stick under the song bar, whose height changes as its filters wrap
+  const barRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar || typeof ResizeObserver === "undefined") return;
+    const set = () => bar.parentElement!.style.setProperty("--bar-h", `${bar.offsetHeight}px`);
+    set();
+    const seen = new ResizeObserver(set);
+    seen.observe(bar);
+    return () => seen.disconnect();
+  }, [n]);
+
   if (!n)
     return (
       <main className="page">
@@ -297,7 +311,7 @@ export function StoryboardStep({
       )}
       <div className={`mj ${dense ? "dense" : ""} ${xFrom != null ? "xmode" : ""}`}>
         <section className="board" aria-label={t("board.label")}>
-          <div className="board-bar">
+          <div className="board-bar" ref={barRef}>
             <SongMap
               project={p}
               groups={groups}
@@ -373,6 +387,7 @@ export function StoryboardStep({
             const slots = g.slots.filter((i) => matches(p, plan, i, filter));
             if (!slots.length) return null;
             const sec = g.section;
+            const days = photoDays(p, g.slots);
             return (
               <section key={k} className="grp" id={`sec-${k}`}>
                 <div className="grp-h">
@@ -388,6 +403,13 @@ export function StoryboardStep({
                   <span className="subtle hide-mobile">
                     {sec?.mood ? `· ${energy(sec.mood)} ` : ""}· {t("board.shots", { count: g.slots.length })}
                   </span>
+                  {days && (
+                    <span className="grp-days tnum" title={t("board.photoDays")}>
+                      <Calendar className="ico ico-sm" aria-hidden />
+                      <span className="sr-only">{t("board.photoDays")}: </span>
+                      {dayRange(days)}
+                    </span>
+                  )}
                 </div>
                 <div className="sb-grid">
                   {slots.map((i) => (

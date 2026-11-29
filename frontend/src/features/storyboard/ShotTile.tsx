@@ -3,6 +3,7 @@ import { memo } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Project, Shot } from "@/api/types";
+import { photoDate } from "@/lib/format";
 import { fmtTime, type Warning } from "@/lib/storyboard";
 
 import { ShotFrame } from "./ShotFrame";
@@ -28,6 +29,7 @@ export const ShotTile = memo(function ShotTile({
   const s = p.slots[i]!;
   const a = s.asset ? p.assets[s.asset] : undefined;
   const lines = s.line_idx ?? [];
+  const date = photoDate(a?.date, { day: "numeric", month: "short", year: "2-digit" });
   const subs = lines.some((k) => p.lines[k]?.sub) && p.subtitles === "some";
   const instrumental = !s.lyric || s.lyric === "♪";
   const sharesWith = shot && shot.slots[0] !== i ? shot.slots[0]! : null;
@@ -40,6 +42,7 @@ export const ShotTile = memo(function ShotTile({
   const rep = flag(["repeat"]);
   const label = [
     t("tile.shot", { n: i + 1, time: fmtTime(s.start) }),
+    date && t("tile.photoDate", { date }),
     todo.length && t("tile.hasWarnings"),
     s.locked && t("tile.pinned"),
     !s.asset && t("tile.noPhoto"),
@@ -97,6 +100,7 @@ export const ShotTile = memo(function ShotTile({
             </span>
           )}
         </span>
+        {date && <span className="dt">{date}</span>}
         <span className="tm">{fmtTime(s.start)}</span>
       </ShotFrame>
       {instrumental ? (

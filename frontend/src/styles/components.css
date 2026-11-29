@@ -1409,13 +1409,33 @@
   }
   .grp {
     margin-top: 18px;
+    scroll-margin-top: calc(var(--phead-h, 64px) + var(--bar-h, 0px));
   }
   .grp-h {
     display: flex;
     align-items: baseline;
     gap: 10px;
-    margin: 0 0 10px;
+    margin: 0 -8px 4px;
+    padding: 6px 8px;
     font-size: var(--text-small);
+    flex-wrap: wrap;
+    /* which part this is, and its dates, stay in sight while its shots scroll by */
+    position: sticky;
+    top: calc(var(--phead-h, 64px) + var(--bar-h, 0px));
+    z-index: 4;
+    background: var(--color-canvas);
+  }
+  /* the swap bar takes that place */
+  .xmode .grp-h {
+    position: static;
+  }
+  .grp-days {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    font-weight: 600;
+    color: var(--color-ink-2);
   }
   .grp-h .sec-pill {
     font-size: var(--text-small);
@@ -1434,6 +1454,8 @@
     display: none;
   }
   .tile {
+    /* scrolled to, a shot is not left under the sticky bars */
+    scroll-margin-top: calc(var(--phead-h, 64px) + var(--bar-h, 0px) + 40px);
     display: block;
     width: 100%;
     padding: 0;
@@ -1475,6 +1497,17 @@
     font-weight: 700;
     display: grid;
     place-items: center;
+    font-variant-numeric: tabular-nums;
+    z-index: 3;
+  }
+  .tile .dt {
+    position: absolute;
+    left: 6px;
+    bottom: 5px;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    text-shadow: 0 1px 2px rgb(0 0 0 / 0.7);
     font-variant-numeric: tabular-nums;
     z-index: 3;
   }
@@ -2006,6 +2039,13 @@
     }
     .grp {
       margin-top: 14px;
+      scroll-margin-top: var(--phead-h, 120px);
+    }
+    .grp-h {
+      top: var(--phead-h, 120px);
+    }
+    .tile {
+      scroll-margin-top: calc(var(--phead-h, 120px) + 40px);
     }
     .songmap {
       height: 44px;
@@ -2219,6 +2259,19 @@
     color: var(--color-subtle);
     font-weight: 400;
     font-size: var(--text-caption);
+  }
+  .chooser .margins {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 4px 0 8px;
+    padding-left: 10px;
+    font-size: var(--text-caption);
+    color: var(--color-muted);
+  }
+  .chooser .margins .select {
+    width: 100%;
+    min-width: 0;
   }
   .tog {
     display: flex;

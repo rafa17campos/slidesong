@@ -71,6 +71,8 @@ Every shot as a card, grouped by the parts of the song, with its line. Click (or
   that need a look: a sensitive photo, the same or a very similar photo twice, a movement that would pixelate.
 - **Size**: cards with lyrics, or photos only.
 - The bar at the top shows the song: click a part to jump to its shots.
+- Each part's header gives the dates its photos go from and to, and stays in sight as you scroll; each shot
+  shows its photo's date.
 
 **In the shot editor**
 - **Play shot with music**: a few seconds of that shot as it will look.
@@ -91,7 +93,8 @@ Every shot as a card, grouped by the parts of the song, with its line. Click (or
 
 **Change photo (the chooser)**
 - Search (*beach, snow, cake…*) or paste an Immich link.
-- **Dates**: around the same time, ± 2 weeks, ± 2 months, any date, or the project's album. **People**: who must be
+- **Dates**: this part's dates (from its first to its last photo, plus the margin you choose before and after),
+  around the same time, ± 2 weeks, ± 2 months, any date, or the project's album. **People**: who must be
   in it; with several, choose for that shot whether **Any** of them is enough (the default) or **All** must be.
   **Sort by**: best for this shot, best-looking, closest in date, newest, oldest.
 - Filters: hide photos already used, hide sensitive ones, only favorites, portrait or landscape, photos or videos.

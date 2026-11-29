@@ -15,7 +15,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { api, assetUrl } from "@/api/client";
@@ -31,15 +31,17 @@ import {
   daysHint,
   daysLabel,
   DEFAULT_SHOW,
+  MARGINS,
   sortName,
   type Days,
+  type Margin,
   type Show,
   type Sort,
 } from "@/lib/chooser";
-import { photoDate } from "@/lib/format";
+import { dayRange, photoDate } from "@/lib/format";
 import { useSensitiveAsk } from "./useSensitiveAsk";
 import { isQualityWarning, SECTION_COLOR, sectionName } from "@/lib/names";
-import { fmtTime, type Group } from "@/lib/storyboard";
+import { fmtTime, photoDays, shiftDay, type Group } from "@/lib/storyboard";
 
 import { immichIdFrom, useBurst, usePartners, useShotActions } from "./actions";
 
@@ -78,7 +80,15 @@ export function Chooser({
       title={i != null ? <Title project={p} i={i} mode={mode} group={group} /> : ""}
     >
       {i != null && (
-        <ChooserBody key={`${mode}-${i}`} project={p} i={i} mode={mode} onClose={onClose} onInfo={onInfo} />
+        <ChooserBody
+          key={`${mode}-${i}`}
+          project={p}
+          i={i}
+          mode={mode}
+          group={group}
+          onClose={onClose}
+          onInfo={onInfo}
+        />
       )}
     </Dialog>
   );
@@ -121,12 +131,14 @@ function ChooserBody({
   project: p,
   i,
   mode,
+  group,
   onClose,
   onInfo,
 }: {
   project: Project;
   i: number;
   mode: ChooserMode;
+  group?: Group;
   onClose: () => void;
   onInfo?: (id: string, slot: number) => void;
 }) {
@@ -144,6 +156,10 @@ function ChooserBody({
   const [daysSet, setDays] = useState<Days | null>(null);
   const noneThatDay = !!partners.data && !pairable(partners.data, p, i).length;
   const days: Days = daysSet ?? (mode !== "pair" || noneThatDay ? "same" : "day");
+  // «This part»: from the first to the last photo of the song part, widened before and after as chosen
+  const part = group ? photoDays(p, group.slots) : null;
+  const [before, setBefore] = useState<Margin>("none");
+  const [after, setAfter] = useState<Margin>("none");
   // people named in the line join the filter («With Nico and Lía»), unless the user changes it; not for a second
   // photo, which starts from the shot's moment
   const named = useMemo(
@@ -171,6 +187,16 @@ function ChooserBody({
   };
   // desktop: straight to the search box; phones: no keyboard popping up over the photos
   const [fine] = useState(() => window.matchMedia("(pointer: fine)").matches);
+
+  const back: { months?: number; days?: number } = MARGINS[before];
+  const range =
+    days === "part" && part
+      ? {
+          from: shiftDay(part.from, { months: -(back.months ?? 0), days: -(back.days ?? 0) }),
+          to: shiftDay(part.to, MARGINS[after]),
+        }
+      : null;
+  const between = range && { date_from: range.from, date_to: range.to };
 
   const samePeople = people.length === (p.people ?? []).length && people.every((n) => p.people?.includes(n));
   const source: "alts" | "options" | "search" | "partners" = query
@@ -205,12 +231,13 @@ function ChooserBody({
   });
   const dayValue = DAYS.find((d) => d.id === days)!.value;
   const options = useQuery({
-    queryKey: ["choose-options", p.id, i, mode, samePeople ? null : people, together, dayValue, all],
+    queryKey: ["choose-options", p.id, i, mode, samePeople ? null : people, together, dayValue, between, all],
     queryFn: () =>
       api.post<Candidate[]>(`/api/projects/${p.id}/slots/${i}/options`, {
         people: samePeople ? null : people,
         together,
         days: dayValue,
+        ...between,
         all,
         pair: mode === "pair",
       }),
@@ -221,7 +248,7 @@ function ChooserBody({
   // a search covers the project's dates until a window is chosen here
   const searchDays = daysSet && daysSet !== "any" ? dayValue : null;
   const search = useQuery({
-    queryKey: ["choose-search", p.id, i, mode, query, people, together, daysSet],
+    queryKey: ["choose-search", p.id, i, mode, query, people, together, daysSet, between],
     queryFn: () => {
       const qs = new URLSearchParams({
         q: query,
@@ -230,6 +257,7 @@ function ChooserBody({
         only_dates: String(daysSet !== "any"),
         pair: String(mode === "pair"),
         together: String(together),
+        ...between,
       });
       if (searchDays != null) qs.set("days", String(searchDays));
       for (const n of people) qs.append("people", n);
@@ -306,7 +334,7 @@ function ChooserBody({
   const names = people.join(together ? " + " : ", ");
   // searching with no window chosen: none of the options applies, so none is marked
   const unchosen = source === "search" && !daysSet;
-  const windowLabel = unchosen ? t("days.project") : daysLabel(days);
+  const windowLabel = unchosen ? t("days.project") : range ? dayRange(range, "2-digit") : daysLabel(days);
   // the moment-and-day list is not ranked by fit: say what its order is
   const orderName = (k: Sort) => (k === "fit" && source === "partners" ? t("sort.moment") : sortName(k));
   const sub =
@@ -320,10 +348,14 @@ function ChooserBody({
       <div>
         <h3 data-filter="days">{t("days.label")}</h3>
         <div role="radiogroup" aria-label={t("days.label")}>
-          {DAYS.filter((d) => (d.id !== "album" || p.album_id) && (d.id !== "day" || mode === "pair")).map(
-            (d) => (
+          {DAYS.filter(
+            (d) =>
+              (d.id !== "album" || p.album_id) &&
+              (d.id !== "day" || mode === "pair") &&
+              (d.id !== "part" || part),
+          ).map((d) => (
+            <Fragment key={d.id}>
               <button
-                key={d.id}
                 type="button"
                 className="opt"
                 role="radio"
@@ -334,8 +366,23 @@ function ChooserBody({
                 {daysLabel(d.id)}
                 {daysHint(d.id) && <span className="hint">{daysHint(d.id)}</span>}
               </button>
-            ),
-          )}
+              {d.id === "part" && part && (
+                <p className="text-caption muted tnum" style={{ margin: "0 0 4px 36px" }}>
+                  {dayRange(part, "2-digit")}
+                </p>
+              )}
+              {d.id === "part" && range && !unchosen && (
+                <div className="margins">
+                  <MarginSelect
+                    label={t("margin.before")}
+                    value={before}
+                    set={(m) => (setBefore(m), reset())}
+                  />
+                  <MarginSelect label={t("margin.after")} value={after} set={(m) => (setAfter(m), reset())} />
+                </div>
+              )}
+            </Fragment>
+          ))}
         </div>
       </div>
       <div>
@@ -832,6 +879,22 @@ function BurstNow({ project: p, i, onPick }: { project: Project; i: number; onPi
       )}
       {question}
     </div>
+  );
+}
+
+function MarginSelect({ label, value, set }: { label: string; value: Margin; set: (m: Margin) => void }) {
+  const { t } = useTranslation("chooser");
+  return (
+    <label>
+      {label}
+      <select className="select" value={value} onChange={(e) => set(e.target.value as Margin)}>
+        {(Object.keys(MARGINS) as Margin[]).map((m) => (
+          <option key={m} value={m}>
+            {t(`margin.${m}`)}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
