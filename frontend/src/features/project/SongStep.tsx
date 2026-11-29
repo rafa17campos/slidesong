@@ -1,16 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Captions, Image, Music, RefreshCw, Sparkles, Upload } from "lucide-react";
+import { Captions, Image, Music, RefreshCw, Sparkles, Upload, TriangleAlert } from "lucide-react";
 import { useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 
 import { locale } from "@/i18n";
 
 import { api } from "@/api/client";
 import { applyProject, useConfig } from "@/api/queries";
-import type { Project } from "@/api/types";
+import type { Line, Project } from "@/api/types";
 import { useConfirm } from "@/components/ui/Confirm";
 import { useToast } from "@/components/ui/Toast";
 import { SongMap } from "@/features/storyboard/SongMap";
+import { mostlyUnsure, unsureLines } from "@/lib/lyrics";
 import { energy, SECTION_COLOR, sectionKindName, sectionName } from "@/lib/names";
 import { fmtTime, sectionsFromLines, shotsOfLines } from "@/lib/storyboard";
 
@@ -143,6 +144,8 @@ export function SongStep() {
               )}
             </div>
             <LyricsLanguage />
+            {/* in either view: after a first analysis the card still shows the text box */}
+            <SyncNotice lines={p.lines} frozen={frozen} />
             {view === "text" ? (
               <>
                 <p className="card-sub">
@@ -152,6 +155,7 @@ export function SongStep() {
                 <textarea
                   disabled={readOnly}
                   className="textarea"
+                  aria-label={t("lyrics.title")}
                   style={{ minHeight: 420 }}
                   value={p.lyrics ?? ""}
                   placeholder={t("lyrics.placeholder")}
@@ -298,6 +302,32 @@ function SongFile({ project: p, busy, frozen }: { project: Project; busy: boolea
   );
 }
 
+/** Says when the lyrics' times are, in part or mostly, a guess (on a locked project, without what to do). */
+function SyncNotice({ lines, frozen }: { lines: Line[]; frozen: boolean }) {
+  const { t } = useTranslation("song");
+  const unsure = unsureLines(lines);
+  if (!unsure.size) return null;
+  const most = !frozen && mostlyUnsure(lines);
+  return (
+    <div className={`callout ${most ? "warn" : "info"}`} role="status" style={{ marginBottom: 12 }}>
+      <TriangleAlert className="ico" aria-hidden />
+      <div>
+        {most ? (
+          <Trans
+            t={t}
+            i18nKey="lyrics.unsureMost"
+            count={unsure.size}
+            values={{ total: lines.length }}
+            components={{ b: <b /> }}
+          />
+        ) : (
+          t("lyrics.unsure", { count: unsure.size })
+        )}
+      </div>
+    </div>
+  );
+}
+
 function SyncedLyrics({
   project: p,
   sections,
@@ -311,6 +341,7 @@ function SyncedLyrics({
   const qc = useQueryClient();
   const toast = useToast();
   const shots = shotsOfLines(p);
+  const unsure = unsureLines(p.lines);
   const choose = p.subtitles === "some" && !frozen;
   const toggle = async (k: number, on: boolean) => {
     try {
@@ -348,7 +379,15 @@ function SyncedLyrics({
               const sh = shots.get(k) ?? [];
               return (
                 <div key={k} className="ln">
-                  <span className="t">{fmtTime(l.start)}</span>
+                  <span className="t" title={unsure.has(k) ? t("lyrics.approx") : undefined}>
+                    {unsure.has(k) && (
+                      <>
+                        <span aria-hidden>≈ </span>
+                        <span className="sr-only">{t("lyrics.approx")} </span>
+                      </>
+                    )}
+                    {fmtTime(l.start)}
+                  </span>
                   <div>
                     <div className="orig">{l.text}</div>
                     {l.ai?.english && <div className="en">{l.ai.english}</div>}

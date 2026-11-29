@@ -40,6 +40,7 @@ import { photoDate } from "@/lib/format";
 import { blocksEdits } from "@/lib/jobs";
 import type { Boundary, Plan, Project, Shot } from "@/api/types";
 import { Dialog } from "@/components/ui/Dialog";
+import { useSensitiveAsk } from "@/features/storyboard/useSensitiveAsk";
 import { useToast } from "@/components/ui/Toast";
 import {
   isPortrait,
@@ -564,6 +565,7 @@ function BurstStrip({
   const known = (s.burst?.length ?? 0) > 1;
   const { data } = useBurst(p.id, i, s.asset, known);
   const strip = useRef<HTMLDivElement>(null);
+  const [allowed, question] = useSensitiveAsk();
   useEffect(() => {
     // the photo in use may be far along the strip: bring it into view
     const el = strip.current?.querySelector<HTMLElement>(".b.cur");
@@ -579,25 +581,30 @@ function BurstStrip({
       <div className="burst" ref={strip}>
         {data.map((b, k) => {
           const cur = b.id === s.asset;
-          const q = b.why.find((w) => /^(😑|💨|〰️)/.test(w))?.slice(0, 2);
+          const q = b.sensitive ? "⚠️" : b.why.find((w) => /^(😑|💨|〰️)/.test(w))?.slice(0, 2);
           return (
             <button
               key={b.id}
               type="button"
               className={`b ${cur ? "cur" : ""}`}
-              aria-label={t(
-                cur
-                  ? b.best
-                    ? "burst.photoInUseBest"
-                    : "burst.photoInUse"
-                  : b.best
-                    ? "burst.photoBest"
-                    : "burst.photo",
-                { n: k + 1 },
-              )}
+              aria-label={[
+                t(
+                  cur
+                    ? b.best
+                      ? "burst.photoInUseBest"
+                      : "burst.photoInUse"
+                    : b.best
+                      ? "burst.photoBest"
+                      : "burst.photo",
+                  { n: k + 1 },
+                ),
+                b.sensitive,
+              ]
+                .filter(Boolean)
+                .join(", ")}
               aria-pressed={cur}
-              onClick={() => !cur && onPick(b.id)}
-              title={b.why.join(" · ")}
+              onClick={() => !cur && void allowed(b.sensitive).then((yes) => yes && onPick(b.id))}
+              title={[b.sensitive, ...b.why].filter(Boolean).join(" · ")}
             >
               <div className="photo frame-43" style={{ backgroundImage: `url(${assetUrl(b.id)})` }} />
               {cur ? (
@@ -610,6 +617,7 @@ function BurstStrip({
           );
         })}
       </div>
+      {question}
     </div>
   );
 }

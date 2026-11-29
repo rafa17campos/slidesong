@@ -172,7 +172,7 @@
     "keepsPinned_other": "Keeps your {{count}} pinned photos. The rest may change.",
     "mayChangeAll": "Any of them may change: pin the ones you want to keep.",
     "firstHint": "Picks a photo for each shot. Then you review them in the Storyboard step.",
-    "needsSong": "First analyze the song in the <link>Song</link> step."
+    "needsSong": "First analyze the song in the <go>Song</go> step."
   },
   "excluded": {
     "title": "Removed from this video",

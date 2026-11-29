@@ -15,7 +15,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { api, assetUrl } from "@/api/client";
@@ -37,6 +37,7 @@ import {
   type Sort,
 } from "@/lib/chooser";
 import { photoDate } from "@/lib/format";
+import { useSensitiveAsk } from "./useSensitiveAsk";
 import { isQualityWarning, SECTION_COLOR, sectionName } from "@/lib/names";
 import { fmtTime, type Group } from "@/lib/storyboard";
 
@@ -138,14 +139,22 @@ function ChooserBody({
 
   const [q, setQ] = useState("");
   const [query, setQuery] = useState(""); // the search actually run
-  const [days, setDays] = useState<Days>("same");
-  // people named in the line join the filter («With Nico and Lía»), unless the user changes it
-  const named = useMemo(() => namedIn(s.lyric, allPeople ?? []), [s.lyric, allPeople]);
+  // a second photo starts with the same moment and day; with none there, on the weeks around
+  const partners = usePartners(p.id, i, mode === "pair");
+  const [daysSet, setDays] = useState<Days | null>(null);
+  const noneThatDay = !!partners.data && !pairable(partners.data, p, i).length;
+  const days: Days = daysSet ?? (mode !== "pair" || noneThatDay ? "same" : "day");
+  // people named in the line join the filter («With Nico and Lía»), unless the user changes it; not for a second
+  // photo, which starts from the shot's moment
+  const named = useMemo(
+    () => (mode === "pair" ? [] : namedIn(s.lyric, allPeople ?? [])),
+    [mode, s.lyric, allPeople],
+  );
   const [peopleSet, setPeople] = useState<string[] | null>(null);
   const people = peopleSet ?? [...(p.people ?? []), ...named.filter((n) => !p.people?.includes(n))];
   // any of the people, or only photos with all of them: chosen each time, for this shot
   const [match, setMatch] = useState<"any" | "all">("any");
-  const together = mode === "change" && match === "all" && people.length > 1;
+  const together = match === "all" && people.length > 1;
   const [all, setAll] = useState(false);
   const [sort, setSort] = useState<Sort>("fit");
   const [show, setShow] = useState<Show>(DEFAULT_SHOW);
@@ -164,15 +173,20 @@ function ChooserBody({
   const [fine] = useState(() => window.matchMedia("(pointer: fine)").matches);
 
   const samePeople = people.length === (p.people ?? []).length && people.every((n) => p.people?.includes(n));
-  const source: "alts" | "options" | "search" | "partners" =
-    mode === "pair"
+  const source: "alts" | "options" | "search" | "partners" = query
+    ? "search"
+    : mode === "pair" && days === "day" && samePeople && !together && !all
       ? "partners"
-      : query
-        ? "search"
-        : days === "same" && samePeople && !together && !all
-          ? "alts"
-          : "options";
-  const effSort: Sort = source === "search" && sort === "fit" ? "query" : sort;
+      : mode === "change" && days === "same" && samePeople && !together && !all
+        ? "alts"
+        : "options";
+  // the moment-and-day list comes already in order and without fit or distance in days
+  const effSort: Sort =
+    source === "search" && sort === "fit"
+      ? "query"
+      : source === "partners" && (sort === "fit" || sort === "near")
+        ? "fit"
+        : sort;
 
   // ---- data ----
   const altIds = useMemo(() => (s.alts ?? []).filter((a) => !p.excluded.includes(a)), [s.alts, p.excluded]);
@@ -191,28 +205,33 @@ function ChooserBody({
   });
   const dayValue = DAYS.find((d) => d.id === days)!.value;
   const options = useQuery({
-    queryKey: ["choose-options", p.id, i, samePeople ? null : people, together, dayValue, all],
+    queryKey: ["choose-options", p.id, i, mode, samePeople ? null : people, together, dayValue, all],
     queryFn: () =>
       api.post<Candidate[]>(`/api/projects/${p.id}/slots/${i}/options`, {
         people: samePeople ? null : people,
         together,
         days: dayValue,
         all,
+        pair: mode === "pair",
       }),
     enabled: source === "options",
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
+  // a search covers the project's dates until a window is chosen here
+  const searchDays = daysSet && daysSet !== "any" ? dayValue : null;
   const search = useQuery({
-    queryKey: ["choose-search", p.id, i, query, people, together, days !== "any"],
+    queryKey: ["choose-search", p.id, i, mode, query, people, together, daysSet],
     queryFn: () => {
       const qs = new URLSearchParams({
         q: query,
         slot: String(i),
         only_people: String(people.length > 0),
-        only_dates: String(days !== "any"),
+        only_dates: String(daysSet !== "any"),
+        pair: String(mode === "pair"),
         together: String(together),
       });
+      if (searchDays != null) qs.set("days", String(searchDays));
       for (const n of people) qs.append("people", n);
       return api.get<Candidate[]>(`/api/projects/${p.id}/search?${qs}`);
     },
@@ -220,14 +239,15 @@ function ChooserBody({
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
-  const partners = usePartners(p.id, i, mode === "pair");
   const current = { alts, options, search, partners }[source];
-  const items: Candidate[] = useMemo(() => {
+  const found: Candidate[] = useMemo(() => {
     if (source === "partners")
       return (partners.data ?? []).map((x, n) => ({ ...x, quality: x.q, landscape: !x.portrait, rank: n }));
     const raw = current.data ?? [];
     return source === "search" ? raw.map((x) => ({ ...x, why: [`🔎 ${query}`, ...(x.why ?? [])] })) : raw;
   }, [source, partners.data, current.data, query]);
+  // the server already leaves these out; this also covers lists cached before the last change
+  const items = useMemo(() => (mode === "pair" ? pairable(found, p, i) : found), [mode, found, p, i]);
   const { visible, hidden } = useMemo(() => chooserView(items, effSort, show), [items, effSort, show]);
   const usedAt = useMemo(() => new Map(p.slots.map((x, k) => [x.asset, k])), [p.slots]);
 
@@ -284,97 +304,96 @@ function ChooserBody({
       ? t("results.capped", { n: items.length, max: 3000 })
       : t("results.count", { count: items.length });
   const names = people.join(together ? " + " : ", ");
+  // searching with no window chosen: none of the options applies, so none is marked
+  const unchosen = source === "search" && !daysSet;
+  const windowLabel = unchosen ? t("days.project") : daysLabel(days);
+  // the moment-and-day list is not ranked by fit: say what its order is
+  const orderName = (k: Sort) => (k === "fit" && source === "partners" ? t("sort.moment") : sortName(k));
   const sub =
     source === "partners"
       ? t("results.count", { count: items.length })
-      : [
-          source === "search" ? (days === "any" ? daysLabel("any") : t("days.project")) : daysLabel(days),
-          people.length ? names : t("people.everyoneLower"),
-          count,
-        ].join(" · ");
+      : [windowLabel, people.length ? names : t("people.everyoneLower"), count].join(" · ");
   const addable = (allPeople ?? []).filter((x) => !people.includes(x.name)).sort((a, b) => b.used - a.used);
 
   const side = (
     <aside ref={sideRef} className={`side ${filtersOpen ? "open" : ""}`} aria-label={t("filters")}>
-      {mode === "change" && (
-        <>
-          <div>
-            <h3 data-filter="days">{t("days.label")}</h3>
-            <div role="radiogroup" aria-label={t("days.label")}>
-              {DAYS.filter((d) => d.id !== "album" || p.album_id).map((d) => (
-                <button
-                  key={d.id}
-                  type="button"
-                  className="opt"
-                  role="radio"
-                  aria-checked={days === d.id}
-                  onClick={() => (setDays(d.id), reset())}
-                >
-                  <span className="radio" />
-                  {daysLabel(d.id)}
-                  {daysHint(d.id) && <span className="hint">{daysHint(d.id)}</span>}
-                </button>
+      <div>
+        <h3 data-filter="days">{t("days.label")}</h3>
+        <div role="radiogroup" aria-label={t("days.label")}>
+          {DAYS.filter((d) => (d.id !== "album" || p.album_id) && (d.id !== "day" || mode === "pair")).map(
+            (d) => (
+              <button
+                key={d.id}
+                type="button"
+                className="opt"
+                role="radio"
+                aria-checked={!unchosen && days === d.id}
+                onClick={() => (setDays(d.id), reset())}
+              >
+                <span className="radio" />
+                {daysLabel(d.id)}
+                {daysHint(d.id) && <span className="hint">{daysHint(d.id)}</span>}
+              </button>
+            ),
+          )}
+        </div>
+      </div>
+      <div>
+        <h3 data-filter="people">{t("people.label")}</h3>
+        <div className="row wrap" style={{ gap: 6 }}>
+          {people.map((n) => (
+            <button
+              key={n}
+              type="button"
+              className="chip on"
+              aria-label={t("people.remove", { name: n })}
+              onClick={() => (setPeople(people.filter((x) => x !== n)), reset())}
+            >
+              {n} <X className="ico ico-sm x" aria-hidden />
+            </button>
+          ))}
+          <label className="chip" style={{ position: "relative" }}>
+            <Plus className="ico ico-sm" aria-hidden />
+            {t("people.add")}
+            <select
+              aria-label={t("people.addPerson")}
+              value=""
+              onChange={(e) => e.target.value && (setPeople([...people, e.target.value]), reset())}
+              style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }}
+            >
+              <option value="">{t("people.addPlaceholder")}</option>
+              {addable.map((x) => (
+                <option key={x.name} value={x.name}>
+                  {x.name}
+                </option>
               ))}
-            </div>
-          </div>
-          <div>
-            <h3 data-filter="people">{t("people.label")}</h3>
-            <div className="row wrap" style={{ gap: 6 }}>
-              {people.map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  className="chip on"
-                  aria-label={t("people.remove", { name: n })}
-                  onClick={() => (setPeople(people.filter((x) => x !== n)), reset())}
-                >
-                  {n} <X className="ico ico-sm x" aria-hidden />
-                </button>
-              ))}
-              <label className="chip" style={{ position: "relative" }}>
-                <Plus className="ico ico-sm" aria-hidden />
-                {t("people.add")}
-                <select
-                  aria-label={t("people.addPerson")}
-                  value=""
-                  onChange={(e) => e.target.value && (setPeople([...people, e.target.value]), reset())}
-                  style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }}
-                >
-                  <option value="">{t("people.addPlaceholder")}</option>
-                  {addable.map((x) => (
-                    <option key={x.name} value={x.name}>
-                      {x.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {people.length > 1 && (
-              <Seg
-                label={t("people.match")}
-                value={match}
-                options={[
-                  ["any", t("people.matchAny")],
-                  ["all", t("people.matchAll")],
-                ]}
-                set={(v) => (setMatch(v), reset())}
-              />
-            )}
-            <p className="text-caption muted" style={{ margin: "8px 0 0" }}>
-              {together ? t("people.together") : people.length ? t("people.any") : t("people.none")}
-            </p>
-          </div>
-        </>
-      )}
+            </select>
+          </label>
+        </div>
+        {people.length > 1 && (
+          <Seg
+            label={t("people.match")}
+            value={match}
+            options={[
+              ["any", t("people.matchAny")],
+              ["all", t("people.matchAll")],
+            ]}
+            set={(v) => (setMatch(v), reset())}
+          />
+        )}
+        <p className="text-caption muted" style={{ margin: "8px 0 0" }}>
+          {together ? t("people.together") : people.length ? t("people.any") : t("people.none")}
+        </p>
+      </div>
       <div>
         <h3 data-filter="sort">{t("sort.label")}</h3>
         <div role="radiogroup" aria-label={t("sort.label")}>
           {(
             [
               ...(source === "search" ? (["query"] as Sort[]) : []),
-              ...(mode === "change" ? (["fit"] as Sort[]) : []),
+              "fit",
               "quality",
-              ...(mode === "change" ? (["near"] as Sort[]) : []),
+              ...(source === "partners" ? [] : (["near"] as Sort[])),
               "new",
               "old",
             ] as Sort[]
@@ -388,18 +407,20 @@ function ChooserBody({
               onClick={() => (setSort(k), reset())}
             >
               <span className="radio" />
-              {sortName(k)}
+              {orderName(k)}
             </button>
           ))}
         </div>
       </div>
       <div>
         <h3 data-filter="show">{t("show.label")}</h3>
-        <Toggle
-          label={t("show.hideUsed")}
-          on={show.hideUsed}
-          set={(v) => setShow({ ...show, hideUsed: v })}
-        />
+        {mode === "change" && (
+          <Toggle
+            label={t("show.hideUsed")}
+            on={show.hideUsed}
+            set={(v) => setShow({ ...show, hideUsed: v })}
+          />
+        )}
         <Toggle
           label={
             <Trans
@@ -432,40 +453,40 @@ function ChooserBody({
           ]}
           set={(v) => setShow({ ...show, shape: v })}
         />
-        <Seg
-          label={t("show.type")}
-          value={show.type}
-          options={[
-            ["all", t("show.typeAll")],
-            ["photo", t("show.photos")],
-            ["video", t("show.videos")],
-          ]}
-          set={(v) => setShow({ ...show, type: v })}
-        />
-      </div>
-      {mode === "change" && (
-        <div>
-          <h3>{t("howMany.label")}</h3>
+        {mode === "change" && (
           <Seg
-            label={t("howMany.label")}
-            value={all ? "all" : "fit"}
+            label={t("show.type")}
+            value={show.type}
             options={[
-              ["fit", t("howMany.fit")],
-              ["all", t("howMany.all")],
+              ["all", t("show.typeAll")],
+              ["photo", t("show.photos")],
+              ["video", t("show.videos")],
             ]}
-            set={(v) => {
-              setAll(v === "all");
-              setQuery("");
-              if (v === "all" && sort === "fit") setSort("near");
-              if (v === "fit" && sort === "near") setSort("fit");
-              reset();
-            }}
+            set={(v) => setShow({ ...show, type: v })}
           />
-          <p className="text-caption muted" style={{ margin: "8px 0 0" }}>
-            {t("howMany.hint")}
-          </p>
-        </div>
-      )}
+        )}
+      </div>
+      <div>
+        <h3>{t("howMany.label")}</h3>
+        <Seg
+          label={t("howMany.label")}
+          value={all ? "all" : "fit"}
+          options={[
+            ["fit", t("howMany.fit")],
+            ["all", t("howMany.all")],
+          ]}
+          set={(v) => {
+            setAll(v === "all");
+            setQuery("");
+            if (v === "all" && sort === "fit") setSort("near");
+            if (v === "fit" && sort === "near") setSort("fit");
+            reset();
+          }}
+        />
+        <p className="text-caption muted" style={{ margin: "8px 0 0" }}>
+          {t("howMany.hint")}
+        </p>
+      </div>
       <button
         type="button"
         className="btn primary only-mobile see-photos"
@@ -498,7 +519,7 @@ function ChooserBody({
               data-autofocus={fine ? "" : undefined}
               className="input"
               type="search"
-              placeholder={mode === "pair" ? t("search.placeholderPair") : t("search.placeholder")}
+              placeholder={t("search.placeholder")}
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);
@@ -515,23 +536,19 @@ function ChooserBody({
         </form>
 
         <div className="chipbar" role="toolbar" aria-label={t("filters")}>
-          {mode === "change" && (
-            <>
-              <button type="button" className="chip" onClick={() => openFilter("days")}>
-                <Calendar className="ico ico-sm" aria-hidden />
-                {daysLabel(days)}
-                <ChevronDown className="ico ico-sm" aria-hidden />
-              </button>
-              <button type="button" className="chip" onClick={() => openFilter("people")}>
-                <Users className="ico ico-sm" aria-hidden />
-                {people.length ? names : t("people.everyone")}
-                <ChevronDown className="ico ico-sm" aria-hidden />
-              </button>
-            </>
-          )}
+          <button type="button" className="chip" onClick={() => openFilter("days")}>
+            <Calendar className="ico ico-sm" aria-hidden />
+            {windowLabel}
+            <ChevronDown className="ico ico-sm" aria-hidden />
+          </button>
+          <button type="button" className="chip" onClick={() => openFilter("people")}>
+            <Users className="ico ico-sm" aria-hidden />
+            {people.length ? names : t("people.everyone")}
+            <ChevronDown className="ico ico-sm" aria-hidden />
+          </button>
           <button type="button" className="chip" onClick={() => openFilter("sort")}>
             <ArrowUpDown className="ico ico-sm" aria-hidden />
-            {sortName(effSort)}
+            {orderName(effSort)}
             <ChevronDown className="ico ico-sm" aria-hidden />
           </button>
           <button
@@ -616,7 +633,18 @@ function ChooserBody({
   );
 }
 
-function PickCard({
+/** The photos that can be the second photo of shot i. */
+export function pairable<T extends Pick<Candidate, "id" | "used" | "video">>(
+  items: T[],
+  p: Project,
+  i: number,
+): T[] {
+  const taken = new Set(p.slots.map((x) => x.asset));
+  for (const [k, id] of Object.entries(p.pair_overrides ?? {})) if (Number(k) !== i) taken.add(id);
+  return items.filter((x) => !taken.has(x.id) && !x.used && !x.video && !p.assets[x.id]?.video);
+}
+
+export function PickCard({
   x,
   usedIn,
   video,
@@ -635,17 +663,36 @@ function PickCard({
 }) {
   const { t } = useTranslation("chooser");
   const why = x.why ?? [];
+  const card = useRef<HTMLButtonElement>(null);
+  const asks = useId();
+  const cancel = () => {
+    onCancel();
+    card.current?.focus();
+  };
   return (
-    <div style={{ position: "relative" }}>
+    // Esc closes the question from wherever the focus is in the card, not the whole chooser
+    <div
+      style={{ position: "relative" }}
+      onKeyDown={(e) => {
+        if (!confirming || e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        cancel();
+      }}
+    >
       <button
+        ref={card}
         type="button"
         className="pick"
+        aria-disabled={confirming || undefined}
+        tabIndex={confirming ? -1 : undefined}
         aria-label={
           x.sensitive
             ? t("card.putWarned", { date: fmtDay(x.date), warning: x.sensitive })
             : t("card.put", { date: fmtDay(x.date) })
         }
-        onClick={onPut}
+        // while its question is open the card behind it does nothing: only «Yes» places the photo
+        onClick={() => !confirming && onPut()}
       >
         <div className="photo frame-43" style={{ backgroundImage: `url(${assetUrl(x.id)})` }}>
           <span className="d">{fmtDay(x.date)}</span>
@@ -697,17 +744,23 @@ function PickCard({
         </button>
       )}
       {confirming && (
-        <div className="confirm" role="alertdialog" aria-label={t("card.confirm.label")}>
-          <b>
+        <div
+          className="confirm"
+          role="alertdialog"
+          aria-label={t("card.confirm.label")}
+          aria-describedby={`${asks}why ${asks}ask`}
+        >
+          <b id={`${asks}why`}>
             <TriangleAlert className="ico ico-sm" aria-hidden />{" "}
             {t("card.confirm.warning", { warning: x.sensitive })}
           </b>
-          <span>{t("card.confirm.ask")}</span>
+          <span id={`${asks}ask`}>{t("card.confirm.ask")}</span>
           <div className="row">
-            <button type="button" className="btn sm light" onClick={onPut} autoFocus>
+            <button type="button" className="btn sm light" onClick={onPut}>
               {t("card.confirm.yes")}
             </button>
-            <button type="button" className="btn sm clear" onClick={onCancel}>
+            {/* the safe answer has the focus: a second Enter must not place the photo */}
+            <button type="button" className="btn sm clear" onClick={cancel} autoFocus>
               {t("card.confirm.no")}
             </button>
           </div>
@@ -724,6 +777,7 @@ function BurstNow({ project: p, i, onPick }: { project: Project; i: number; onPi
   const known = (s.burst?.length ?? 0) > 1;
   const { data } = useBurst(p.id, i, s.asset, known);
   const strip = useRef<HTMLDivElement>(null);
+  const [allowed, question] = useSensitiveAsk();
   useEffect(() => {
     const el = strip.current?.querySelector<HTMLElement>(".b.cur");
     if (el && strip.current)
@@ -746,7 +800,7 @@ function BurstNow({ project: p, i, onPick }: { project: Project; i: number; onPi
           <div className="strip" ref={strip}>
             {data.map((b, k) => {
               const cur = b.id === s.asset;
-              const q = b.why.find((w) => /^(😑|💨|〰️)/.test(w))?.slice(0, 2);
+              const q = b.sensitive ? "⚠️" : b.why.find((w) => /^(😑|💨|〰️)/.test(w))?.slice(0, 2);
               return (
                 <button
                   key={b.id}
@@ -756,9 +810,10 @@ function BurstNow({ project: p, i, onPick }: { project: Project; i: number; onPi
                     t("burst.photo", { n: k + 1 }),
                     ...(cur ? [t("burst.isSet")] : []),
                     ...(b.best ? [t("burst.isBest")] : []),
+                    ...(b.sensitive ? [b.sensitive] : []),
                   ].join(", ")}
-                  onClick={() => !cur && onPick(b.id)}
-                  title={b.why.join(" · ")}
+                  onClick={() => !cur && void allowed(b.sensitive).then((yes) => yes && onPick(b.id))}
+                  title={[b.sensitive, ...b.why].filter(Boolean).join(" · ")}
                 >
                   <div className="photo frame-43" style={{ backgroundImage: `url(${assetUrl(b.id)})` }} />
                   {cur ? (
@@ -775,6 +830,7 @@ function BurstNow({ project: p, i, onPick }: { project: Project; i: number; onPi
       ) : (
         <div />
       )}
+      {question}
     </div>
   );
 }

@@ -172,7 +172,7 @@
     "keepsPinned_other": "Respeta las {{count}} fijadas. Las demás pueden cambiar.",
     "mayChangeAll": "Puede cambiar todas: fija las que quieras conservar.",
     "firstHint": "Elige una foto para cada plano. Luego lo revisas en Montaje.",
-    "needsSong": "Primero analiza la canción en el paso <link>Canción</link>."
+    "needsSong": "Primero analiza la canción en el paso <go>Canción</go>."
   },
   "excluded": {
     "title": "Quitadas de este vídeo",

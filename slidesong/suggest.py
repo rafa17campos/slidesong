@@ -12,6 +12,7 @@ import json
 import os
 import re
 import unicodedata
+from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
@@ -838,6 +839,24 @@ def _slot_center(project, i):
     return None
 
 
+def pair_taken(project, i):
+    """Photos that cannot be the second photo of shot i: the plan ignores one that any shot shows, or that
+    another shot has as its chosen second photo."""
+    slots = project["slots"]
+    others = {a for k, a in (project.get("pair_overrides") or {}).items() if int(k) != i and int(k) < len(slots)}
+    return {s.get("asset") for s in slots if s.get("asset")} | others
+
+
+def date_window(project, i, days):
+    """(from, to) ISO dates `days` around the photo of shot i; (None, None) = any date."""
+    cur = project["slots"][i].get("asset")
+    center = cur and immich.parse_date((project.get("assets", {}).get(cur) or {}).get("date")
+                                       or (immich._info.get(cur) or {}).get("date"))
+    if days is None or days < 0 or not center:
+        return None, None
+    return (center - timedelta(days=days)).date().isoformat(), (center + timedelta(days=days)).date().isoformat()
+
+
 def _pick_item(pool, k, cue, fit, lz, center, used, rec):
     """One photo of the swap dialog with everything the dialog sorts and filters by."""
     a = pool.ids[k]
@@ -881,11 +900,12 @@ def rank_for_slot(project, i, asset_ids):
 ALL_LIMIT = 3000  # "Ver todas": cap so a whole library does not land in the browser at once
 
 
-def options_for_slot(project, i, people=None, days=None, limit=48, everything=False, together=False):
+def options_for_slot(project, i, people=None, days=None, limit=48, everything=False, pair=False, together=False):
     """Ranked photos for one shot with a custom people filter and date window (days around the current
     photo; None = any date). Used by the swap dialog. Returns [{id, date, why, ...}].
     together=True: only photos with all of the people, not just any of them.
-    everything=True: every photo of the filters (bursts included, no top-N cut, no per-photo face lookups)."""
+    everything=True: every photo of the filters (bursts included, no top-N cut, no per-photo face lookups).
+    pair=True: for the second photo, so no videos nor photos taken (left out before the top-N cut)."""
     slots = project["slots"]
     s = slots[i]
     people = list(people if people is not None else (project.get("people") or []))
@@ -894,12 +914,7 @@ def options_for_slot(project, i, people=None, days=None, limit=48, everything=Fa
     if cur:
         center = immich.parse_date((project.get("assets", {}).get(cur) or {}).get("date")
                                    or (immich._info.get(cur) or {}).get("date"))
-    if days is not None and days >= 0 and center is not None:
-        from datetime import timedelta
-        d_from = (center - timedelta(days=days)).date().isoformat()
-        d_to = (center + timedelta(days=days)).date().isoformat()
-    else:
-        d_from, d_to = None, None
+    d_from, d_to = date_window(project, i, days)
     cue = slot_cues(slots, _all_names(), people, project.get("lines"), lyrics_language(project))[i]
     album = immich.album_assets(project.get("album_id")) if project.get("album_id") else []
     if days == -1:  # the project's Immich album only
@@ -909,7 +924,7 @@ def options_for_slot(project, i, people=None, days=None, limit=48, everything=Fa
         ids, dates, favs, emb = immich.assets_by_ids(album)
     else:
         ids, dates, favs, emb = immich.candidates(people, d_from, d_to,
-                                                  videos=(project.get("videos") or "some") != "off",
+                                                  videos=not pair and (project.get("videos") or "some") != "off",
                                                   together=together)
     if not ids:
         return []
@@ -918,6 +933,8 @@ def options_for_slot(project, i, people=None, days=None, limit=48, everything=Fa
                 lang=lyrics_language(project), text_lang=project.get("language"))
     pool.shirtless_mode = project.get("shirtless") or "show"
     excluded = set(project.get("excluded", [])) | {cur}
+    if pair:
+        excluded |= pair_taken(project, i) | {a for a in ids if (immich._info.get(a) or {}).get("type") == "VIDEO"}
     order = sorted([k for k, a in enumerate(ids) if a not in excluded], key=lambda k: dates[k])
     if not order:
         return []

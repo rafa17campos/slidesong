@@ -144,7 +144,7 @@ def partner_candidates(project, i):
         return []
     day = d.date().isoformat()
     ids, _, _, _ = immich.candidates(project.get("people") or [], day, day)
-    used = {x.get("asset") for x in project["slots"]}
+    used = suggest.pair_taken(project, i)
     burst = [a for a in s.get("burst") or [] if a != aid]
     rest = [a for a in ids if a not in set(burst) and a != aid]
     have = scores.get(burst + rest)
