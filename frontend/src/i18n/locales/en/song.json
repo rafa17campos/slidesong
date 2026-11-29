@@ -33,7 +33,12 @@
     "subHint": " Tap the subtitle icon to show the line written in the video.",
     "sub": "Subtitle on “{{line}}”",
     "shots_one": "shot {{list}}",
-    "shots_other": "shots {{list}}"
+    "shots_other": "shots {{list}}",
+    "approx": "approximate time",
+    "unsure_one": "{{count}} line was not clearly heard in the song: its time is approximate (marked ≈).",
+    "unsure_other": "{{count}} lines were not clearly heard in the song: their times are approximate (marked ≈).",
+    "unsureMost_one": "<b>The lyrics could not be synced with the song</b>: the time of {{count}} of {{total}} lines is a guess, so photos may not fall on their line. Check that the lyrics are what is sung, and the language, then analyze again.",
+    "unsureMost_other": "<b>The lyrics could not be synced with the song</b>: the times of {{count}} of {{total}} lines are guesses, so photos may not fall on their line. Check that the lyrics are what is sung, and the language, then analyze again."
   },
   "file": {
     "confirm": {
