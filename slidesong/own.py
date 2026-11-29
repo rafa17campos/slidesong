@@ -156,6 +156,9 @@ def spread(p: dict, again=False):
     for i, s in enumerate(slots):
         for k in ("alts", "burst", "burst_best", "why", "clip_start"):
             s.pop(k, None)
+        if s.get("join"):  # it lengthens the image before it
+            s["asset"], s["locked"] = None, False
+            continue
         a = fixed[i]
         if not a:
             s["locked"] = False

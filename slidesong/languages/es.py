@@ -120,6 +120,8 @@ TEXTS: dict[str, str] = {
     "That shot doesn't exist": "Ese plano no existe",
     "Invalid movement": "Movimiento no válido",
     "That shot has no photo": "Ese plano no tiene foto",
+    "The shot before has no photo": "El plano anterior no tiene foto",
+    "That shot continues the photo of the one before": "Ese plano sigue con la foto del anterior",
     "Couldn't prepare the video": "No se pudo preparar el vídeo",
     "The interface is not built (cd frontend && npm run build)":
         "La interfaz no está compilada (cd frontend && npm run build)",
@@ -162,6 +164,8 @@ TEXTS: dict[str, str] = {
     "choose the video clip of shot {n}": "elegir el trozo del vídeo del plano {n}",
     "pin the photo of shot {n}": "fijar la foto del plano {n}",
     "unpin the photo of shot {n}": "soltar la foto del plano {n}",
+    "join shot {n} with the one before": "unir el plano {n} con el anterior",
+    "split shot {n} from the one before": "separar el plano {n} del anterior",
     "change shot {n}": "cambiar el plano {n}",
     "allow a photo again": "volver a permitir una foto",
     "change the transition after shot {n}": "cambiar la transición tras el plano {n}",

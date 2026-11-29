@@ -90,6 +90,9 @@ Every shot as a card, grouped by the parts of the song, with its line. Click (or
 - **Change photo**: the chooser (below). **Don't use**: takes the photo out of this video and puts another.
 - **Pin** (📌): keeps this photo when you suggest again. Pinning also marks its warnings as reviewed.
 - **Swap with another shot**: then tap the other shot. **Paste Immich link**: puts the photo you copied in Immich.
+- **Join with the previous one**: this shot drops its photo and the one before lasts until here, as one shot
+  (🔗 on the tile). Join as many in a row as you like; **Split** on any of them gives it its own photo again, and
+  the ones joined after it stay with it.
 - **Why this photo**: the reasons (the line names a place or a month, smiling, favorite, from the album…) and its
   warnings.
 - **Same burst**: other photos of the same moment; one tap to use another.

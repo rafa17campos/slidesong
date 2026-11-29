@@ -766,6 +766,13 @@ def suggest(project, progress=None, score_missing=None):
             s["asset"] = ids[reps[path[i]]]
         s["why"] = {ids[reps[j]]: pool.why(reps[j], cues[i], lyric_z[i, j]) for j in [path[i]] + alt_js}
         s["named"] = cues[i]["people"]
+        if s.get("join"):  # it lengthens the photo before it: its own pick waits first among the alternatives
+            if s.get("asset"):
+                s["alts"] = [s["asset"]] + [x for x in s["alts"] if x != s["asset"]]
+            s["asset"] = None
+            s.pop("burst", None)
+            s.pop("burst_best", None)
+            continue
         g = burst_of.get(idx_of.get(s.get("asset"), -1))
         if g:  # the other shots of the same moment, for a quick swap in the review
             s["burst"] = [ids[k] for k in g]
