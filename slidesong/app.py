@@ -1227,7 +1227,7 @@ def api_immich():
 @app.delete("/api/projects/{pid}")
 def api_delete(pid: str):
     d = pdir(pid)
-    editable(load(pid))
+    editable(json.loads((d / "project.json").read_text()))  # not load(): one of a newer Slidesong can go too
     if pid in _running:
         raise HTTPException(409, tr("A job is running"))
     shutil.rmtree(d)

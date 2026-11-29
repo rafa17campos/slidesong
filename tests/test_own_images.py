@@ -113,11 +113,11 @@ def test_an_older_undo_step_brings_back_the_kind_too(project):
         s.pop("asset", None)
     history.push(A.PROJECTS / pid, "change where the images come from", before)
     p = c.post(f"/api/projects/{pid}/undo").json()
-    assert "source" not in p and not any(s.get("asset") for s in p["slots"])
+    assert p["source"] == "immich" and not any(s.get("asset") for s in p["slots"])  # back to Immich
     old = {k: v for k, v in history.snapshot(A.load(pid)).items() if k not in history.OPTIONAL}
     history.push(A.PROJECTS / pid, "change the theme", old)  # a step recorded before: no kind in it
     p = c.post(f"/api/projects/{pid}/undo").json()
-    assert "source" not in p
+    assert p["source"] == "immich"
 
 
 def test_copied_and_backed_up_with_the_project(project, tmp_path):

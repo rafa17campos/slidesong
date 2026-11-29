@@ -56,3 +56,20 @@ def test_the_api_reads_old_projects_and_explains_newer_ones(projects):
     assert r.status_code == 409 and "más nuevo" in r.json()["detail"]
     pid = c.post("/api/projects", data={"title": "Nuevo"}).json()["id"]
     assert json.loads((projects / pid / "project.json").read_text())["schema"] == schema.VERSION
+
+
+def test_undoing_a_step_from_before_keeps_what_the_upgrade_added():
+    from slidesong import history
+    before = {"id": "u", "title": "t", "slots": [], "people": ["Mia"]}  # no kind, no title_overlay yet
+    step = history.snapshot(before)
+    p = json.loads(json.dumps(before))
+    schema.upgrade(p)
+    p["people"] = ["Leo"]
+    history.restore(p, step)
+    assert p["people"] == ["Mia"]  # the step's own change is undone
+    assert p["source"] == "immich" and p["title_overlay"] == ""  # what the upgrade added stays
+
+
+def test_a_project_of_a_newer_slidesong_can_still_be_deleted(projects):
+    c = TestClient(A.app)
+    assert c.delete("/api/projects/new-1").status_code == 200 and not (projects / "new-1").exists()
