@@ -98,6 +98,8 @@ TEXTS: dict[str, str] = {
     "No photos chosen": "No hay fotos elegidas",
     "It's the same shot": "Es el mismo plano",
     "Can't find that photo in Immich (is it another user's?)": "No encuentro esa foto en Immich (¿es de otro usuario?)",
+    "A video can't be the second photo": "La segunda foto no puede ser un vídeo",
+    "That photo is already in another shot": "Esa foto ya está en otro plano",
     "The photo of that shot had already changed": "La foto de ese plano ya había cambiado",
     "Invalid transition": "Transición no válida",
     "That shot doesn't exist": "Ese plano no existe",

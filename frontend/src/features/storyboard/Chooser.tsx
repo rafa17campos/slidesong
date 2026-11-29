@@ -141,9 +141,14 @@ function ChooserBody({
   // a second photo starts with the same moment and day; with none there, on the weeks around
   const partners = usePartners(p.id, i, mode === "pair");
   const [daysSet, setDays] = useState<Days | null>(null);
-  const days: Days = daysSet ?? (mode !== "pair" ? "same" : partners.data?.length === 0 ? "same" : "day");
-  // people named in the line join the filter («With Nico and Lía»), unless the user changes it
-  const named = useMemo(() => namedIn(s.lyric, allPeople ?? []), [s.lyric, allPeople]);
+  const noneThatDay = !!partners.data && !pairable(partners.data, p, i).length;
+  const days: Days = daysSet ?? (mode !== "pair" || noneThatDay ? "same" : "day");
+  // people named in the line join the filter («With Nico and Lía»), unless the user changes it; not for a second
+  // photo, which starts from the shot's moment
+  const named = useMemo(
+    () => (mode === "pair" ? [] : namedIn(s.lyric, allPeople ?? [])),
+    [mode, s.lyric, allPeople],
+  );
   const [peopleSet, setPeople] = useState<string[] | null>(null);
   const people = peopleSet ?? [...(p.people ?? []), ...named.filter((n) => !p.people?.includes(n))];
   const [all, setAll] = useState(false);
@@ -196,26 +201,31 @@ function ChooserBody({
   });
   const dayValue = DAYS.find((d) => d.id === days)!.value;
   const options = useQuery({
-    queryKey: ["choose-options", p.id, i, samePeople ? null : people, dayValue, all],
+    queryKey: ["choose-options", p.id, i, mode, samePeople ? null : people, dayValue, all],
     queryFn: () =>
       api.post<Candidate[]>(`/api/projects/${p.id}/slots/${i}/options`, {
         people: samePeople ? null : people,
         days: dayValue,
         all,
+        pair: mode === "pair",
       }),
     enabled: source === "options",
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
+  // a search covers the project's dates until a window is chosen here
+  const searchDays = daysSet && daysSet !== "any" ? dayValue : null;
   const search = useQuery({
-    queryKey: ["choose-search", p.id, i, query, people, days !== "any"],
+    queryKey: ["choose-search", p.id, i, mode, query, people, daysSet],
     queryFn: () => {
       const qs = new URLSearchParams({
         q: query,
         slot: String(i),
         only_people: String(people.length > 0),
-        only_dates: String(days !== "any"),
+        only_dates: String(daysSet !== "any"),
+        pair: String(mode === "pair"),
       });
+      if (searchDays != null) qs.set("days", String(searchDays));
       for (const n of people) qs.append("people", n);
       return api.get<Candidate[]>(`/api/projects/${p.id}/search?${qs}`);
     },
@@ -230,7 +240,7 @@ function ChooserBody({
     const raw = current.data ?? [];
     return source === "search" ? raw.map((x) => ({ ...x, why: [`🔎 ${query}`, ...(x.why ?? [])] })) : raw;
   }, [source, partners.data, current.data, query]);
-  // a second photo cannot be a video or a photo another shot already shows: the plan would ignore it
+  // the server already leaves these out; this also covers lists cached before the last change
   const items = useMemo(() => (mode === "pair" ? pairable(found, p, i) : found), [mode, found, p, i]);
   const { visible, hidden } = useMemo(() => chooserView(items, effSort, show), [items, effSort, show]);
   const usedAt = useMemo(() => new Map(p.slots.map((x, k) => [x.asset, k])), [p.slots]);
@@ -287,14 +297,15 @@ function ChooserBody({
     items.length >= 3000
       ? t("results.capped", { n: items.length, max: 3000 })
       : t("results.count", { count: items.length });
+  // searching with no window chosen: none of the options applies, so none is marked
+  const unchosen = source === "search" && !daysSet;
+  const windowLabel = unchosen ? t("days.project") : daysLabel(days);
+  // the moment-and-day list is not ranked by fit: say what its order is
+  const orderName = (k: Sort) => (k === "fit" && source === "partners" ? t("sort.moment") : sortName(k));
   const sub =
     source === "partners"
       ? t("results.count", { count: items.length })
-      : [
-          source === "search" ? (days === "any" ? daysLabel("any") : t("days.project")) : daysLabel(days),
-          people.length ? people.join(", ") : t("people.everyoneLower"),
-          count,
-        ].join(" · ");
+      : [windowLabel, people.length ? people.join(", ") : t("people.everyoneLower"), count].join(" · ");
   const addable = (allPeople ?? []).filter((x) => !people.includes(x.name)).sort((a, b) => b.used - a.used);
 
   const side = (
@@ -309,7 +320,7 @@ function ChooserBody({
                 type="button"
                 className="opt"
                 role="radio"
-                aria-checked={days === d.id}
+                aria-checked={!unchosen && days === d.id}
                 onClick={() => (setDays(d.id), reset())}
               >
                 <span className="radio" />
@@ -378,7 +389,7 @@ function ChooserBody({
               onClick={() => (setSort(k), reset())}
             >
               <span className="radio" />
-              {sortName(k)}
+              {orderName(k)}
             </button>
           ))}
         </div>
@@ -509,7 +520,7 @@ function ChooserBody({
         <div className="chipbar" role="toolbar" aria-label={t("filters")}>
           <button type="button" className="chip" onClick={() => openFilter("days")}>
             <Calendar className="ico ico-sm" aria-hidden />
-            {daysLabel(days)}
+            {windowLabel}
             <ChevronDown className="ico ico-sm" aria-hidden />
           </button>
           <button type="button" className="chip" onClick={() => openFilter("people")}>
@@ -519,7 +530,7 @@ function ChooserBody({
           </button>
           <button type="button" className="chip" onClick={() => openFilter("sort")}>
             <ArrowUpDown className="ico ico-sm" aria-hidden />
-            {sortName(effSort)}
+            {orderName(effSort)}
             <ChevronDown className="ico ico-sm" aria-hidden />
           </button>
           <button
@@ -605,7 +616,11 @@ function ChooserBody({
 }
 
 /** The photos that can be the second photo of shot i. */
-export function pairable(items: Candidate[], p: Project, i: number): Candidate[] {
+export function pairable<T extends Pick<Candidate, "id" | "used" | "video">>(
+  items: T[],
+  p: Project,
+  i: number,
+): T[] {
   const taken = new Set(p.slots.map((x) => x.asset));
   for (const [k, id] of Object.entries(p.pair_overrides ?? {})) if (Number(k) !== i) taken.add(id);
   return items.filter((x) => !taken.has(x.id) && !x.used && !x.video && !p.assets[x.id]?.video);

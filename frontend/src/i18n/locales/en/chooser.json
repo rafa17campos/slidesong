@@ -11,6 +11,7 @@
   "sort": {
     "label": "Sort by",
     "fit": "Best for this shot",
+    "moment": "Burst and portraits first",
     "query": "Closest to the search",
     "quality": "Best-looking",
     "near": "Closest in date",
