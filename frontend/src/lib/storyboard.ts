@@ -53,6 +53,16 @@ export function shotBySlot(plan: Plan | undefined): Map<number, Shot> {
   return m;
 }
 
+/** The shot whose photo slot i shows: itself, or for a joined slot the first one of its run. */
+export function joinedHead(p: Project, i: number): number {
+  while (i > 0 && p.slots[i]?.join) i--;
+  return i;
+}
+
+/** The photo a slot shows: its own, or the one it lengthens when it is joined with the one before. */
+export const shownAsset = (p: Project, i: number): string | null =>
+  p.slots[i]?.asset ?? (p.slots[i]?.join ? (p.slots[joinedHead(p, i)]?.asset ?? null) : null);
+
 // ---------------- warnings ----------------
 
 export type Warning = (
@@ -86,7 +96,7 @@ export function moveState(sh: Shot) {
 
 export function warningsFor(p: Project, plan: Plan | undefined, i: number): Warning[] {
   const s = p.slots[i];
-  if (!s) return [];
+  if (!s || s.join) return []; // a joined shot shows the photo before it: its warnings are there
   if (!s.asset) return [{ kind: "empty", text: i18n.t("terms:warnings.empty") }];
   const out: Warning[] = [];
   const tag = sensitiveTag(p, i);

@@ -597,7 +597,7 @@ def build_shots(plan, project, photos, W, H, px, fps=FPS):
     shots = []
     res = REF_W / W  # every effect measures magnification in 1080p-equivalent pixels
     for sp in plan["shots"]:
-        ph = [photos[i] for i in sp["slots"] if i in photos]
+        ph = [photos[i] for i in sp.get("photos", sp["slots"]) if i in photos]
         k = sp["kind"]
         cap = sp.get("move") is None  # automatic: never past the pixelation limit; the user's amount: as asked
         if k == "video":
@@ -835,15 +835,18 @@ def render(project, assets, song_path, out_path, size=(1920, 1080), progress=Non
     dur = project["song"]["duration"]
     nframes = int(dur * FPS)
     title = title_overlay(project.get("title_overlay") or "", W, H)
-    title_end = min(slots[0]["end"], TITLE_MAX)
     subs = sorted(project.get("subs") or [], key=lambda x: x["start"])  # [{start, end, text}], chosen by the app
     sub_img = {}
 
     plan = project.get("plan")
     if not plan or not plan.get("shots"):
         raise RuntimeError("The edit plan is missing")
+    first = plan["shots"][0]  # the title stays over the first photo, with the shots joined to it
+    ph = first.get("photos") or first["slots"][:1]
+    title_end = min(project["slots"][ph[1] - 1 if len(ph) > 1 else first["slots"][-1]]["end"]
+                    if first.get("photos") else slots[0]["end"], TITLE_MAX)
     photos = {i: Photo(project["slots"][i]["asset"], assets[project["slots"][i]["asset"]], use_original)
-              for sp in plan["shots"] if sp["kind"] != "video" for i in sp["slots"]}
+              for sp in plan["shots"] if sp["kind"] != "video" for i in sp.get("photos", sp["slots"])}
     # diptychs of one shot: the second photo of the same moment
     photos.update({sp["pair"]: Photo(sp["pair"], assets.get(sp["pair"]) or {}, use_original)
                    for sp in plan["shots"] if sp.get("pair")})
@@ -940,7 +943,7 @@ def render_clips(project, assets, out_dir, size=(1920, 1080), progress=None, use
         raise RuntimeError("The edit plan is missing")
     dur = project["song"]["duration"]
     photos = {i: Photo(project["slots"][i]["asset"], assets[project["slots"][i]["asset"]], use_original)
-              for sp in plan["shots"] if sp["kind"] != "video" for i in sp["slots"]}
+              for sp in plan["shots"] if sp["kind"] != "video" for i in sp.get("photos", sp["slots"])}
     photos.update({sp["pair"]: Photo(sp["pair"], assets.get(sp["pair"]) or {}, use_original)
                    for sp in plan["shots"] if sp.get("pair")})
     px = int(max(W, H) * 1.6)

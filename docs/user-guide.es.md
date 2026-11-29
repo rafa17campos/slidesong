@@ -97,6 +97,9 @@ editor (un panel lateral en el ordenador, la pantalla entera en el móvil).
 - **Fijar** (📌): mantiene esta foto al volver a sugerir. Fijar también da sus avisos por revisados.
 - **Intercambiar con otro plano**: luego pulsa el otro plano. **Pegar enlace de Immich**: pone la foto que copiaste
   en Immich.
+- **Unir con la anterior**: este plano deja su foto y la del anterior dura hasta aquí, como un solo plano (🔗 en la
+  tarjeta). Une tantos seguidos como quieras; **Separar** en cualquiera de ellos le devuelve su foto, y los que van
+  unidos después siguen con él.
 - **Por qué esta foto**: los motivos (la frase nombra un lugar o un mes, sonriendo, favorita, del álbum…) y sus
   avisos.
 - **Misma ráfaga**: otras fotos del mismo momento; un toque para usar otra.

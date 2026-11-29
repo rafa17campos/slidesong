@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { assetUrl } from "@/api/client";
 import type { Project, Shot } from "@/api/types";
 import { isPortrait } from "@/lib/names";
+import { shownAsset } from "@/lib/storyboard";
 
 const bg = (id: string | null | undefined, big: boolean): CSSProperties =>
   id ? { backgroundImage: `url(${assetUrl(id, big ? "preview" : "thumbnail")})` } : {};
@@ -27,7 +28,7 @@ export function ShotFrame({
   className?: string;
   children?: ReactNode;
 }) {
-  const asset = p.slots[slot]?.asset ?? null;
+  const asset = shownAsset(p, slot);
   const first = shot ? p.slots[shot.slots[0]!]?.asset : asset;
   const kind = shot?.kind;
   let layout: ReactNode = null;
@@ -46,7 +47,8 @@ export function ShotFrame({
       </div>
     );
   } else if (kind === "diptych") {
-    const second = shot!.slots.length > 1 ? p.slots[shot!.slots[1]!]?.asset : shot!.pair;
+    const photos = shot!.photos ?? shot!.slots;
+    const second = photos.length > 1 ? p.slots[photos[1]!]?.asset : shot!.pair;
     layout = (
       <div className="lay">
         <div className="half" style={bg(first, big)} />

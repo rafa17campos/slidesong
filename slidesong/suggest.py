@@ -647,8 +647,48 @@ def _all_names():
     return [p["name"] for p in immich.people(1000)]
 
 
+SUGGESTED = ("asset", "alts", "why", "named", "burst", "burst_best")
+
+
 def suggest(project, progress=None, score_missing=None):
-    """Fill project['slots'][i]['asset'], ['alts'] and ['why'], keeping locked shots as they are."""
+    """Fill project['slots'][i]['asset'], ['alts'] and ['why'], keeping locked shots as they are. A run of shots
+    joined with the one before is one shot here: one photo for all its time and lyrics; the joined ones get none."""
+    slots = project["slots"]
+    runs = []
+    for i, s in enumerate(slots):
+        if s.get("join") and runs:
+            runs[-1].append(i)
+        else:
+            runs.append([i])
+    if all(len(r) == 1 for r in runs):
+        return _suggest(project, progress, score_missing)
+    view = []
+    for r in runs:
+        h, rest = slots[r[0]], [slots[k] for k in r[1:]]
+        view.append({**h, "end": slots[r[-1]]["end"],
+                     "lyric": " ".join(x.get("lyric") or "" for x in [h, *rest] if x.get("lyric") not in (None, "", "♪"))
+                     or h.get("lyric"),
+                     "line_idx": sorted({k for x in [h, *rest] for k in x.get("line_idx") or []})})
+    project["slots"] = view
+    try:
+        _suggest(project, progress, score_missing)
+    finally:
+        project["slots"] = slots
+    for r, v in zip(runs, view):
+        h = slots[r[0]]
+        for k in SUGGESTED:
+            if k in v:
+                h[k] = v[k]
+            else:
+                h.pop(k, None)
+        for k in r[1:]:
+            slots[k]["asset"] = None
+            slots[k].pop("burst", None)
+            slots[k].pop("burst_best", None)
+    return project
+
+
+def _suggest(project, progress=None, score_missing=None):
     people = project.get("people") or []
     slots = project["slots"]
     lang = lyrics_language(project)

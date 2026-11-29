@@ -140,7 +140,7 @@ export function PhotosStep() {
   const [ask, confirmDialog] = useConfirm();
   const [tuning, setTuning] = useState(false);
   const own = p.source === "own";
-  const photos = p.slots.filter((s) => s.asset).length;
+  const photos = p.slots.filter((s) => s.asset || s.join).length; // joined: the photo before goes on
   const pinned = p.slots.filter((s) => s.locked && s.asset).length;
   const changed = changedSinceSuggest(p);
   const videos = p.slots.filter((s) => s.asset && p.assets[s.asset]?.video).length;

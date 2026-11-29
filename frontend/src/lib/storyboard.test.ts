@@ -1,6 +1,6 @@
 import type { Plan, Project, Slot } from "@/api/types";
 
-import { groupBySection, matches, moveState, warningsFor } from "./storyboard";
+import { groupBySection, joinedHead, matches, moveState, shownAsset, warningsFor } from "./storyboard";
 
 const slot = (i: number, extra: Partial<Slot> = {}): Slot => ({
   start: i * 4,
@@ -118,5 +118,22 @@ describe("sectionName", () => {
     expect(sectionName({ name: "Estrofa", label: "Verse 2 – Acoustic guitars, 3 chords" })).toBe("Estrofa 2");
     expect(sectionName({ name: "Estribillo", label: "Final Chorus – Rich" })).toBe("Estribillo");
     expect(sectionName(null)).toBe("Canción");
+  });
+});
+
+describe("shots joined with the one before", () => {
+  const p = project([
+    slot(0),
+    slot(1, { asset: null, join: true }),
+    slot(2, { asset: null, join: true }),
+    slot(3),
+  ]);
+  it("show the photo of the first shot of their run", () => {
+    expect([0, 1, 2, 3].map((i) => joinedHead(p, i))).toEqual([0, 0, 0, 3]);
+    expect(shownAsset(p, 2)).toBe("a0");
+    expect(shownAsset(p, 3)).toBe("a3");
+  });
+  it("are not shots without a photo", () => {
+    expect(warningsFor(p, undefined, 1)).toEqual([]);
   });
 });

@@ -548,7 +548,8 @@ def video_hash(p):
     (undoing back to the rendered state makes it up to date again; settings for the next suggestion do not count)."""
     import hashlib
     state = {k: p.get(k) for k in VIDEO_KEYS}
-    state["shots"] = [(s.get("asset"), s.get("clip_start"), s.get("start"), s.get("end")) for s in p.get("slots") or []]
+    state["shots"] = [(s.get("asset"), s.get("clip_start"), s.get("start"), s.get("end"))
+                      + ((True,) if s.get("join") else ()) for s in p.get("slots") or []]
     state["subs"] = [bool(l.get("sub")) for l in p.get("lines") or []]
     return hashlib.sha1(json.dumps(state, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
@@ -1472,6 +1473,8 @@ def api_exchange(pid: str, x: Exchange):
     n = len(before.get("slots", []))
     if not (0 <= x.a < n and 0 <= x.b < n):
         raise HTTPException(404)
+    if before["slots"][x.a].get("join") or before["slots"][x.b].get("join"):
+        raise HTTPException(409, tr("That shot continues the photo of the one before"))
     pa, pb = before["slots"][x.a].get("asset"), before["slots"][x.b].get("asset")
 
     def f(p):
@@ -1532,9 +1535,12 @@ def api_slot(pid: str, i: int, c: SlotChange):
         s = p["slots"][i]
         if c.expect is not None and s.get("asset") != c.expect:
             raise HTTPException(409, tr("The photo of that shot had already changed"))
+        if s.get("join") and c.action != "set":  # it has no photo of its own (setting one splits it)
+            raise HTTPException(409, tr("That shot continues the photo of the one before"))
         p.setdefault("assets", {}).update(meta)
         used = {x.get("asset") for x in p["slots"]}
         if c.action == "set":
+            s.pop("join", None)  # a photo of its own: no longer the one before lengthened
             if c.asset not in s.get("burst", []):  # another moment: its own burst (looked up above)
                 s.pop("burst_best", None)
                 if new_burst:
@@ -1589,6 +1595,55 @@ def api_slot(pid: str, i: int, c: SlotChange):
     except Exception as e:
         print("feedback log failed:", e)
     return reply(result)
+
+
+class JoinToggle(BaseModel):
+    on: bool
+
+
+@app.post("/api/projects/{pid}/slots/{i}/join")
+def api_slot_join(pid: str, i: int, t: JoinToggle):
+    """Join a shot with the one before (on): the photo before lasts through this shot's time too, as one shot.
+    Joins chain (join 5 to 4, then 6 to 5: one photo for 4-6). Splitting (off) starts a new shot here; the shots
+    joined after it stay with it. A split shot gets back its own photo if no other shot took it meanwhile."""
+    def f(p):
+        slots = p.get("slots") or []
+        if not 0 < i < len(slots):
+            raise HTTPException(404, tr("That shot doesn't exist"))
+        s = slots[i]
+        if t.on:
+            if s.get("join"):
+                return
+            h = i - 1
+            while h > 0 and slots[h].get("join"):
+                h -= 1
+            if not slots[h].get("asset"):
+                raise HTTPException(409, tr("The shot before has no photo"))
+            if s.get("asset"):  # kept as its first alternative, for when it is split again
+                s["alts"] = [s["asset"]] + [a for a in s.get("alts", []) if a != s["asset"]]
+            for k in ("burst", "burst_best", "clip_start"):
+                s.pop(k, None)
+            s.update(asset=None, locked=False, join=True)
+        else:
+            if not s.pop("join", None):
+                return
+            used = {x.get("asset") for x in slots}
+            bad = set(p.get("excluded") or [])
+            if p.get("source") == "own":  # the project's own images may repeat, only not next to each other
+                h, j = i - 1, i + 1  # the photos on screen just before and just after this run
+                while h > 0 and slots[h].get("join"):
+                    h -= 1
+                while j < len(slots) and slots[j].get("join"):
+                    j += 1
+                near = {slots[h].get("asset")} | ({slots[j].get("asset")} if j < len(slots) else set())
+                pool = [a for a in s.get("alts", []) + (p.get("images") or []) if a not in near]
+            else:
+                pool = [a for a in s.get("alts", []) if a not in used and a not in bad]
+            a = pool[0] if pool else None
+            s["alts"] = [x for x in s.get("alts", []) if x != a]
+            s.update(asset=a, locked=False)
+    label = "join shot {n} with the one before" if t.on else "split shot {n} from the one before"
+    return reply(update(pid, f, undo=label.format(n=i + 1)))
 
 
 @app.get("/api/projects/{pid}/slots/{i}/burst")

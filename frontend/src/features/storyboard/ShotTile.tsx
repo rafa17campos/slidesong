@@ -1,10 +1,10 @@
-import { Captions, Columns2, Film, Pin, Repeat2, TriangleAlert, ZoomIn } from "lucide-react";
+import { Captions, Columns2, Film, Link2, Pin, Repeat2, TriangleAlert, ZoomIn } from "lucide-react";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Project, Shot } from "@/api/types";
 import { photoDate } from "@/lib/format";
-import { fmtTime, type Warning } from "@/lib/storyboard";
+import { fmtTime, joinedHead, type Warning } from "@/lib/storyboard";
 
 import { ShotFrame } from "./ShotFrame";
 
@@ -32,7 +32,8 @@ export const ShotTile = memo(function ShotTile({
   const date = photoDate(a?.date, { day: "numeric", month: "short", year: "2-digit" });
   const subs = lines.some((k) => p.lines[k]?.sub) && p.subtitles === "some";
   const instrumental = !s.lyric || s.lyric === "♪";
-  const sharesWith = shot && shot.slots[0] !== i ? shot.slots[0]! : null;
+  const joinedTo = s.join ? joinedHead(p, i) : null;
+  const sharesWith = shot && shot.slots[0] !== i && joinedTo == null ? shot.slots[0]! : null;
   const todo = warnings.filter((w) => !w.reviewed);
   const flag = (kinds: string[]) => {
     const ws = warnings.filter((w) => kinds.includes(w.kind));
@@ -45,14 +46,15 @@ export const ShotTile = memo(function ShotTile({
     date && t("tile.photoDate", { date }),
     todo.length && t("tile.hasWarnings"),
     s.locked && t("tile.pinned"),
-    !s.asset && t("tile.noPhoto"),
+    joinedTo != null && t("tile.joined", { n: joinedTo + 1 }),
+    !s.asset && joinedTo == null && t("tile.noPhoto"),
   ]
     .filter(Boolean)
     .join(", ");
   return (
     <button
       type="button"
-      className={`tile ${xsrc ? "xsrc" : ""}`}
+      className={`tile ${xsrc ? "xsrc" : ""} ${joinedTo != null ? "joined" : ""}`}
       data-i={i}
       aria-current={current}
       aria-label={label}
@@ -91,6 +93,12 @@ export const ShotTile = memo(function ShotTile({
           {s.locked && (
             <span className="fl pin" title={t("tile.pinnedTitle")}>
               <Pin className="ico" aria-hidden />
+            </span>
+          )}
+          {joinedTo != null && (
+            <span className="fl" title={t("tile.joined", { n: joinedTo + 1 })}>
+              <Link2 className="ico" aria-hidden />
+              {joinedTo + 1}
             </span>
           )}
           {sharesWith != null && (

@@ -25,6 +25,9 @@ export function useShotActions(pid: string) {
     exchange: useProjectMutation(pid, ({ a, b }: { a: number; b: number }) =>
       api.post<Project>(`${base}/exchange`, { a, b }),
     ),
+    join: useProjectMutation(pid, ({ i, on }: { i: number; on: boolean }) =>
+      api.post<Project>(`${base}/slots/${i}/join`, { on }),
+    ),
     subs: useProjectMutation(pid, ({ i, on }: { i: number; on: boolean }) =>
       api.post<Project>(`${base}/slots/${i}/subs`, { on }),
     ),
