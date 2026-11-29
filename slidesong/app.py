@@ -25,7 +25,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 
-from . import analyze, backup, clock, export, guard, history, i18n, insights, lexicon, immich, insight, learn, lyrics_llm, plan, remote, render, scores, suggest
+from . import analyze, backup, clock, export, guard, history, i18n, insights, lexicon, immich, insight, learn, lyrics_llm, own, plan, remote, render, scores, suggest
 from . import config
 from .i18n import localize, tr
 
@@ -321,9 +321,10 @@ def job_analyze(pid):
         feats = analyze.audio_features(song, bt)
         for line, sec in zip(al, analyze.lyric_sections(p.get("lyrics", ""))):
             line["section"] = sec
-        for line, ai in zip(al, lyrics_llm.annotate([l["text"] for l in al], p.get("title", ""), p.get("people") or [],
-                                                    lang)):
-            line["ai"] = ai
+        if p.get("source") != "own":  # what a photo of each line would show: only to choose among photos
+            for line, ai in zip(al, lyrics_llm.annotate([l["text"] for l in al], p.get("title", ""),
+                                                        p.get("people") or [], lang)):
+                line["ai"] = ai
 
         def f(p):
             p["song"].update(duration=dur, tempo=tempo, beats=bt, words=words, features=feats)
@@ -334,6 +335,8 @@ def job_analyze(pid):
             analyze.carry_over(p.get("slots") or p.get("slots_kept") or [], new)
             p.pop("slots_kept", None)
             p["slots"] = new
+            if p.get("source") == "own":
+                own.spread(p)
         update(pid, f)
         history.clear(PROJECTS / pid)  # older shots do not fit the new analysis
     return fn
@@ -395,6 +398,8 @@ _prep_lock = threading.Lock()
 
 def pool_ids(p):
     """Every photo/video the project's filters select (not only one per burst), minus the excluded ones."""
+    if p.get("source") == "own":
+        return []
     if not (p.get("people") or p.get("date_from") or p.get("date_to") or p.get("album_id")):
         return []  # no filter yet: that would be the whole library
     ids, _, _, _ = immich.candidates(p.get("people") or [], p.get("date_from"), p.get("date_to"),
@@ -489,6 +494,9 @@ def ensure_lyrics_ai(pid):
 
 def job_suggest(pid):
     def fn(progress):
+        if load(pid).get("source") == "own":  # nothing to choose from: the images take turns
+            update(pid, own.spread, undo="spread the images", job=True)
+            return
         ensure_lyrics_ai(pid)
         if remote.available():  # analyze the whole pool first (only what is new; usually already done)
             start_prepare(pid)
@@ -609,8 +617,8 @@ def ensure_plan(pid):
         p = load(pid)
     assets_before = json.dumps(p.get("assets"), sort_keys=True, default=str)
     pl = plan.build(p)
-    try:
-        pl["repeats"] = repeated_photos(p)
+    try:  # with a few images of one's own, repeating them is the idea
+        pl["repeats"] = [] if p.get("source") == "own" else repeated_photos(p)
     except Exception as e:  # a warning must never break the plan
         print("repeats:", e)
     same = lambda a, b: json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
@@ -653,6 +661,15 @@ def slot_lines(p, i):
             and l.get("start") is not None and s["start"] - 1 <= l["start"] < s["end"]]
 
 
+def own_files(asset_ids):
+    return [f for a in sorted(asset_ids) if (f := own.path(a))]
+
+
+def worker_takes(health, images):
+    """A worker with older code would not find the project's own images: then the video is made here."""
+    return bool(health) and (not images or bool(health.get("own_images")))
+
+
 def job_render(pid, quality):
     def fn(progress):
         p = ensure_plan(pid)
@@ -667,16 +684,17 @@ def job_render(pid, quality):
         name = f"{datetime.now():%Y%m%d-%H%M%S}-{quality}.mp4"
         out = d / "renders" / name
         done = False
-        if remote.wait_free(progress):
+        used = {s["asset"] for s in p["slots"] if s.get("asset")}
+        used |= {sh["pair"] for sh in p["plan"].get("shots", []) if sh.get("pair")}
+        images = own_files(used)
+        if worker_takes(remote.wait_free(progress), images):
             progress.where(remote.NAME, True)
-            used = {s["asset"] for s in p["slots"] if s.get("asset")}
-            used |= {sh["pair"] for sh in p["plan"].get("shots", []) if sh.get("pair")}
             light = {"title_overlay": p.get("title_overlay"), "song": {"duration": p["song"]["duration"]},
                      "subs": subtitle_lines(p),
                      "slots": p["slots"], "plan": p["plan"],
                      "assets": {a: m for a, m in p["assets"].items() if a in used}}
             try:
-                remote.render(light, d / p["song"]["file"], out, quality, progress)
+                remote.render(light, d / p["song"]["file"], out, quality, progress, images)
                 done = True
             except remote.WorkerGone as e:
                 print("worker:", e, "-> rendering locally")
@@ -734,12 +752,13 @@ def job_export(pid):
         with tempfile.TemporaryDirectory(dir=d / "exports") as tmp:
             tmp = Path(tmp)
             clips = None
-            if remote.wait_free(progress):
+            images = own_files(used)
+            if worker_takes(remote.wait_free(progress), images):
                 progress.where(remote.NAME, True)
                 light = {"song": {"duration": p["song"]["duration"]}, "slots": p["slots"], "plan": p["plan"],
                          "assets": {a: m for a, m in p["assets"].items() if a in used}}
                 try:
-                    remote.clips(light, tmp / "clips.zip", lambda x: progress(0.85 * x))
+                    remote.clips(light, tmp / "clips.zip", lambda x: progress(0.85 * x), images)
                     with zipfile.ZipFile(tmp / "clips.zip") as z:
                         z.extractall(tmp / "clips")
                     clips = json.loads((tmp / "clips" / "clips.json").read_text())
@@ -1045,6 +1064,8 @@ def api_duplicate(pid: str, dup: Duplicate):
     try:
         if (p.get("song") or {}).get("file") and (src / p["song"]["file"]).exists():
             shutil.copy2(src / p["song"]["file"], d / p["song"]["file"])  # a copy: a new MP3 overwrites it in place
+        if (src / "images").is_dir():
+            shutil.copytree(src / "images", d / "images")
         q = {k: v for k, v in p.items() if k not in NOT_COPIED}
         # lineage: the first project of the family; versions share what they teach the suggestion (learn.py)
         q.update(id=new, title=title, renders=[], exports=[], jobs={}, parent={"id": pid, "title": p.get("title")},
@@ -1216,6 +1237,7 @@ class Settings(BaseModel):
     lyrics_lang: str | None = None  # the song's language: "auto" (detected from the lyrics) or "es", "en"…
     avoid: str | None = Field(None, max_length=200)  # «Avoid»: what the photos of this project should not look like
     tuning: dict[str, int] | None = None  # this project's levels per signal (on top of the general ones)
+    source: str | None = None  # immich | own (the project's own images, see own.py)
 
 
 SETTING_NAMES = {"title": "the title", "title_overlay": "the opening text", "people": "the people",
@@ -1223,7 +1245,8 @@ SETTING_NAMES = {"title": "the title", "title_overlay": "the opening text", "peo
                  "lyrics": "the lyrics", "album_id": "the album", "order": "the order", "videos": "the videos",
                  "flex_days": "the date margin", "learned": "the learning", "shirtless": "the sensitive photos",
                  "subtitles": "the subtitles", "motion": "the movement", "avoid": "what to avoid",
-                 "tuning": "this project's settings", "lyrics_lang": "the song's language"}
+                 "tuning": "this project's settings", "lyrics_lang": "the song's language",
+                 "source": "where the images come from"}
 
 
 @app.patch("/api/projects/{pid}")
@@ -1250,6 +1273,8 @@ def api_settings(pid: str, s: Settings):
         raise HTTPException(400, tr("Invalid pace"))
     if "lyrics_lang" in data and data["lyrics_lang"] not in ("auto", *lexicon.LANGUAGES):
         raise HTTPException(400, tr("Invalid language"))
+    if "source" in data and data["source"] not in ("immich", "own"):
+        raise HTTPException(400, tr("Invalid option"))
     if data.get("tuning") is not None:
         _check_levels(data["tuning"])
         data["tuning"] = {k: v for k, v in data["tuning"].items() if v}  # «Normal» is the absence of a level
@@ -1259,14 +1284,31 @@ def api_settings(pid: str, s: Settings):
         threading.Timer(2.0, start_prepare, args=(pid,)).start()  # after this update is saved
 
     def f(p):
-        old_pace = p.get("pace")
+        old_pace, old_source = p.get("pace"), p.get("source") or "immich"
         p.update(data)
+        switched = (p.get("source") or "immich") != old_source
+        if switched:  # the photos of one source mean nothing in the other: start over (undo brings them back)
+            for s in p.get("slots") or []:
+                for k in PHOTO_KEYS:
+                    s.pop(k, None)
+                s["locked"] = False
+            for k in (*SHOT_SETTINGS, "transition_overrides"):
+                p[k] = {}
+            p.pop("suggested_with", None)
+            if p["source"] == "own":
+                p["pace"] = "parts"
+                if (p.get("subtitles") or "off") == "off":
+                    p["subtitles"] = "all"
+            elif p.get("pace") == "parts":
+                p["pace"] = "normal"
         # changing the pace rebuilds the shots (if the song was analyzed)
-        if "pace" in data and data["pace"] != old_pace and (p.get("song") or {}).get("beats"):
+        if p.get("pace") != old_pace and (p.get("song") or {}).get("beats"):
             new = analyze.plan_slots(p["song"]["duration"], p["song"]["beats"], p["lines"], p["pace"])
             analyze.carry_over(p["slots"], new)  # keep the photos (and pins) already chosen
             p["slots"] = new
             p["transition_overrides"] = {}
+        if p.get("source") == "own" and (switched or p.get("pace") != old_pace):
+            own.spread(p)
     names = list(dict.fromkeys(SETTING_NAMES.get(k, k) for k in data))
     what = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
     return reply(update(pid, f, undo=f"change {what}" if names else None, key="settings:" + ",".join(sorted(data))))
@@ -1322,6 +1364,8 @@ def api_suggest(pid: str):
     p = editable(load(pid))
     if not p.get("slots"):
         raise HTTPException(400, tr("Analyze the song first"))
+    if p.get("source") == "own" and not p.get("images"):
+        raise HTTPException(400, tr("Add an image first"))
     run_job(pid, "suggest", job_suggest(pid))
     return {"ok": True}
 
@@ -1344,6 +1388,64 @@ def api_export(pid: str):
         raise HTTPException(400, tr("No photos chosen"))
     run_job(pid, "export", job_export(pid))
     return {"ok": True}
+
+
+# ---------------- the project's own images ----------------
+def _for_images(pid):
+    p = editable(load(pid))
+    if p.get("source") != "own":
+        raise HTTPException(409, tr("This project uses Immich photos"))
+    return p
+
+
+def _add_images(pid, items):
+    """Store [(bytes, name)] and share them among the shots. All or none."""
+    d = pdir(pid)
+    if len(_for_images(pid).get("images") or []) + len(items) > own.MAX_IMAGES:
+        raise HTTPException(400, tr("Too many images"))
+    try:
+        ids = [own.add(d, data, name) for data, name in items]
+    except own.BadImage as e:
+        raise HTTPException(400, tr(str(e)))
+
+    def f(p):
+        p["images"] = [*(p.get("images") or []), *ids]
+        own.spread(p)
+    return reply(update(pid, f, undo="add images"))
+
+
+@app.post("/api/projects/{pid}/images")
+async def api_add_images(pid: str, files: list[UploadFile] = File(...)):
+    _for_images(pid)
+    items = [(await f.read(own.MAX_BYTES + 1), f.filename) for f in files[:own.MAX_IMAGES + 1]]
+    return await run_in_threadpool(_add_images, pid, items)
+
+
+class ImageLink(BaseModel):
+    url: str = Field(..., max_length=4000)
+
+
+@app.post("/api/projects/{pid}/images/link")
+def api_add_image_link(pid: str, link: ImageLink):
+    _for_images(pid)
+    try:
+        got = own.download(link.url)
+    except own.BadImage as e:
+        raise HTTPException(400, tr(str(e)))
+    return _add_images(pid, [got])
+
+
+@app.delete("/api/projects/{pid}/images/{aid}")
+def api_remove_image(pid: str, aid: str):
+    """Takes it out of the video. The file stays with the project, so that undo can bring it back."""
+    _for_images(pid)
+
+    def f(p):
+        if aid not in (p.get("images") or []):
+            raise HTTPException(404, tr("That image is not in this project"))
+        p["images"] = [a for a in p["images"] if a != aid]
+        own.spread(p)
+    return reply(update(pid, f, undo="remove an image"))
 
 
 class SlotChange(BaseModel):
@@ -1410,6 +1512,9 @@ def api_slot(pid: str, i: int, c: SlotChange):
     if c.asset and not immich.UUID_RE.match(c.asset):
         raise HTTPException(400)
     p = load(pid)
+    mine = p.get("source") == "own"
+    if mine and c.action == "set" and c.asset not in (p.get("images") or []):
+        raise HTTPException(404, tr("That image is not in this project"))
     if c.asset and c.asset not in p.get("assets", {}):
         meta = immich.asset_meta([c.asset], p.get("people"))
         if not meta:
@@ -1420,7 +1525,7 @@ def api_slot(pid: str, i: int, c: SlotChange):
     before = p["slots"][i].get("asset") if 0 <= i < len(p.get("slots", [])) else None
     shown_alts = list(p["slots"][i].get("alts", [])) if 0 <= i < len(p.get("slots", [])) else []
     new_burst = None
-    if c.action == "set" and c.asset and 0 <= i < len(p.get("slots", [])) and c.asset not in p["slots"][i].get("burst", []):
+    if not mine and c.action == "set" and c.asset and 0 <= i < len(p.get("slots", [])) and c.asset not in p["slots"][i].get("burst", []):
         try:  # a photo picked by hand keeps the 🎞️ burst picker
             new_burst = suggest.burst_for(p, c.asset)
         except Exception as e:

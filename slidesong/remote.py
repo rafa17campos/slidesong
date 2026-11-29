@@ -128,20 +128,26 @@ def _wait(jid, progress, out_path=None):
             pass
 
 
-def render(project, song_path, out_path, quality, progress=None):
+def _images(paths):
+    """The project's own images, sent along with the job (the worker cannot fetch them from Immich)."""
+    return [("images", (p.name, p.read_bytes(), "image/jpeg")) for p in paths]
+
+
+def render(project, song_path, out_path, quality, progress=None, images=()):
     with open(song_path, "rb") as f:
         r = httpx.post(URL + "/render", headers=_h(), timeout=120,
                        data={"project": json.dumps(project, ensure_ascii=False, default=str), "quality": quality},
-                       files={"song": (Path(song_path).name, f)})
+                       files=[("song", (Path(song_path).name, f)), *_images(images)])
     if r.status_code != 200:
         raise WorkerGone(f"{NAME} refused the job: {_detail(r)}")
     return _wait(r.json()["id"], progress, out_path)
 
 
-def clips(project, out_path, progress=None):
+def clips(project, out_path, progress=None, images=()):
     """Per-shot clips (zip with clips.json) rendered on the worker."""
     r = httpx.post(URL + "/clips", headers=_h(), timeout=120,
-                   data={"project": json.dumps(project, ensure_ascii=False, default=str)})
+                   data={"project": json.dumps(project, ensure_ascii=False, default=str)},
+                   files=_images(images) or None)
     if r.status_code != 200:
         raise WorkerGone(f"{NAME} refused the job: {_detail(r)}")
     return _wait(r.json()["id"], progress, out_path)

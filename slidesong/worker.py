@@ -35,7 +35,7 @@ if sys.platform == "win32":
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from . import analyze, render, videoframes
+from . import analyze, render, videoframes, own
 from . import config
 
 TOKEN = os.environ.get("WORKER_TOKEN", "")  # Slidesong's (it also lets the worker fetch photos through Slidesong)
@@ -159,6 +159,7 @@ def health():
             "whisper": os.environ.get("WHISPER_DEVICE", "cpu"), "ffmpeg": bool(sh.which("ffmpeg")),
             # video_mode=deep can be honoured (with analysers whose manifest says local_images)
             "video_modes": list(VIDEO_MODES),
+            "own_images": True,  # takes the project's own images with a render
             "video_deep": bool(IMMICH and IMMICH_KEY and sh.which("ffmpeg") and sh.which("ffprobe")),
             # which analysers these are (docs/analysers.md): clients keep each record with its scorer's identity
             "scorer_version": sc.get("version"), "scorer_name": sc.get("name"), "scorer_info": sc,
@@ -182,15 +183,32 @@ def analyser(folder) -> dict:
         return {}
 
 
+async def _read_images(images):
+    """The project's own images sent with a job: {file name: bytes}, only names that are their ids."""
+    return {f.filename: await f.read() for f in images
+            if re.fullmatch(own.PREFIX + r"[0-9a-f-]{27}\.jpg", f.filename or "")}
+
+
+def _keep_images(d, sent):
+    if sent:
+        (d / "images").mkdir()
+        for name, data in sent.items():
+            (d / "images" / name).write_bytes(data)
+        own.add_root(d / "images")
+
+
 @app.post("/render", dependencies=[Depends(auth)])
-async def post_render(project: str = Form(...), quality: str = Form("preview"), song: UploadFile = File(...)):
+async def post_render(project: str = Form(...), quality: str = Form("preview"), song: UploadFile = File(...),
+                      images: list[UploadFile] = File([])):
     p = json.loads(project)
     size = render.SIZES.get(quality, render.SIZES["preview"])
     data = await song.read()
+    sent = await _read_images(images)
     ext = Path(song.filename or "song.mp3").suffix or ".mp3"
 
     def fn(d, prog):
         (d / f"song{ext}").write_bytes(data)
+        _keep_images(d, sent)
         render.render(p, p["assets"], d / f"song{ext}", d / "out.mp4", size, prog, use_original=quality.startswith("final"),
                       fps=render.FINAL_FPS if quality.startswith("final") else render.FPS)
 
@@ -200,12 +218,14 @@ async def post_render(project: str = Form(...), quality: str = Form("preview"), 
 
 
 @app.post("/clips", dependencies=[Depends(auth)])
-async def post_clips(project: str = Form(...)):
+async def post_clips(project: str = Form(...), images: list[UploadFile] = File([])):
     """One video file per shot (for editing in another app), returned as a zip with clips.json."""
     p = json.loads(project)
+    sent = await _read_images(images)
 
     def fn(d, prog):
         import zipfile
+        _keep_images(d, sent)
         info = render.render_clips(p, p["assets"], d / "clips", (1920, 1080), prog, use_original=True)
         with zipfile.ZipFile(d / "clips.zip", "w", zipfile.ZIP_STORED) as z:
             z.writestr("clips.json", json.dumps(info))

@@ -73,14 +73,17 @@
     "desc": {
       "slow": "Short lines share a photo.",
       "normal": "About one photo per line.",
-      "fast": "Two photos per line."
+      "fast": "Two photos per line.",
+      "parts": "One image per part of the song (verse, chorus…), for a good while each."
     },
     "more": "It follows the song: the chorus goes a bit faster; intro, bridge and ending, slower. <b>Changing it redoes the shots.</b>",
     "confirm": {
       "title": "Change the pace?",
       "body": "This redoes the shots. Photos (pinned ones too) move to the new shot at the same moment; if two pinned photos land on the same shot, one of them stays. Empty shots get filled when you suggest again. You can undo it.",
       "confirm": "Change the pace"
-    }
+    },
+    "parts": "By parts",
+    "moreParts": "<b>Changing it rebuilds the shots.</b>"
   },
   "order": {
     "label": "Photo order",
@@ -194,5 +197,32 @@
     "onSuggest": "Anything left gets done when you suggest.",
     "noAnalysis": "No photo analysis is set up (the optional GPU worker), so photo quality doesn't count when choosing.",
     "noAnalysisRest": "No photo analysis is set up (the optional GPU worker): the photos not analyzed yet have no quality data and no sensitive photo warning."
+  },
+  "source": {
+    "label": "Where the images come from",
+    "immich": "Photos from Immich",
+    "own": "My own images",
+    "confirm": {
+      "title": "Change where the images come from?",
+      "body": "The images chosen for the shots, pins and framing are dropped. You can undo it.",
+      "confirm": "Change"
+    }
+  },
+  "own": {
+    "title": "Images",
+    "sub": "A couple are enough: they take turns over the parts of the song.",
+    "image": "Image {{n}}",
+    "remove": "Remove image {{n}}",
+    "upload": "Upload images",
+    "adding": "Adding…",
+    "link": "Link to an image",
+    "linkPlaceholder": "Paste an image address (https://…)",
+    "add": "Add",
+    "rights": "Before sharing a video, check that you may use the images in it.",
+    "spread": "Spread the images again",
+    "spreadHint": "Takes turns again. Pinned shots keep theirs.",
+    "pickTitle": "Image for shot {{n}}",
+    "changed": "Shot {{n}}: image changed",
+    "more": "Add or remove images"
   }
 }

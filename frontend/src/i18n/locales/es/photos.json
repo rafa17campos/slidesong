@@ -73,14 +73,17 @@
     "desc": {
       "slow": "Frases cortas comparten foto.",
       "normal": "Una foto por frase, más o menos.",
-      "fast": "Dos fotos por frase."
+      "fast": "Dos fotos por frase.",
+      "parts": "Una imagen por parte de la canción (estrofa, estribillo…), un buen rato cada una."
     },
     "more": "Sigue a la canción: el estribillo va algo más rápido; intro, puente y final, más pausados. <b>Cambiarlo rehace los planos.</b>",
     "confirm": {
       "title": "¿Cambiar el ritmo?",
       "body": "Rehace los planos. Las fotos (y las fijadas) pasan al plano nuevo que cae en el mismo momento; si dos fijadas caen en el mismo, se queda una. Los planos vacíos se rellenan al volver a sugerir. Se puede deshacer.",
       "confirm": "Cambiar el ritmo"
-    }
+    },
+    "parts": "Por partes",
+    "moreParts": "<b>Cambiarlo rehace los planos.</b>"
   },
   "order": {
     "label": "Orden de las fotos",
@@ -194,5 +197,32 @@
     "onSuggest": "Lo que falte se hace al sugerir.",
     "noAnalysis": "No hay análisis de fotos configurado (el worker con GPU, opcional), así que la calidad de las fotos no cuenta al elegir.",
     "noAnalysisRest": "No hay análisis de fotos configurado (el worker con GPU, opcional): las fotos sin analizar no tienen datos de calidad ni aviso de foto sensible."
+  },
+  "source": {
+    "label": "De dónde salen las imágenes",
+    "immich": "Fotos de Immich",
+    "own": "Mis imágenes",
+    "confirm": {
+      "title": "¿Cambiar de dónde salen las imágenes?",
+      "body": "Se quitan las imágenes elegidas en los planos, las fijadas y los encuadres. Se puede deshacer.",
+      "confirm": "Cambiar"
+    }
+  },
+  "own": {
+    "title": "Imágenes",
+    "sub": "Con un par basta: se turnan por las partes de la canción.",
+    "image": "Imagen {{n}}",
+    "remove": "Quitar la imagen {{n}}",
+    "upload": "Subir imágenes",
+    "adding": "Añadiendo…",
+    "link": "Enlace a una imagen",
+    "linkPlaceholder": "Pega la dirección de una imagen (https://…)",
+    "add": "Añadir",
+    "rights": "Antes de compartir un vídeo, comprueba que puedes usar sus imágenes.",
+    "spread": "Repartir de nuevo",
+    "spreadHint": "Vuelven a turnarse. Los planos fijados conservan la suya.",
+    "pickTitle": "Imagen del plano {{n}}",
+    "changed": "Plano {{n}}: imagen cambiada",
+    "more": "Añadir o quitar imágenes"
   }
 }

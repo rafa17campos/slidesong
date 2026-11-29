@@ -67,6 +67,18 @@ lo recuerda: **Volver a sugerir** respeta las fotos que fijaste y puede cambiar 
 
 Mientras dura un paso largo, una barra bajo el título enseña cómo va y permite cancelarlo.
 
+### Con tus propias imágenes
+Para un vídeo que no va de tus fotos de Immich (una canción para compartir por ahí, con la letra en pantalla), elige
+**Mis imágenes** arriba en ② Fotos. Sube unas cuantas, arrástralas o pega la dirección de una imagen de internet;
+con un par basta. Immich no se usa.
+
+- El **ritmo** pasa a *Por partes*: una imagen por cada parte de la canción (según sus etiquetas `[Verse]`,
+  `[Chorus]`…), dividida si es larga. Las imágenes se turnan en cuanto las añades y los **Subtítulos** se activan.
+- En ③ Montaje, **Cambiar imagen** pone en un plano la que quieras (y la fija); cámara, transiciones y subtítulos
+  funcionan como siempre. **Repartir de nuevo** las vuelve a turnar, respetando los planos fijados.
+- Las imágenes se guardan con el proyecto (y en sus copias de seguridad). Antes de compartir un vídeo, comprueba que
+  puedes usarlas.
+
 ## ③ Montaje
 Todos los planos en tarjetas, agrupados por partes de la canción, con su frase. Pulsa un plano para abrirlo en el
 editor (un panel lateral en el ordenador, la pantalla entera en el móvil).

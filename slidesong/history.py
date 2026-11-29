@@ -17,9 +17,10 @@ MAX = 50
 MERGE_S = 8.0  # edits on the same control closer than this become one undo step
 
 SETTINGS = ("title", "title_overlay", "people", "date_from", "date_to", "theme", "pace", "lyrics", "album_id",
-            "order", "videos", "flex_days", "learned", "shirtless", "subtitles", "motion", "avoid", "tuning", "lyrics_lang")
+            "order", "videos", "flex_days", "learned", "shirtless", "subtitles", "motion", "avoid", "tuning", "lyrics_lang",
+            "source")
 STATE = SETTINGS + ("slots", "excluded", "shot_overrides", "pair_overrides", "transition_overrides", "move",
-                    "captions")
+                    "captions", "images")
 _MISSING = "__missing__"
 
 

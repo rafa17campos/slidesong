@@ -64,7 +64,7 @@ def _context(project):
 def log_accepted(project):
     """Final render: the shots the user did not correct count as small agreements, once per shot and photo
     (every final render used to log them all again, so the same agreement weighed many times)."""
-    if project.get("teaches") is False:
+    if project.get("teaches") is False or project.get("source") == "own":
         return
     evs = events()
     fam = project.get("lineage") or project["id"]  # a version and its original count as one project here
@@ -80,7 +80,7 @@ def log_accepted(project):
 
 def log(project, i, action, new=None, old=None, shown=(), source=None):
     """Append one correction (with the context needed to rebuild the shot later)."""
-    if project.get("teaches") is False:  # the user took this project out of the learning
+    if project.get("teaches") is False or project.get("source") == "own":  # taken out, or nothing to learn from
         return
     ev = {"ts": now(), "project": project["id"], "lineage": project.get("lineage") or project["id"], "slot": i,
           "action": action, "new": new, "old": old, "shown": [a for a in shown if a][:12], "source": source,

@@ -22,6 +22,7 @@ import {
 
 import { useShotActions } from "./actions";
 import { Chooser } from "./Chooser";
+import { OwnPicker } from "./OwnPicker";
 import { PhotoSheet, type SheetTarget } from "./PhotoSheet";
 import { ShotEditor, SnippetDialog } from "./ShotEditor";
 import { ShotTile } from "./ShotTile";
@@ -231,6 +232,7 @@ export function StoryboardStep({
       x: () =>
         !readOnly &&
         !act.slot.isPending &&
+        p.source !== "own" &&
         current != null &&
         cur?.asset &&
         act.slot.mutate(
@@ -425,9 +427,10 @@ export function StoryboardStep({
         </div>
       )}
 
+      {p.source === "own" && <OwnPicker project={p} i={changeFor} onClose={() => setChangeFor(null)} />}
       <Chooser
         project={p}
-        i={changeFor}
+        i={p.source === "own" ? null : changeFor}
         mode="change"
         group={changeFor != null ? groups.find((g) => g.slots.includes(changeFor)) : undefined}
         onClose={() => setChangeFor(null)}

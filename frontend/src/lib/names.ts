@@ -39,7 +39,9 @@ export const isPortrait = (a: Asset | undefined) => {
 };
 
 /** The camera moves a photo admits (portrait photos also get the layouts with a second photo). */
-export function lookOptions(a: Asset | undefined): string[] {
+export function lookOptions(a: Asset | undefined, own = false): string[] {
+  // a second photo comes from the Immich library: not with the project's own images
+  if (own) return lookOptions(a).filter((k) => k !== "polaroid_pair" && k !== "diptych_other");
   return isPortrait(a)
     ? [
         "tilt",

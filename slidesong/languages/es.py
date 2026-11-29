@@ -68,6 +68,20 @@ TEXTS: dict[str, str] = {
     "Slidesong does not answer to the name «{name}». If it is yours, list it in SLIDESONG_ALLOWED_HOSTS with every other name and address you use (see the README).":
         "Slidesong no responde al nombre «{name}». Si es tuyo, ponlo en SLIDESONG_ALLOWED_HOSTS junto con todos los demás nombres y direcciones que uses (ver el README).",
     "Project not found": "Proyecto no encontrado",
+    "The image is too big (30 MB at most)": "La imagen es demasiado grande (30 MB como máximo)",
+    "That file is not an image that can be read": "Ese archivo no es una imagen que se pueda leer",
+    "Couldn't download that link": "No se ha podido descargar ese enlace",
+    "Only links to the internet can be used": "Solo valen enlaces de internet",
+    "Paste a link that starts with http:// or https://": "Pega un enlace que empiece por http:// o https://",
+    "That link is a web page, not an image: copy the image's own address":
+        "Ese enlace es una página web, no una imagen: copia la dirección de la propia imagen",
+    "That image is not in this project": "Esa imagen no está en este proyecto",
+    "This project uses Immich photos": "Este proyecto usa fotos de Immich",
+    "Too many images": "Demasiadas imágenes",
+    "Add an image first": "Añade antes una imagen",
+    "add images": "añadir imágenes",
+    "remove an image": "quitar una imagen",
+    "spread the images": "repartir las imágenes",
     "The project is locked: unlock it (⋯ menu) or create a new version to change it":
         "El proyecto está bloqueado: desbloquéalo (menú ⋯) o crea una versión nueva para cambiarlo",
     "Wait until «{job}» finishes to change anything": "Espera a que termine «{job}» para cambiar nada",
@@ -336,7 +350,7 @@ WORDS: dict[str, str] = {
     "forest": "bosque", "water": "agua", "camp": "campamento", "wind": "viento", "night": "noche",
     "christmas": "navidad", "flowers": "flores", "laughter": "risas",
     # settings (undo labels: «change the theme»)
-    "the title": "el título", "the opening text": "el texto del principio", "the people": "las personas",
+    "where the images come from": "el origen de las imágenes", "the title": "el título", "the opening text": "el texto del principio", "the people": "las personas",
     "the dates": "las fechas", "the theme": "el tema", "the pace": "el ritmo", "the lyrics": "la letra",
     "the album": "el álbum", "the order": "el orden", "the videos": "los vídeos", "the date margin": "el margen de fechas",
     "the learning": "el aprendizaje", "the sensitive photos": "las fotos sensibles", "the subtitles": "los subtítulos",

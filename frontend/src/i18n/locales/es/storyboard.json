@@ -82,7 +82,8 @@
     "undo": "Deshacer: {{what}}",
     "redo": "Rehacer: {{what}}",
     "nothingToUndo": "Nada que deshacer",
-    "nothingToRedo": "Nada que rehacer"
+    "nothingToRedo": "Nada que rehacer",
+    "changeImage": "Cambiar imagen"
   },
   "callout": {
     "reviewed": "Revisado: la fijaste.",
