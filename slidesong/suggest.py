@@ -912,6 +912,7 @@ def rank_for_slot(project, i, asset_ids):
 
 
 OPTIONS_LIMIT = 120  # best-fit list: one page of the chooser, so sorting them by date has room
+FACE_MARGIN = 48  # photos past the limit whose faces are looked up too
 ALL_LIMIT = 3000  # "Ver todas": cap so a whole library does not land in the browser at once
 
 
@@ -973,21 +974,22 @@ def options_for_slot(project, i, people=None, days=None, limit=OPTIONS_LIMIT, ev
     if not order:
         return []
     if everything:
-        reps = np.array(keep_all(order, dates, center, order_by), dtype=int)
+        ctr = center or _slot_center(project, i)
+        reps = np.array(keep_all(order, dates, ctr, order_by), dtype=int)
         qs = scores.get([ids[k] for k in reps])
         pool.apply_scores(qs)
         sc, lz = pool.row(cue, reps)
         used = {x.get("asset") for x in slots}
-        ctr = center or _slot_center(project, i)
         return [{**_pick_item(pool, k, cue, sc[j], lz[j], ctr, used, qs.get(ids[k])), "rank": j}
                 for j, k in enumerate(reps)]
     reps = _collapse_bursts(order, dates, emb, pool.base)
     pool.apply_scores(scores.get([ids[k] for k in reps]))
     sc, lz = pool.row(cue, reps)
-    best = np.argsort(-sc)[: limit * 2]
-    pool.load_faces([reps[j] for j in best])
+    # faces (one Immich call each, cached) for the best ones and a margin the face bonus can pull in
+    top = set(np.argsort(-sc)[: limit + FACE_MARGIN].tolist())
+    pool.load_faces([reps[j] for j in top])
     sc, lz = pool.row(cue, reps)  # again, now with face bonuses for the best ones
-    best = [j for j in np.argsort(-sc) if j in set(best)][:limit]
+    best = [j for j in np.argsort(-sc) if j in top][:limit]
     qs = scores.get([ids[reps[j]] for j in best])
     used = {x.get("asset") for x in slots}
     return [{**_pick_item(pool, reps[j], cue, sc[j], lz[j], center, used, qs.get(ids[reps[j]])), "rank": n}

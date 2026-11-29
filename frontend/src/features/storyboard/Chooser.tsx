@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpDown,
   Calendar,
@@ -46,6 +46,9 @@ import { fmtTime, photoDays, shiftDay, type Group } from "@/lib/storyboard";
 import { immichIdFrom, useBurst, usePartners, useShotActions } from "./actions";
 
 const PAGE = 120;
+const ALL_MAX = 3000; // the server's cap for "see all" (suggest.ALL_LIMIT)
+type Keep = "near" | "new" | "old";
+const KEEPS: Keep[] = ["near", "new", "old"];
 
 export type ChooserMode = "change" | "pair";
 
@@ -211,7 +214,14 @@ function ChooserBody({
     ? "search"
     : mode === "pair" && days === "day" && samePeople && !together && !all
       ? "partners"
-      : mode === "change" && days === "same" && samePeople && !together && !all
+      : // the stored alternatives are a dozen: sorting them by date would hide the newest/oldest photos
+        mode === "change" &&
+          days === "same" &&
+          samePeople &&
+          !together &&
+          !all &&
+          sort !== "new" &&
+          sort !== "old"
         ? "alts"
         : "options";
   // the moment-and-day list comes already in order and without fit or distance in days
@@ -238,10 +248,27 @@ function ChooserBody({
     refetchOnWindowFocus: false,
   });
   const dayValue = DAYS.find((d) => d.id === days)!.value;
-  // "see all" stops at 3000: which ones it keeps follows the order (else "newest" would miss the newest)
-  const keep: "near" | "new" | "old" = all && (effSort === "new" || effSort === "old") ? effSort : "near";
+  // "see all" stops at 3000: which ones it keeps follows the order (else "newest" would miss the newest);
+  // a list already fetched whole (under 3000) serves every order, so changing it does not ask again
+  const queryClient = useQueryClient();
+  const optionsKey = [
+    "choose-options",
+    p.id,
+    i,
+    mode,
+    samePeople ? null : people,
+    together,
+    dayValue,
+    between,
+    all,
+  ];
+  const wanted: Keep = all && (effSort === "new" || effSort === "old") ? effSort : "near";
+  const whole = KEEPS.find(
+    (k) => (queryClient.getQueryData<Candidate[]>([...optionsKey, k])?.length ?? ALL_MAX) < ALL_MAX,
+  );
+  const keep: Keep = all ? (whole ?? wanted) : "near";
   const options = useQuery({
-    queryKey: ["choose-options", p.id, i, mode, samePeople ? null : people, together, dayValue, between, all, keep],
+    queryKey: [...optionsKey, keep],
     queryFn: () =>
       api.post<Candidate[]>(`/api/projects/${p.id}/slots/${i}/options`, {
         people: samePeople ? null : people,
@@ -338,9 +365,13 @@ function ChooserBody({
         : all
           ? t("results.all")
           : t("results.fit");
+  // the server's list, not `items` (the second photo leaves some out)
   const count =
-    items.length >= 3000
-      ? t(`results.capped${keep === "near" ? "" : keep === "new" ? "New" : "Old"}`, { n: items.length, max: 3000 })
+    found.length >= ALL_MAX
+      ? t(`results.capped${keep === "near" ? "" : keep === "new" ? "New" : "Old"}`, {
+          n: items.length,
+          max: ALL_MAX,
+        })
       : t("results.count", { count: items.length });
   const names = people.join(together ? " + " : ", ");
   // searching with no window chosen: none of the options applies, so none is marked
