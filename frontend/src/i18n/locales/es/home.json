@@ -67,7 +67,16 @@
   "create": {
     "title": "Título",
     "placeholder": "Verano 2026 con los abuelos",
-    "hint": "Luego subirás la canción y elegirás quién sale.",
-    "submit": "Crear"
+    "submit": "Crear",
+    "kind": "Tipo de vídeo",
+    "kindFixed": "No se puede cambiar después.",
+    "immich": {
+      "title": "Fotos de Immich",
+      "desc": "Tus fotos de las personas y fechas que elijas, siguiendo la letra."
+    },
+    "own": {
+      "title": "Mis imágenes",
+      "desc": "Un par de imágenes que subes o enlazas, con la letra en subtítulos."
+    }
   }
 }

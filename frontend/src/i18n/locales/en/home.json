@@ -67,7 +67,16 @@
   "create": {
     "title": "Title",
     "placeholder": "Summer 2026 with Grandma and Grandpa",
-    "hint": "Next you'll upload the song and choose who's in them.",
-    "submit": "Create"
+    "submit": "Create",
+    "kind": "Kind of video",
+    "kindFixed": "It can't be changed later.",
+    "immich": {
+      "title": "Photos from Immich",
+      "desc": "Your photos of the people and dates you choose, following the lyrics."
+    },
+    "own": {
+      "title": "My own images",
+      "desc": "A couple of images you upload or link, with the lyrics as subtitles."
+    }
   }
 }

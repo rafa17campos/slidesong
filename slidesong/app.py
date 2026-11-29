@@ -986,7 +986,10 @@ def api_projects():
 
 
 @app.post("/api/projects")
-async def api_create(title: str = Form(..., min_length=1, max_length=120)):
+async def api_create(title: str = Form(..., min_length=1, max_length=120), source: str = Form("immich")):
+    """A new project. `source` is its kind, for good: Immich photos, or images of its own (own.py)."""
+    if source not in ("immich", "own"):
+        raise HTTPException(400, tr("Invalid option"))
     pid = f"{slugify(title)}-{secrets.token_hex(2)}"
     d = PROJECTS / pid
     d.mkdir(parents=True)
@@ -994,6 +997,8 @@ async def api_create(title: str = Form(..., min_length=1, max_length=120)):
          "theme": "", "pace": "normal", "lyrics": "", "song": None, "lines": [], "slots": [], "assets": {},
          "excluded": [], "renders": [], "jobs": {}, "created": clock.now(),
          "language": i18n.lang()}
+    if source == "own":  # a few images over the parts of the song, with the lyrics on screen
+        p.update(source="own", images=[], pace="parts", subtitles="all")
     save(p)
     return {"id": pid}
 
@@ -1237,7 +1242,6 @@ class Settings(BaseModel):
     lyrics_lang: str | None = None  # the song's language: "auto" (detected from the lyrics) or "es", "en"…
     avoid: str | None = Field(None, max_length=200)  # «Avoid»: what the photos of this project should not look like
     tuning: dict[str, int] | None = None  # this project's levels per signal (on top of the general ones)
-    source: str | None = None  # immich | own (the project's own images, see own.py)
 
 
 SETTING_NAMES = {"title": "the title", "title_overlay": "the opening text", "people": "the people",
@@ -1245,8 +1249,7 @@ SETTING_NAMES = {"title": "the title", "title_overlay": "the opening text", "peo
                  "lyrics": "the lyrics", "album_id": "the album", "order": "the order", "videos": "the videos",
                  "flex_days": "the date margin", "learned": "the learning", "shirtless": "the sensitive photos",
                  "subtitles": "the subtitles", "motion": "the movement", "avoid": "what to avoid",
-                 "tuning": "this project's settings", "lyrics_lang": "the song's language",
-                 "source": "where the images come from"}
+                 "tuning": "this project's settings", "lyrics_lang": "the song's language"}
 
 
 @app.patch("/api/projects/{pid}")
@@ -1273,8 +1276,6 @@ def api_settings(pid: str, s: Settings):
         raise HTTPException(400, tr("Invalid pace"))
     if "lyrics_lang" in data and data["lyrics_lang"] not in ("auto", *lexicon.LANGUAGES):
         raise HTTPException(400, tr("Invalid language"))
-    if "source" in data and data["source"] not in ("immich", "own"):
-        raise HTTPException(400, tr("Invalid option"))
     if data.get("tuning") is not None:
         _check_levels(data["tuning"])
         data["tuning"] = {k: v for k, v in data["tuning"].items() if v}  # «Normal» is the absence of a level
@@ -1284,31 +1285,15 @@ def api_settings(pid: str, s: Settings):
         threading.Timer(2.0, start_prepare, args=(pid,)).start()  # after this update is saved
 
     def f(p):
-        old_pace, old_source = p.get("pace"), p.get("source") or "immich"
+        old_pace = p.get("pace")
         p.update(data)
-        switched = (p.get("source") or "immich") != old_source
-        if switched:  # the photos of one source mean nothing in the other: start over (undo brings them back)
-            for s in p.get("slots") or []:
-                for k in PHOTO_KEYS:
-                    s.pop(k, None)
-                s["locked"] = False
-            for k in (*SHOT_SETTINGS, "transition_overrides"):
-                p[k] = {}
-            p.pop("suggested_with", None)
-            p.pop("slots_kept", None)  # photos waiting for the next analysis
-            if p["source"] == "own":
-                p["pace"] = "parts"
-                if (p.get("subtitles") or "off") == "off":
-                    p["subtitles"] = "all"
-            elif p.get("pace") == "parts":
-                p["pace"] = "normal"
         # changing the pace rebuilds the shots (if the song was analyzed)
         if p.get("pace") != old_pace and (p.get("song") or {}).get("beats"):
             new = analyze.plan_slots(p["song"]["duration"], p["song"]["beats"], p["lines"], p["pace"])
             analyze.carry_over(p["slots"], new)  # keep the photos (and pins) already chosen
             p["slots"] = new
             p["transition_overrides"] = {}
-        if p.get("source") == "own" and (switched or p.get("pace") != old_pace):
+        if p.get("source") == "own" and p.get("pace") != old_pace:
             own.spread(p)
     names = list(dict.fromkeys(SETTING_NAMES.get(k, k) for k in data))
     what = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)

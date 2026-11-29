@@ -30,7 +30,7 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(remote, "URL", "")
     A.PROJECTS.mkdir()
     c = TestClient(A.app)
-    pid = c.post("/api/projects", data={"title": "Own"}).json()["id"]
+    pid = c.post("/api/projects", data={"title": "Own", "source": "own"}).json()["id"]
     lines = [{"text": t, "start": s, "end": s + 3, "section": sec} for (t, s), sec in zip(
         [("first line", 1), ("second line", 6), ("sing along", 20), ("sing again", 26)],
         analyze.lyric_sections(LYRICS))]
@@ -39,10 +39,9 @@ def project(tmp_path, monkeypatch):
     def analyzed(p):
         p.update(lyrics=LYRICS, lines=lines, song={"file": "song.wav", "duration": 40.0, "beats": beats,
                                                   "tempo": 120, "features": {}})
-        p["slots"] = analyze.plan_slots(40.0, beats, lines, "normal")
+        p["slots"] = analyze.plan_slots(40.0, beats, lines, p["pace"])
     A.update(pid, analyzed)
     sf.write(A.PROJECTS / pid / "song.wav", 0.2 * np.sin(np.arange(40 * 8000) * 0.3), 8000)
-    assert c.patch(f"/api/projects/{pid}", json={"source": "own"}).status_code == 200
     return c, pid
 
 
@@ -92,13 +91,16 @@ def test_links_into_the_home_network_are_refused(project, url):
     assert c.post(f"/api/projects/{pid}/images/link", json={"url": url}).status_code == 400
 
 
-def test_switching_back_to_immich_drops_them_and_can_be_undone(project):
+def test_the_kind_is_kept_for_good(project):
     c, pid = project
     upload(c, pid, "red")
-    p = c.patch(f"/api/projects/{pid}", json={"source": "immich"}).json()
-    assert p["pace"] == "normal" and not any(s.get("asset") for s in p["slots"])
-    p = c.post(f"/api/projects/{pid}/undo").json()
-    assert p["source"] == "own" and all(s.get("asset") for s in p["slots"])
+    c.patch(f"/api/projects/{pid}", json={"source": "immich", "motion": "calm"})
+    p = A.load(pid)
+    assert p["source"] == "own" and p["motion"] == "calm" and all(s.get("asset") for s in p["slots"])
+    immich = c.post("/api/projects", data={"title": "Photos"}).json()["id"]
+    assert "source" not in A.load(immich)
+    assert c.post(f"/api/projects/{immich}/images", files=[("files", ("a.png", png("red"), "image/png"))]).status_code == 409
+    assert c.post("/api/projects", data={"title": "x", "source": "other"}).status_code == 400
 
 
 def test_copied_and_backed_up_with_the_project(project, tmp_path):
@@ -129,14 +131,6 @@ def test_spreading_again_changes_the_turns(project):
     p = A.load(pid)
     own.spread(p, again=True)
     assert [s["asset"] for s in p["slots"]] == [blue, red]
-
-
-def test_switching_source_forgets_photos_waiting_for_an_analysis(project):
-    c, pid = project
-    upload(c, pid, "red")
-    A.update(pid, lambda p: p.update(slots_kept=p["slots"], slots=[]))  # as after a new song
-    c.patch(f"/api/projects/{pid}", json={"source": "immich"})
-    assert "slots_kept" not in A.load(pid)
 
 
 def test_a_failed_batch_leaves_no_files(project, monkeypatch):

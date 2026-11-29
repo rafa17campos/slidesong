@@ -21,7 +21,7 @@ import { Link } from "react-router";
 
 import { api, assetUrl } from "@/api/client";
 import { applyProject, useAlbums, useCoverage, usePeople, useWorker } from "@/api/queries";
-import type { Motion, Order, Pace, Project, Sensitive, Source, Subtitles, VideosMode } from "@/api/types";
+import type { Motion, Order, Pace, Project, Sensitive, Subtitles, VideosMode } from "@/api/types";
 import { useConfirm } from "@/components/ui/Confirm";
 import { ProjectTuning } from "@/features/learning/ProjectTuning";
 import { useToast } from "@/components/ui/Toast";
@@ -162,37 +162,11 @@ export function PhotosStep() {
     set({ pace });
   };
 
-  const setSource = async (source: Source) => {
-    if (source === (p.source ?? "immich")) return;
-    if (photos) {
-      const ok = await ask({
-        title: t("source.confirm.title"),
-        body: t("source.confirm.body"),
-        confirm: t("source.confirm.confirm"),
-        tone: "warning",
-      });
-      if (!ok) return;
-    }
-    set({ source });
-  };
-
   return (
     <main className="pg-photos">
       <div className="wrap">
         {/* a blocked project: every setting shown, none can change */}
         <fieldset className="col ro" disabled={readOnly}>
-          <div>
-            <Seg<Source>
-              label={t("source.label")}
-              value={p.source ?? "immich"}
-              set={(v) => void setSource(v)}
-              options={[
-                ["immich", t("source.immich")],
-                ["own", t("source.own")],
-              ]}
-            />
-          </div>
-
           {own && <OwnImages project={p} disabled={readOnly} />}
 
           {!own && (

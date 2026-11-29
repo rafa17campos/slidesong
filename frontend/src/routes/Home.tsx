@@ -15,7 +15,7 @@ import { Link, useNavigate } from "react-router";
 
 import { api, assetUrl } from "@/api/client";
 import { keys, useBackupInfo, useLearning, useProjects, useWorker } from "@/api/queries";
-import type { ProjectSummary } from "@/api/types";
+import type { ProjectSummary, Source } from "@/api/types";
 import { AppFooter } from "@/components/AppFooter";
 import { ImmichBanner } from "@/components/ImmichBanner";
 import { LanguageSwitch } from "@/components/LanguageSwitch";
@@ -267,6 +267,7 @@ function ProjectCard({ p, of }: { p: ProjectSummary; of: ProjectSummary | null }
 function NewProject({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation(["home", "common"]);
   const [title, setTitle] = useState("");
+  const [source, setSource] = useState<Source>("immich");
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -277,10 +278,12 @@ function NewProject({ open, onClose }: { open: boolean; onClose: () => void }) {
     try {
       const fd = new FormData();
       fd.append("title", title.trim());
+      fd.append("source", source);
       const r = await api.post<{ id: string }>("/api/projects", fd);
       void qc.invalidateQueries({ queryKey: keys.projects });
       onClose();
       setTitle("");
+      setSource("immich");
       navigate(`/p/${r.id}/song`);
     } catch (e) {
       toast({ text: (e as Error).message, tone: "error" });
@@ -308,8 +311,28 @@ function NewProject({ open, onClose }: { open: boolean; onClose: () => void }) {
             data-autofocus=""
             required
           />
-          <span className="hint">{t("create.hint")}</span>
         </label>
+        <div className="field kind-pick">
+          <span className="label" id="kind-label">
+            {t("create.kind")}
+          </span>
+          <div className="radios" role="radiogroup" aria-labelledby="kind-label">
+            {(["immich", "own"] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                className="rcard"
+                role="radio"
+                aria-checked={source === k}
+                onClick={() => setSource(k)}
+              >
+                <b>{t(`create.${k}.title`)}</b>
+                <span className="d">{t(`create.${k}.desc`)}</span>
+              </button>
+            ))}
+          </div>
+          <span className="hint">{t("create.kindFixed")}</span>
+        </div>
         <div className="row" style={{ justifyContent: "flex-end" }}>
           <button type="button" className="btn ghost" onClick={onClose}>
             {t("common:actions.cancel")}

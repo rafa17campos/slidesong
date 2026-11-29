@@ -3460,12 +3460,12 @@
   .pg-photos .dates .input {
     width: 160px;
   }
-  .pg-photos .radios {
+  :is(.pg-photos, .kind-pick) .radios {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
   }
-  .pg-photos .rcard {
+  :is(.pg-photos, .kind-pick) .rcard {
     position: relative;
     text-align: left;
     padding: 12px 14px;
@@ -3477,22 +3477,30 @@
     gap: 4px;
     font-size: var(--text-small);
   }
-  .pg-photos .rcard b {
+  :is(.pg-photos, .kind-pick) .rcard b {
     display: flex;
     align-items: center;
     gap: 6px;
   }
-  .pg-photos .rcard .d {
+  :is(.pg-photos, .kind-pick) .rcard .d {
     color: var(--color-muted);
     font-size: var(--text-caption);
     line-height: 1.35;
   }
-  .pg-photos .rcard[aria-checked="true"] {
+  :is(.pg-photos, .kind-pick) .rcard[aria-checked="true"] {
     border-color: var(--color-accent);
     box-shadow:
       0 0 0 1px var(--color-accent),
       var(--shadow-md);
     background: var(--color-accent-subtle);
+  }
+  .kind-pick .radios {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  @media (max-width: 480px) {
+    .kind-pick .radios {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   .pg-photos .rcard .rec {
     position: absolute;
