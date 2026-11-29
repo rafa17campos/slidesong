@@ -911,6 +911,7 @@ def rank_for_slot(project, i, asset_ids):
     return sorted(out, key=lambda x: x["rank"])
 
 
+OPTIONS_LIMIT = 120  # best-fit list: one page of the chooser, so sorting them by date has room
 ALL_LIMIT = 3000  # "Ver todas": cap so a whole library does not land in the browser at once
 
 
@@ -926,7 +927,7 @@ def keep_all(order, dates, center, order_by="near", limit=ALL_LIMIT):
     return sorted(order, key=lambda k: abs((dates[k] - (center or dates[k])).total_seconds()))[:limit]
 
 
-def options_for_slot(project, i, people=None, days=None, limit=48, everything=False, pair=False, together=False,
+def options_for_slot(project, i, people=None, days=None, limit=OPTIONS_LIMIT, everything=False, pair=False, together=False,
                      between=(None, None), order_by="near"):
     """Ranked photos for one shot with a custom people filter and date window (days around the current
     photo; None = any date). Used by the swap dialog. Returns [{id, date, why, ...}].
