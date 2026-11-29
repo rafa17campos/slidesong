@@ -143,6 +143,9 @@ function ChooserBody({
   const named = useMemo(() => namedIn(s.lyric, allPeople ?? []), [s.lyric, allPeople]);
   const [peopleSet, setPeople] = useState<string[] | null>(null);
   const people = peopleSet ?? [...(p.people ?? []), ...named.filter((n) => !p.people?.includes(n))];
+  // any of the people, or only photos with all of them: chosen each time, for this shot
+  const [match, setMatch] = useState<"any" | "all">("any");
+  const together = mode === "change" && match === "all" && people.length > 1;
   const [all, setAll] = useState(false);
   const [sort, setSort] = useState<Sort>("fit");
   const [show, setShow] = useState<Show>(DEFAULT_SHOW);
@@ -166,7 +169,7 @@ function ChooserBody({
       ? "partners"
       : query
         ? "search"
-        : days === "same" && samePeople && !all
+        : days === "same" && samePeople && !together && !all
           ? "alts"
           : "options";
   const effSort: Sort = source === "search" && sort === "fit" ? "query" : sort;
@@ -188,10 +191,11 @@ function ChooserBody({
   });
   const dayValue = DAYS.find((d) => d.id === days)!.value;
   const options = useQuery({
-    queryKey: ["choose-options", p.id, i, samePeople ? null : people, dayValue, all],
+    queryKey: ["choose-options", p.id, i, samePeople ? null : people, together, dayValue, all],
     queryFn: () =>
       api.post<Candidate[]>(`/api/projects/${p.id}/slots/${i}/options`, {
         people: samePeople ? null : people,
+        together,
         days: dayValue,
         all,
       }),
@@ -200,13 +204,14 @@ function ChooserBody({
     refetchOnWindowFocus: false,
   });
   const search = useQuery({
-    queryKey: ["choose-search", p.id, i, query, people, days !== "any"],
+    queryKey: ["choose-search", p.id, i, query, people, together, days !== "any"],
     queryFn: () => {
       const qs = new URLSearchParams({
         q: query,
         slot: String(i),
         only_people: String(people.length > 0),
         only_dates: String(days !== "any"),
+        together: String(together),
       });
       for (const n of people) qs.append("people", n);
       return api.get<Candidate[]>(`/api/projects/${p.id}/search?${qs}`);
@@ -278,12 +283,13 @@ function ChooserBody({
     items.length >= 3000
       ? t("results.capped", { n: items.length, max: 3000 })
       : t("results.count", { count: items.length });
+  const names = people.join(together ? " + " : ", ");
   const sub =
     source === "partners"
       ? t("results.count", { count: items.length })
       : [
           source === "search" ? (days === "any" ? daysLabel("any") : t("days.project")) : daysLabel(days),
-          people.length ? people.join(", ") : t("people.everyoneLower"),
+          people.length ? names : t("people.everyoneLower"),
           count,
         ].join(" · ");
   const addable = (allPeople ?? []).filter((x) => !people.includes(x.name)).sort((a, b) => b.used - a.used);
@@ -343,8 +349,19 @@ function ChooserBody({
                 </select>
               </label>
             </div>
+            {people.length > 1 && (
+              <Seg
+                label={t("people.match")}
+                value={match}
+                options={[
+                  ["any", t("people.matchAny")],
+                  ["all", t("people.matchAll")],
+                ]}
+                set={(v) => (setMatch(v), reset())}
+              />
+            )}
             <p className="text-caption muted" style={{ margin: "8px 0 0" }}>
-              {people.length ? t("people.any") : t("people.none")}
+              {together ? t("people.together") : people.length ? t("people.any") : t("people.none")}
             </p>
           </div>
         </>
@@ -507,7 +524,7 @@ function ChooserBody({
               </button>
               <button type="button" className="chip" onClick={() => openFilter("people")}>
                 <Users className="ico ico-sm" aria-hidden />
-                {people.length ? people.join(", ") : t("people.everyone")}
+                {people.length ? names : t("people.everyone")}
                 <ChevronDown className="ico ico-sm" aria-hidden />
               </button>
             </>

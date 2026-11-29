@@ -89,7 +89,8 @@ Every shot as a card, grouped by the parts of the song, with its line. Click (or
 **Change photo (the chooser)**
 - Search (*beach, snow, cake…*) or paste an Immich link.
 - **Dates**: around the same time, ± 2 weeks, ± 2 months, any date, or the project's album. **People**: who must be
-  in it. **Sort by**: best for this shot, best-looking, closest in date, newest, oldest.
+  in it; with several, choose for that shot whether **Any** of them is enough (the default) or **All** must be.
+  **Sort by**: best for this shot, best-looking, closest in date, newest, oldest.
 - Filters: hide photos already used, hide sensitive ones, only favorites, portrait or landscape, photos or videos.
 - **Best matches** shows the photos that fit the line; **See all** every photo of those dates and people.
 - At the top, the photos of the same burst.

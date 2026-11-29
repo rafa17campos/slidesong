@@ -1555,6 +1555,7 @@ def api_transition(pid: str, after_slot: int, c: TransitionChange):
 
 class SlotOptions(BaseModel):
     people: list[str] | None = None  # None = the project's people
+    together: bool = False           # only photos with all of them (by default, any of them)
     days: int | None = None          # window around the current photo; None = any date
     all: bool = False                # every photo of the filters, not only the best ones
 
@@ -1564,7 +1565,8 @@ def api_slot_options(pid: str, i: int, o: SlotOptions):
     p = load(pid)
     if not 0 <= i < len(p.get("slots", [])):
         raise HTTPException(404)
-    return _why(suggest.options_for_slot(p, i, o.people, o.days, everything=o.all))
+    return _why(suggest.options_for_slot(p, i, o.people, o.days, everything=o.all,
+                                         together=o.together))
 
 
 class MoveChange(BaseModel):
@@ -1748,11 +1750,11 @@ def api_analysis(pid: str, aid: str, slot: int | None = None):
 
 @app.get("/api/projects/{pid}/search")
 def api_search(pid: str, q: str, only_people: bool = True, only_dates: bool = False,
-               people: list[str] | None = Query(None), slot: int | None = None):
+               people: list[str] | None = Query(None), slot: int | None = None, together: bool = False):
     p = load(pid)
     ids = immich.search(q, (people or p.get("people")) if only_people else None,
                         p.get("date_from") if only_dates else None, p.get("date_to") if only_dates else None,
-                        limit=60, exclude=p.get("excluded", []))
+                        limit=60, exclude=p.get("excluded", []), together=together)
     if slot is not None and 0 <= slot < len(p.get("slots", [])):
         return _why(suggest.rank_for_slot(p, slot, ids))  # with fit, quality, dates... for sorting and filtering
     return [{"id": a, "date": immich._info.get(a, {}).get("date")} for a in ids]

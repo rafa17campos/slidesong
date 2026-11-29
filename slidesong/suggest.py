@@ -881,9 +881,10 @@ def rank_for_slot(project, i, asset_ids):
 ALL_LIMIT = 3000  # "Ver todas": cap so a whole library does not land in the browser at once
 
 
-def options_for_slot(project, i, people=None, days=None, limit=48, everything=False):
+def options_for_slot(project, i, people=None, days=None, limit=48, everything=False, together=False):
     """Ranked photos for one shot with a custom people filter and date window (days around the current
     photo; None = any date). Used by the swap dialog. Returns [{id, date, why, ...}].
+    together=True: only photos with all of the people, not just any of them.
     everything=True: every photo of the filters (bursts included, no top-N cut, no per-photo face lookups)."""
     slots = project["slots"]
     s = slots[i]
@@ -902,10 +903,14 @@ def options_for_slot(project, i, people=None, days=None, limit=48, everything=Fa
     cue = slot_cues(slots, _all_names(), people, project.get("lines"), lyrics_language(project))[i]
     album = immich.album_assets(project.get("album_id")) if project.get("album_id") else []
     if days == -1:  # the project's Immich album only
+        if together and people:
+            ours = set(immich.candidates(people, videos=False, together=True)[0])
+            album = [a for a in album if a in ours]
         ids, dates, favs, emb = immich.assets_by_ids(album)
     else:
         ids, dates, favs, emb = immich.candidates(people, d_from, d_to,
-                                                  videos=(project.get("videos") or "some") != "off")
+                                                  videos=(project.get("videos") or "some") != "off",
+                                                  together=together)
     if not ids:
         return []
     pool = Pool(ids, dates, favs, emb, people, project.get("theme"), album, project.get("videos") or "some",
