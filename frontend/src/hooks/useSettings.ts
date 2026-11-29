@@ -32,8 +32,12 @@ const fitsKeepalive = (body: object) => new TextEncoder().encode(JSON.stringify(
  * that reads the settings on the server (suggest, render...) must await it first.
  * The page using it must be remounted for another project (key it by `pid`).
  */
-export function useSettings(pid: string) {
+export function useSettings(pid: string, opts: { onLeftUnsaved?: (error: string) => void } = {}) {
   const qc = useQueryClient();
+  const onLeftUnsaved = useRef(opts.onLeftUnsaved);
+  useEffect(() => {
+    onLeftUnsaved.current = opts.onLeftUnsaved; // the latest one: it runs after the page is gone
+  });
   const pending = useRef<Partial<Settings>>({}); // changed, not sent yet
   const sending = useRef<Partial<Settings>>({}); // in the request that is out now
   const refusals = useRef<{ count: number; error?: unknown }>({ count: 0 });
@@ -41,9 +45,11 @@ export function useSettings(pid: string) {
   const chain = useRef<Promise<void>>(Promise.resolve());
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // a failed save left something the server does not have (a refused change is dropped: nothing to retry then)
+  const [unsaved, setUnsaved] = useState(false);
 
   /** What the page shows that the server may not have yet. */
-  const unsaved = useCallback(() => ({ ...sending.current, ...pending.current }), []);
+  const unsavedFields = useCallback(() => ({ ...sending.current, ...pending.current }), []);
 
   const send = useCallback(async () => {
     // taken now, not when the save was asked for: it carries everything changed up to this moment
@@ -82,6 +88,7 @@ export function useSettings(pid: string) {
       throw e;
     } finally {
       setSaving(false);
+      setUnsaved(Object.keys(pending.current).length > 0);
     }
   }, [pid, qc]);
 
@@ -119,7 +126,7 @@ export function useSettings(pid: string) {
         const key = ev.query.queryKey;
         if (key[0] !== "project" || key[1] !== pid) return;
         const data = ev.query.state.data as Project | undefined;
-        const mine = unsaved();
+        const mine = unsavedFields();
         if (!data || !Object.keys(mine).length) return;
         // compared by value: the cache hands back a copy of arrays and objects (people, tuning), so comparing
         // them by reference never matches and putting them back would fire this again, endlessly
@@ -127,13 +134,13 @@ export function useSettings(pid: string) {
         if (Object.entries(mine).some(([k, v]) => !sameValue(now[k], v)))
           qc.setQueryData<Project>(keys.project(pid), { ...data, ...mine });
       }),
-    [qc, pid, unsaved],
+    [qc, pid, unsavedFields],
   );
 
   useEffect(() => {
     // one request that outlives the page, with all the server may not have
     const sendLast = () => {
-      const body = unsaved();
+      const body = unsavedFields();
       if (!Object.keys(body).length) return;
       void fetch(`/api/projects/${pid}`, {
         method: "PATCH",
@@ -157,9 +164,10 @@ export function useSettings(pid: string) {
     return () => {
       window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibility);
-      save(); // leaving this project in the app (if it fails now, nothing retries it)
+      // leaving this project in the app: if it fails now, nothing retries it, so at least say so
+      void flush().catch((e) => onLeftUnsaved.current?.((e as Error).message));
     };
-  }, [pid, flush, unsaved]);
+  }, [pid, flush, unsavedFields]);
 
-  return { set, flush, saving, error };
+  return { set, flush, saving, error, unsaved };
 }

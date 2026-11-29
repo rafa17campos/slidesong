@@ -15,7 +15,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
@@ -725,10 +725,13 @@ function People({ project: p, onChange }: { project: Project; onChange: (people:
   const { t } = useTranslation("photos");
   const { data: all } = usePeople();
   const [q, setQ] = useState("");
+  const [active, setActive] = useState(0); // the suggestion Enter would add (arrows move it)
+  const listId = useId();
   const sel = useMemo(() => p.people ?? [], [p.people]);
   const add = (n: string) => {
     onChange([...sel, n]);
     setQ("");
+    setActive(0);
   };
   const matches = useMemo(() => {
     const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -766,19 +769,53 @@ function People({ project: p, onChange }: { project: Project; onChange: (people:
           <span className="sr-only">{t("people.add")}</span>
           <input
             className="input"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={matches.length > 0}
+            aria-controls={listId}
+            aria-activedescendant={
+              matches.length ? `${listId}-${Math.min(active, matches.length - 1)}` : undefined
+            }
             value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && matches[0] && (e.preventDefault(), add(matches[0].name))}
+            onChange={(e) => (setQ(e.target.value), setActive(0))}
+            onKeyDown={(e) => {
+              const n = matches.length;
+              const at = Math.min(active, n - 1);
+              if (n && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                e.preventDefault();
+                setActive((at + (e.key === "ArrowDown" ? 1 : -1) + n) % n);
+              } else if (n && e.key === "Enter") {
+                e.preventDefault();
+                add(matches[at]!.name);
+              } else if (q && e.key === "Escape") {
+                e.preventDefault(); // the suggestions close, not the page's dialog or editor
+                e.stopPropagation();
+                setQ("");
+              }
+            }}
             placeholder={all ? t("people.placeholderCount", { n: all.length }) : t("people.placeholder")}
           />
         </label>
         {matches.length > 0 && (
           <div
+            id={listId}
+            role="listbox"
+            aria-label={t("people.add")}
             className="popover menu"
             style={{ position: "absolute", left: 0, right: 0, top: "calc(100% + 4px)", zIndex: 10 }}
           >
-            {matches.map((x) => (
-              <button key={x.name} type="button" onClick={() => add(x.name)}>
+            {matches.map((x, k) => (
+              <button
+                key={x.name}
+                id={`${listId}-${k}`}
+                type="button"
+                role="option"
+                tabIndex={-1}
+                aria-selected={k === Math.min(active, matches.length - 1)}
+                className={k === Math.min(active, matches.length - 1) ? "active" : undefined}
+                onMouseDown={(e) => e.preventDefault()} // the focus stays in the box
+                onClick={() => add(x.name)}
+              >
                 <span className="avatar" style={{ background: avatarColor(x.name), marginLeft: 0 }}>
                   {x.name[0]}
                 </span>

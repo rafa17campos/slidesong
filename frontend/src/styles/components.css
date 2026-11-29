@@ -1228,6 +1228,7 @@
     font-size: var(--text-small);
     color: var(--color-ink-2);
   }
+  .menu button.active,
   .menu button:hover {
     background: var(--color-hover);
     color: var(--color-ink);

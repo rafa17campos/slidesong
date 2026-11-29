@@ -41,6 +41,7 @@ import {
 import { dayRange, photoDate } from "@/lib/format";
 import { useSensitiveAsk } from "./useSensitiveAsk";
 import { isQualityWarning, SECTION_COLOR, sectionName } from "@/lib/names";
+import { radioKeys } from "@/lib/radio";
 import { fmtTime, photoDays, shiftDay, type Group } from "@/lib/storyboard";
 
 import { immichIdFrom, useBurst, usePartners, useShotActions } from "./actions";
@@ -351,23 +352,42 @@ function ChooserBody({
       : [windowLabel, people.length ? names : t("people.everyoneLower"), count].join(" · ");
   const addable = (allPeople ?? []).filter((x) => !people.includes(x.name)).sort((a, b) => b.used - a.used);
 
+  const dayChoices = DAYS.filter(
+    (d) =>
+      (d.id !== "album" || p.album_id) && (d.id !== "day" || mode === "pair") && (d.id !== "part" || part),
+  );
+  const sortChoices = [
+    ...(source === "search" ? (["query"] as Sort[]) : []),
+    "fit",
+    "quality",
+    ...(source === "partners" ? [] : (["near"] as Sort[])),
+    "new",
+    "old",
+  ] as Sort[];
   const side = (
     <aside ref={sideRef} className={`side ${filtersOpen ? "open" : ""}`} aria-label={t("filters")}>
       <div>
         <h3 data-filter="days">{t("days.label")}</h3>
-        <div role="radiogroup" aria-label={t("days.label")}>
-          {DAYS.filter(
-            (d) =>
-              (d.id !== "album" || p.album_id) &&
-              (d.id !== "day" || mode === "pair") &&
-              (d.id !== "part" || part),
-          ).map((d) => (
+        <div
+          role="radiogroup"
+          aria-label={t("days.label")}
+          onKeyDown={radioKeys(
+            dayChoices.map((d) => d.id),
+            days,
+            (id) => (setDays(id), reset()),
+          )}
+        >
+          {dayChoices.map((d, k) => (
             <button
               key={d.id}
               type="button"
               className="opt"
               role="radio"
               aria-checked={!unchosen && days === d.id}
+              // Tab stops on the group once: on the chosen option, or the first when none is
+              tabIndex={
+                (unchosen || !dayChoices.some((x) => x.id === days) ? k === 0 : days === d.id) ? 0 : -1
+              }
               onClick={() => (setDays(d.id), reset())}
             >
               <span className="radio" />
@@ -439,23 +459,19 @@ function ChooserBody({
       </div>
       <div>
         <h3 data-filter="sort">{t("sort.label")}</h3>
-        <div role="radiogroup" aria-label={t("sort.label")}>
-          {(
-            [
-              ...(source === "search" ? (["query"] as Sort[]) : []),
-              "fit",
-              "quality",
-              ...(source === "partners" ? [] : (["near"] as Sort[])),
-              "new",
-              "old",
-            ] as Sort[]
-          ).map((k) => (
+        <div
+          role="radiogroup"
+          aria-label={t("sort.label")}
+          onKeyDown={radioKeys(sortChoices, effSort, (k) => (setSort(k), reset()))}
+        >
+          {sortChoices.map((k, n) => (
             <button
               key={k}
               type="button"
               className="opt"
               role="radio"
               aria-checked={effSort === k}
+              tabIndex={(sortChoices.includes(effSort) ? effSort === k : n === 0) ? 0 : -1}
               onClick={() => (setSort(k), reset())}
             >
               <span className="radio" />
