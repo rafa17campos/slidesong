@@ -6,7 +6,8 @@
     "analyze": "Song analyzed",
     "see": "View",
     "review": "Review",
-    "choosePhotos": "Choose photos"
+    "choosePhotos": "Choose photos",
+    "analyzeUnsynced": "Song analyzed, but the lyrics could not be synced with it"
   },
   "saveFailed": "Your change wasn't saved: {{error}}",
   "history": {

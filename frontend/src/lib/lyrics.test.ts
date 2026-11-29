@@ -1,6 +1,6 @@
 import type { Line } from "@/api/types";
 
-import { unsureLines } from "./lyrics";
+import { mostlyUnsure, unsureLines } from "./lyrics";
 
 const line = (text: string, start: number, end: number, guess?: boolean): Line => ({
   text,
@@ -25,5 +25,13 @@ describe("unsureLines", () => {
     expect(
       unsureLines([line("what a summer for the two", 29.92, 29.92), line("then came the snow", 29.92, 30.1)]),
     ).toEqual(new Set([0, 1]));
+  });
+
+  it("calls it unsynced from half the lines up", () => {
+    const heard = line("heard well", 10, 12);
+    const filled = line("filled in", 0, 2, true);
+    expect(mostlyUnsure([filled, heard])).toBe(true);
+    expect(mostlyUnsure([filled, heard, heard])).toBe(false);
+    expect(mostlyUnsure([])).toBe(false);
   });
 });

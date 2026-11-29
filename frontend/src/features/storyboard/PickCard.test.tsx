@@ -36,4 +36,18 @@ describe("the question before using a sensitive photo", () => {
     expect(calls).toEqual({ put: 0, cancel: 1 });
     expect((document.activeElement as HTMLElement).className).toBe("pick"); // back on the photo
   });
+
+  it("only places the photo with «Yes», not with the card behind the question", () => {
+    const { calls, yes } = show();
+    fireEvent.click(document.querySelector("button.pick")!);
+    expect(calls.put).toBe(0);
+    fireEvent.click(yes);
+    expect(calls.put).toBe(1);
+  });
+
+  it("is described by why it is asked", () => {
+    show();
+    const ids = screen.getByRole("alertdialog").getAttribute("aria-describedby")!.split(" ");
+    expect(ids.map((id) => document.getElementById(id)!.textContent).join(" ")).toContain("swimwear");
+  });
 });

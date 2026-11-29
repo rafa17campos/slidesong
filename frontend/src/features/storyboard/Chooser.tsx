@@ -15,7 +15,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { api, assetUrl } from "@/api/client";
@@ -619,6 +619,7 @@ export function PickCard({
   const { t } = useTranslation("chooser");
   const why = x.why ?? [];
   const card = useRef<HTMLButtonElement>(null);
+  const asks = useId();
   const cancel = () => {
     onCancel();
     card.current?.focus();
@@ -634,7 +635,8 @@ export function PickCard({
             ? t("card.putWarned", { date: fmtDay(x.date), warning: x.sensitive })
             : t("card.put", { date: fmtDay(x.date) })
         }
-        onClick={onPut}
+        // while its question is open the card behind it does nothing: only «Yes» places the photo
+        onClick={() => !confirming && onPut()}
       >
         <div className="photo frame-43" style={{ backgroundImage: `url(${assetUrl(x.id)})` }}>
           <span className="d">{fmtDay(x.date)}</span>
@@ -690,6 +692,7 @@ export function PickCard({
           className="confirm"
           role="alertdialog"
           aria-label={t("card.confirm.label")}
+          aria-describedby={`${asks}why ${asks}ask`}
           onKeyDown={(e) => {
             if (e.key !== "Escape") return;
             e.preventDefault(); // else it closes the whole chooser
@@ -697,11 +700,11 @@ export function PickCard({
             cancel();
           }}
         >
-          <b>
+          <b id={`${asks}why`}>
             <TriangleAlert className="ico ico-sm" aria-hidden />{" "}
             {t("card.confirm.warning", { warning: x.sensitive })}
           </b>
-          <span>{t("card.confirm.ask")}</span>
+          <span id={`${asks}ask`}>{t("card.confirm.ask")}</span>
           <div className="row">
             <button type="button" className="btn sm light" onClick={onPut}>
               {t("card.confirm.yes")}

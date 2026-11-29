@@ -6,7 +6,8 @@
     "analyze": "Canción analizada",
     "see": "Ver",
     "review": "Revisar",
-    "choosePhotos": "Elegir fotos"
+    "choosePhotos": "Elegir fotos",
+    "analyzeUnsynced": "Canción analizada, pero no se ha podido sincronizar la letra"
   },
   "saveFailed": "No se ha guardado el cambio: {{error}}",
   "history": {
