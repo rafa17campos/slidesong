@@ -1418,7 +1418,9 @@
     margin: 0 -8px 4px;
     padding: 6px 8px;
     font-size: var(--text-small);
-    flex-wrap: wrap;
+    /* one line, so the tiles' scroll margin always clears it */
+    white-space: nowrap;
+    min-width: 0;
     /* which part this is, and its dates, stay in sight while its shots scroll by */
     position: sticky;
     top: calc(var(--phead-h, 64px) + var(--bar-h, 0px));
@@ -1429,7 +1431,13 @@
   .xmode .grp-h {
     position: static;
   }
+  .grp-h > :not(.grp-days) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .grp-days {
+    flex: none;
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -2044,6 +2052,9 @@
     .grp-h {
       top: var(--phead-h, 120px);
     }
+    .grp-h .grp-time {
+      display: none;
+    }
     .tile {
       scroll-margin-top: calc(var(--phead-h, 120px) + 40px);
     }
@@ -2260,11 +2271,21 @@
     font-weight: 400;
     font-size: var(--text-caption);
   }
+  .chooser .opt .two-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .chooser .opt .two-lines .sub {
+    font-size: var(--text-caption);
+    font-weight: 400;
+    color: var(--color-muted);
+  }
   .chooser .margins {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 8px;
-    margin: 4px 0 8px;
+    margin: 6px 0 0;
     padding-left: 10px;
     font-size: var(--text-caption);
     color: var(--color-muted);

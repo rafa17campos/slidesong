@@ -397,7 +397,7 @@ export function StoryboardStep({
                   >
                     {sectionName(sec)}
                   </span>
-                  <span className="muted tnum">
+                  <span className="muted tnum grp-time">
                     {fmtTime(g.from)} – {fmtTime(g.to)}
                   </span>
                   <span className="subtle hide-mobile">

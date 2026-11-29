@@ -99,7 +99,7 @@ editor (un panel lateral en el ordenador, la pantalla entera en el móvil).
 
 **Cambiar foto (el selector)**
 - Busca (*playa, nieve, tarta…*) o pega un enlace de Immich.
-- **Fechas**: las de esta parte de la canción (de su primera a su última foto, con el margen que elijas antes y
+- **Fechas**: las de esta parte de la canción (de la primera a la última de sus otras fotos, con el margen que elijas antes y
   después), misma época, ± 2 semanas, ± 2 meses, cualquier fecha o el álbum del proyecto. **Personas**: quién tiene
   que salir; con varias, eliges si basta **Alguna** (lo normal) o tienen que salir **Todas**, en cada plano.
   **Ordenar por**: mejor para este plano, más bonitas, más cerca de la fecha, más recientes, más antiguas.

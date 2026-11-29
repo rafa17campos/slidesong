@@ -122,6 +122,7 @@
     "best": "★ Best"
   },
   "margin": {
+    "label": "This part's margin",
     "before": "Before",
     "after": "After",
     "none": "Nothing",

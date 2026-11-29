@@ -122,6 +122,7 @@
     "best": "★ La mejor"
   },
   "margin": {
+    "label": "Margen de esta parte",
     "before": "Antes",
     "after": "Después",
     "none": "Nada",

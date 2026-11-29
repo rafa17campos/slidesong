@@ -93,7 +93,7 @@ Every shot as a card, grouped by the parts of the song, with its line. Click (or
 
 **Change photo (the chooser)**
 - Search (*beach, snow, cake…*) or paste an Immich link.
-- **Dates**: this part's dates (from its first to its last photo, plus the margin you choose before and after),
+- **Dates**: this part's dates (from the first to the last of its other photos, plus the margin you choose before and after),
   around the same time, ± 2 weeks, ± 2 months, any date, or the project's album. **People**: who must be
   in it; with several, choose for that shot whether **Any** of them is enough (the default) or **All** must be.
   **Sort by**: best for this shot, best-looking, closest in date, newest, oldest.

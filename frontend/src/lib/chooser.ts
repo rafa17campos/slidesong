@@ -60,12 +60,13 @@ export const activeFilters = (s: Show) =>
 export type Days = "day" | "part" | "same" | "14" | "60" | "any" | "album";
 export const DAYS: { id: Days; value: number | null }[] = [
   { id: "day", value: 0 }, // second photo only
-  { id: "part", value: null }, // the days of this song part's photos, plus the margins
   { id: "same", value: 21 },
   { id: "14", value: 14 },
   { id: "60", value: 60 },
   { id: "any", value: null },
   { id: "album", value: -1 },
+  // the days of this song part's photos, plus the margins (last: its margins follow the list)
+  { id: "part", value: null },
 ];
 export const MARGINS = {
   none: {},

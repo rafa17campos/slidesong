@@ -15,7 +15,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { api, assetUrl } from "@/api/client";
@@ -155,9 +155,17 @@ function ChooserBody({
   const partners = usePartners(p.id, i, mode === "pair");
   const [daysSet, setDays] = useState<Days | null>(null);
   const noneThatDay = !!partners.data && !pairable(partners.data, p, i).length;
-  const days: Days = daysSet ?? (mode !== "pair" || noneThatDay ? "same" : "day");
-  // «This part»: from the first to the last photo of the song part, widened before and after as chosen
-  const part = group ? photoDays(p, group.slots) : null;
+  // «This part»: from the first to the last of the part's other photos (the one being replaced is often the stray
+  // one), widened before and after as chosen
+  const part = group
+    ? photoDays(
+        p,
+        group.slots.filter((k) => k !== i),
+      )
+    : null;
+  // the part may lose its photos while the chooser is open: then not «any date» (days: null), but the same time
+  const days: Days =
+    daysSet && (daysSet !== "part" || part) ? daysSet : mode !== "pair" || noneThatDay ? "same" : "day";
   const [before, setBefore] = useState<Margin>("none");
   const [after, setAfter] = useState<Margin>("none");
   // people named in the line join the filter («With Nico and Lía»), unless the user changes it; not for a second
@@ -354,36 +362,33 @@ function ChooserBody({
               (d.id !== "day" || mode === "pair") &&
               (d.id !== "part" || part),
           ).map((d) => (
-            <Fragment key={d.id}>
-              <button
-                type="button"
-                className="opt"
-                role="radio"
-                aria-checked={!unchosen && days === d.id}
-                onClick={() => (setDays(d.id), reset())}
-              >
-                <span className="radio" />
-                {daysLabel(d.id)}
-                {daysHint(d.id) && <span className="hint">{daysHint(d.id)}</span>}
-              </button>
-              {d.id === "part" && part && (
-                <p className="text-caption muted tnum" style={{ margin: "0 0 4px 36px" }}>
-                  {dayRange(part, "2-digit")}
-                </p>
+            <button
+              key={d.id}
+              type="button"
+              className="opt"
+              role="radio"
+              aria-checked={!unchosen && days === d.id}
+              onClick={() => (setDays(d.id), reset())}
+            >
+              <span className="radio" />
+              {d.id === "part" && part ? (
+                <span className="two-lines">
+                  {daysLabel(d.id)}
+                  <span className="sub tnum">{dayRange(part, "2-digit")}</span>
+                </span>
+              ) : (
+                daysLabel(d.id)
               )}
-              {d.id === "part" && range && !unchosen && (
-                <div className="margins">
-                  <MarginSelect
-                    label={t("margin.before")}
-                    value={before}
-                    set={(m) => (setBefore(m), reset())}
-                  />
-                  <MarginSelect label={t("margin.after")} value={after} set={(m) => (setAfter(m), reset())} />
-                </div>
-              )}
-            </Fragment>
+              {daysHint(d.id) && <span className="hint">{daysHint(d.id)}</span>}
+            </button>
           ))}
         </div>
+        {range && !unchosen && (
+          <div className="margins" role="group" aria-label={t("margin.label")}>
+            <MarginSelect label={t("margin.before")} value={before} set={(m) => (setBefore(m), reset())} />
+            <MarginSelect label={t("margin.after")} value={after} set={(m) => (setAfter(m), reset())} />
+          </div>
+        )}
       </div>
       <div>
         <h3 data-filter="people">{t("people.label")}</h3>
