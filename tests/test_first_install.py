@@ -1,3 +1,4 @@
+import os
 """What someone setting Slidesong up for the first time runs into: the data folder, Immich, the optional worker and
 a CLIP model other than the one asked for."""
 from datetime import datetime
@@ -6,18 +7,19 @@ import httpx
 import numpy as np
 import pytest
 
-from slidesong import app as A, immich, insight, suggest, translate
+from slidesong import immich, insight, suggest, translate
+from slidesong import api_system, store
 
 
 def test_a_data_folder_that_cannot_be_written_says_what_to_do(tmp_path, monkeypatch):
-    monkeypatch.setattr(A.os, "access", lambda path, mode: False)
+    monkeypatch.setattr(os, "access", lambda path, mode: False)
     with pytest.raises(SystemExit) as e:
-        A.make_data_folder(tmp_path / "data" / "projects")
+        store.make_data_folder(tmp_path / "data" / "projects")
     assert "chown" in str(e.value) and "PUID" in str(e.value)
     (tmp_path / "file").write_text("in the way")
     monkeypatch.undo()
     with pytest.raises(SystemExit):
-        A.make_data_folder(tmp_path / "file" / "projects")
+        store.make_data_folder(tmp_path / "file" / "projects")
 
 
 PHOTO = "11111111-1111-4111-8111-111111111111"
@@ -60,7 +62,7 @@ def _immich(monkeypatch, **changed):
 def test_why_immich_cannot_be_used(monkeypatch, paths, expected):
     _immich(monkeypatch, paths=paths)
     assert immich.problem() == expected
-    assert A.api_immich() == {"problem": expected}
+    assert api_system.api_immich() == {"problem": expected}
 
 
 def test_an_empty_library_and_no_albums_are_fine(monkeypatch):
@@ -142,7 +144,7 @@ def test_the_worker_is_only_mentioned_when_there_is_one(monkeypatch):
     from slidesong import insights, remote
     monkeypatch.setattr(remote, "URL", "")
     monkeypatch.setattr(insights, "URL", "")
-    assert A.api_worker()["configured"] is False and A.api_worker()["analysis"] is False
+    assert api_system.api_worker()["configured"] is False and api_system.api_worker()["analysis"] is False
     monkeypatch.setattr(insights, "URL", "http://other")
     monkeypatch.setattr(insights, "TOKEN", "t")
-    assert A.api_worker()["configured"] is False and A.api_worker()["analysis"] is True
+    assert api_system.api_worker()["configured"] is False and api_system.api_worker()["analysis"] is True

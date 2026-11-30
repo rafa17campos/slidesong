@@ -1,0 +1,445 @@
+"""Long work in the background, one job per project: analysing the song, suggesting photos (and analysing
+the project's photos on the GPU first), rendering, exporting; refitting what was learned."""
+import json
+import threading
+import time
+import traceback
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import HTTPException
+
+from . import analyze, clock, export, history, i18n, insights, immich, learn, lyrics_llm, own, remote, render, scores, suggest
+from . import config
+from .i18n import tr
+from . import media, planning, store
+
+
+LOCAL_NAME = config.env("LOCAL_NAME", "this server")  # shown in the UI when a job runs here
+
+
+def run_job(pid, name, fn):
+    with store.glock:
+        if pid in store.running:
+            raise HTTPException(409, tr("A job is already running: {job}", job=i18n.JOB_NAME.get(store.running[pid], store.running[pid])))
+        store.running[pid] = name
+
+    def set_job(**kw):
+        def f(p):
+            p.setdefault("jobs", {}).setdefault(name, {}).update(kw)
+        store.update(pid, f)
+
+    last = [0.0]
+    stop = store.cancels[pid] = threading.Event()
+
+    def progress(x):
+        if stop.is_set():  # every long step reports progress: that is where a cancel takes effect
+            raise remote.Cancelled()
+        if time.time() - last[0] > 1.0:
+            last[0] = time.time()
+            set_job(progress=round(float(x), 3))
+
+    # where it runs: a machine name, on the GPU worker or here, and whether it is waiting for that worker
+    progress.where = lambda w, remote=False, waiting=False: set_job(where=w, remote=remote, waiting=waiting)
+
+    def check(_=None):
+        if stop.is_set():
+            raise remote.Cancelled()
+    progress.check = check
+
+    def target():
+        set_job(state="running", progress=0, error=None, where=None, remote=None, waiting=False, started=clock.now())
+        try:
+            fn(progress)
+            if stop.is_set():
+                raise remote.Cancelled()
+            set_job(state="done", progress=1, finished=clock.now())
+        except remote.Cancelled:
+            set_job(state="cancelled", error=None, finished=clock.now())
+        except Exception as e:
+            traceback.print_exc()
+            set_job(state="error", error=str(e))
+        finally:
+            with store.glock:
+                store.running.pop(pid, None)
+                store.cancels.pop(pid, None)
+
+    i18n.thread(target, daemon=True).start()
+
+
+def job_analyze(pid):
+    def fn(progress):
+        p = store.load(pid)
+        song = store.PROJECTS / pid / p["song"]["file"]
+        lines = analyze.clean_lyrics(p.get("lyrics", ""))
+        lang = suggest.lyrics_language(p)  # None: Whisper detects it
+        dur = analyze.duration(song)
+        tempo, bt = analyze.beats(song)
+        progress(0.1)
+        words = []
+        if lines:
+            words = None
+            sub = lambda x: progress(0.1 + 0.85 * x)
+            if remote.wait_free(progress):
+                progress.where(remote.NAME, True)
+                try:
+                    words = remote.transcribe(song, lines, sub, lang)
+                except remote.WorkerGone:
+                    words = None
+            if words is None:
+                progress.where(LOCAL_NAME, False)
+                words = analyze.transcribe(song, lines, sub, lang)
+        al = analyze.align(lines, words, dur) if lines else []
+
+        feats = analyze.audio_features(song, bt)
+        for line, sec in zip(al, analyze.lyric_sections(p.get("lyrics", ""))):
+            line["section"] = sec
+        if p.get("source") != "own":  # what a photo of each line would show: only to choose among photos
+            for line, ai in zip(al, lyrics_llm.annotate([l["text"] for l in al], p.get("title", ""),
+                                                        p.get("people") or [], lang)):
+                line["ai"] = ai
+
+        def f(p):
+            p["song"].update(duration=dur, tempo=tempo, beats=bt, words=words, features=feats)
+            p["lines"] = al
+            p["transition_overrides"] = {}
+            new = analyze.plan_slots(dur, bt, al, p.get("pace", "normal"))
+            # keep the photos (and pins) already chosen, also those of before a new MP3 was uploaded
+            analyze.carry_over(p.get("slots") or p.get("slots_kept") or [], new)
+            p.pop("slots_kept", None)
+            p["slots"] = new
+            if p.get("source") == "own":
+                own.spread(p)
+        store.update(pid, f)
+        history.clear(store.PROJECTS / pid)  # older shots do not fit the new analysis
+    return fn
+
+
+SCORE_LIMIT = int(config.env("SCORE_LIMIT", "3000"))  # max new photos scored per suggestion
+
+
+def score_missing(asset_ids, progress=None):
+    """Compute and store GPU quality scores for the given photos that do not have them yet (best first)."""
+    if insights.pull(asset_ids) == 0:  # another app keeps them and has them all
+        return 0
+    w = remote.available() or {}
+    scores.use_scorer(w.get("scorer_info"))  # a different scorer on the worker: its photos get scored again
+    todo = scores.missing(asset_ids)[:SCORE_LIMIT]
+    if not todo or not w.get("scorer"):
+        tag_missing(asset_ids, progress)
+        return 0
+    immich.faces(todo)  # fills the face cache; a photo Immich did not answer for goes without "faces" so
+    # the worker looks them up itself (with "faces": [] the record would claim the photo has none)
+    items = [{"id": a, **({"faces": [{"box": f["box"], "name": f.get("person") or "", "person_id": f.get("person_id")}
+                                     for f in immich._faces_cache[a]]} if a in immich._faces_cache else {})}
+             for a in todo]
+    done = 0
+    for k in range(0, len(items), 500):
+        chunk = items[k:k + 500]
+        try:
+            recs = remote.score(chunk, lambda x: progress and progress((k + x * len(chunk)) / len(items)))
+        except remote.WorkerGone as e:
+            print("scorer:", e)
+            break
+        scores.put(recs)
+        done += len(recs)
+    tag_missing(asset_ids, progress)
+    return done
+
+
+def tag_missing(asset_ids, progress=None):
+    """RAM++ tags for scored photos that do not have them yet (best first)."""
+    todo = scores.untagged(asset_ids)[:SCORE_LIMIT]
+    if not todo or not (remote.available() or {}).get("tagger"):
+        return 0
+    for k in range(0, len(todo), 500):
+        chunk = [{"id": a} for a in todo[k:k + 500]]
+        try:
+            scores.add_tags(remote.tag(chunk, lambda x: progress and progress((k + x * len(chunk)) / len(todo))))
+        except remote.WorkerGone as e:
+            print("tagger:", e)
+            break
+    return len(todo)
+
+
+POOL_KEYS = ("people", "date_from", "date_to", "album_id", "videos")
+SUGGEST_KEYS = POOL_KEYS + ("theme", "order", "flex_days", "learned", "shirtless", "avoid", "tuning", "lyrics_lang")
+prep = {}  # pid -> {"state", "total", "done", "error", "again"} (in memory; the results live in scores.sqlite)
+prep_lock = threading.Lock()
+
+
+def pool_ids(p):
+    """Every photo/video the project's filters select (not only one per burst), minus the excluded ones."""
+    if p.get("source") == "own":
+        return []
+    if not (p.get("people") or p.get("date_from") or p.get("date_to") or p.get("album_id")):
+        return []  # no filter yet: that would be the whole library
+    ids, _, _, _ = immich.candidates(p.get("people") or [], p.get("date_from"), p.get("date_to"),
+                                     videos=(p.get("videos") or "some") != "off")
+    album = [a for a in immich.album_assets(p["album_id"])] if p.get("album_id") else []
+    excluded = set(p.get("excluded", []))
+    return [a for a in dict.fromkeys(list(ids) + album) if a not in excluded]
+
+
+def _analyzed(ids):
+    have = scores.get(ids)
+    return sum(1 for a in ids if "tags" in (have.get(a) or {}))
+
+
+def prepare_pool(pid):
+    """Quality scores + RAM++ tags for the whole pool, in chunks; waits while the worker is busy. With another app
+    keeping them (insights.py), from there first; what it lacks, with this app's own worker."""
+    st = prep[pid]
+    ids = pool_ids(store.load(pid))
+    st.update(total=len(ids), done=_analyzed(ids), error=None)
+    if insights.configured():  # what the other app has; the rest the usual way, right away
+        if insights.pull(ids) == 0:
+            st["done"] = _analyzed(ids)
+            return
+        st["done"] = _analyzed(ids)
+    waited = 0
+    k = 0
+    while k < len(ids):
+        chunk = ids[k:k + 500]
+        have = scores.get(chunk)
+        if all("tags" in (have.get(a) or {}) for a in chunk):
+            k += 500
+            continue
+        w = remote.available()
+        if not (w or {}).get("tagger"):
+            if waited > 600:  # worker off (or busy) for 10 min: leave the rest for the next suggestion
+                st["error"] = "no GPU worker"
+                return
+            time.sleep(15)
+            waited += 15
+            continue
+        waited = 0
+        immich.faces([a for a in chunk if a not in have])  # face boxes for the scorer
+        score_missing(chunk)
+        st["done"] = _analyzed(ids)
+        k += 500
+
+
+def start_prepare(pid):
+    with prep_lock:
+        st = prep.get(pid)
+        if st and st["state"] == "running":
+            st["again"] = True  # filters changed while running: go over the new pool afterwards
+            return
+        prep[pid] = {"state": "running", "total": 0, "done": 0, "error": None, "again": False}
+
+    def target():
+        while True:
+            try:
+                prepare_pool(pid)
+            except Exception as e:
+                traceback.print_exc()
+                prep[pid]["error"] = str(e)
+            with prep_lock:
+                if not prep[pid].pop("again", False):
+                    prep[pid]["state"] = "done"
+                    return
+                prep[pid]["again"] = False
+    i18n.thread(target, daemon=True).start()
+
+
+def wait_prepare(pid):
+    while (prep.get(pid) or {}).get("state") == "running":
+        if store.cancels.get(pid) and store.cancels[pid].is_set():
+            raise remote.Cancelled()
+        time.sleep(2)
+
+
+def ensure_lyrics_ai(pid):
+    """Older projects: understand the lyrics once (translation + photo description per line)."""
+    p = store.load(pid)
+    lines = p.get("lines") or []
+    if lines and not all(l.get("ai") for l in lines):
+        ai = lyrics_llm.annotate([l["text"] for l in lines], p.get("title", ""), p.get("people") or [],
+                                 suggest.lyrics_language(p))
+
+        def f(q):
+            for line, a in zip(q.get("lines") or [], ai):
+                line["ai"] = a
+        store.update(pid, f)
+
+
+def job_suggest(pid):
+    def fn(progress):
+        if store.load(pid).get("source") == "own":  # nothing to choose from: the images take turns
+            store.update(pid, lambda p: own.spread(p, again=True), undo="spread the images", job=True)
+            return
+        ensure_lyrics_ai(pid)
+        if remote.available():  # analyze the whole pool first (only what is new; usually already done)
+            start_prepare(pid)
+            wait_prepare(pid)
+        with store.lock(pid):
+            p = store.load(pid)
+        if remote.available():
+            progress.where(remote.NAME, True)
+        # suggest with the weights there are; relearning (~80 s) runs afterwards, in the background
+        suggest.suggest(p, progress, score_missing)
+        chosen = [s["asset"] for s in p["slots"] if s.get("asset")]
+        meta = immich.asset_meta(chosen, p.get("people"))
+        for a in {a for s in p["slots"] for a in s.get("alts", [])} - set(meta):
+            inf = immich._info.get(a)
+            if inf:  # alternatives: no faces (fetched if they end up being used)
+                meta[a] = {"id": a, "date": inf["date"], "fav": inf["fav"], "name": inf["name"], "w": inf["w"], "h": inf["h"],
+                           "video": inf.get("type") == "VIDEO", "duration": inf.get("duration") or 0.0}
+
+        def f(q):
+            q["slots"] = p["slots"]
+            q["vectors"] = p.get("vectors")
+            # what this suggestion was made with: the page says which settings changed since (apply on re-suggest)
+            q["suggested_with"] = {k: p.get(k) for k in SUGGEST_KEYS}
+            q.setdefault("assets", {}).update(meta)
+        media.warm_clips(store.update(pid, f, undo="suggest the photos", job=True))
+        relearn_later()
+    return fn
+
+
+def own_files(asset_ids):
+    return [f for a in sorted(asset_ids) if (f := own.path(a))]
+
+
+def worker_takes(health, images):
+    """A worker with older code would not find the project's own images: then the video is made here."""
+    return bool(health) and (not images or bool(health.get("own_images")))
+
+
+def job_render(pid, quality):
+    def fn(progress):
+        p = planning.ensure_plan(pid)
+        rev = p.get("edit_rev", 0)  # the edits this video includes
+        vhash = planning.video_hash(p)
+        d = store.PROJECTS / pid
+        (d / "renders").mkdir(exist_ok=True)
+        size = render.SIZES[quality]
+        missing = [s["asset"] for s in p["slots"] if s.get("asset") and "faces" not in p.get("assets", {}).get(s["asset"], {})]
+        if missing:
+            p.setdefault("assets", {}).update(immich.asset_meta(missing, p.get("people")))
+        name = f"{datetime.now():%Y%m%d-%H%M%S}-{quality}.mp4"
+        out = d / "renders" / name
+        done = False
+        used = {s["asset"] for s in p["slots"] if s.get("asset")}
+        used |= {sh["pair"] for sh in p["plan"].get("shots", []) if sh.get("pair")}
+        images = own_files(used)
+        if worker_takes(remote.wait_free(progress), images):
+            progress.where(remote.NAME, True)
+            light = {"title_overlay": p.get("title_overlay"), "song": {"duration": p["song"]["duration"]},
+                     "subs": planning.subtitle_lines(p),
+                     "slots": p["slots"], "plan": p["plan"],
+                     "assets": {a: m for a, m in p["assets"].items() if a in used}}
+            try:
+                remote.render(light, d / p["song"]["file"], out, quality, progress, images)
+                done = True
+            except remote.WorkerGone as e:
+                print("worker:", e, "-> rendering locally")
+        if not done:
+            progress.where(LOCAL_NAME, False)
+            render.render({**p, "subs": planning.subtitle_lines(p)}, p["assets"], d / p["song"]["file"], out, size, progress,
+                          use_original=quality.startswith("final"),
+                          fps=render.FINAL_FPS if quality.startswith("final") else render.FPS)
+
+        if quality.startswith("final"):
+            try:
+                learn.log_accepted(p)  # the version that was rendered, not what was edited meanwhile
+            except Exception as e:
+                print("feedback log failed:", e)
+
+        def f(q):
+            q.setdefault("renders", []).insert(0, {"file": name, "quality": quality, "rev": rev, "vhash": vhash,
+                                                   "created": clock.now(),
+                                                   "size": out.stat().st_size if out.exists() else None})
+        store.update(pid, f)
+    return fn
+
+
+def _export_photo(aid, info, n):
+    """(file name, bytes) of a shot's original photo for the export; HEIC becomes JPEG (editors choke on it)."""
+    got = immich.fetch(aid, "original")
+    if not got:
+        return None
+    name = Path((info or {}).get("name") or f"{aid}.jpg")
+    data = got[0]
+    if name.suffix.lower() in (".heic", ".heif", ".avif"):
+        import io
+        buf = io.BytesIO()
+        im = render._open(data)
+        icc = im.info.get("icc_profile")
+        # editors choke on HEIC: near-lossless JPEG, full colour resolution, same colour profile
+        im.convert("RGB").save(buf, "JPEG", quality=97, subsampling=0, icc_profile=icc) if icc else \
+            im.convert("RGB").save(buf, "JPEG", quality=97, subsampling=0)
+        data, name = buf.getvalue(), name.with_suffix(".jpg")
+    return f"shot_{n:03d}_{name.name}", data
+
+
+def job_export(pid):
+    def fn(progress):
+        import tempfile
+        import zipfile
+        p = planning.ensure_plan(pid)
+        d = store.PROJECTS / pid
+        (d / "exports").mkdir(exist_ok=True)
+        missing = [s["asset"] for s in p["slots"] if s.get("asset") and "faces" not in p.get("assets", {}).get(s["asset"], {})]
+        if missing:
+            p.setdefault("assets", {}).update(immich.asset_meta(missing, p.get("people")))
+        used = {s["asset"] for s in p["slots"] if s.get("asset")}
+        used |= {sh["pair"] for sh in p["plan"].get("shots", []) if sh.get("pair")}
+        with tempfile.TemporaryDirectory(dir=d / "exports") as tmp:
+            tmp = Path(tmp)
+            clips = None
+            images = own_files(used)
+            if worker_takes(remote.wait_free(progress), images):
+                progress.where(remote.NAME, True)
+                light = {"song": {"duration": p["song"]["duration"]}, "slots": p["slots"], "plan": p["plan"],
+                         "assets": {a: m for a, m in p["assets"].items() if a in used}}
+                try:
+                    remote.clips(light, tmp / "clips.zip", lambda x: progress(0.85 * x), images)
+                    with zipfile.ZipFile(tmp / "clips.zip") as z:
+                        z.extractall(tmp / "clips")
+                    clips = json.loads((tmp / "clips" / "clips.json").read_text())
+                except remote.WorkerGone as e:
+                    print("worker:", e, "-> rendering the clips locally")
+            if clips is None:
+                progress.where(LOCAL_NAME, False)
+                clips = render.render_clips(p, p["assets"], tmp / "clips", (1920, 1080), lambda x: progress(0.85 * x))
+            photos = []
+            for n, s in enumerate(p["slots"], 1):
+                a = s.get("asset")
+                if a and not (p["assets"].get(a) or {}).get("video"):
+                    got = _export_photo(a, immich._info_one(a), n)
+                    if got:
+                        photos.append(got)
+            progress(0.95)
+            name = f"{datetime.now():%Y%m%d-%H%M%S}-editable.zip"
+            export.write_package(d / "exports" / name, p, tmp / "clips", clips, d / p["song"]["file"], photos,
+                                 p.get("title") or "Slidesong", planning.subtitle_lines(p))
+
+        def f(q):
+            q.setdefault("exports", []).insert(0, {"file": name, "created": clock.now(),
+                                                   "size": (d / "exports" / name).stat().st_size})
+        store.update(pid, f)
+    return fn
+
+
+learning_lock = threading.Lock()
+learning_prefs_lock = threading.Lock()  # tuning.json: levels and removed corrections
+
+
+def relearn_later(force=False):
+    """Refit the suggestion weights in the background when there are new corrections (never blocks a job)."""
+    if not force and learn.corrections() == learn.status().get("corrections", -1) \
+            and (learn.DATA / "learning.json").exists():
+        return
+
+    def run():
+        if not learning_lock.acquire(blocking=False):
+            return  # already learning
+        try:
+            learn.learn(store.all_projects())
+        except Exception as e:
+            print("learning failed:", e)
+        finally:
+            learning_lock.release()
+    threading.Thread(target=run, daemon=True).start()

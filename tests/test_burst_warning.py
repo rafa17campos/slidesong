@@ -4,21 +4,22 @@ import json
 from fastapi.testclient import TestClient
 
 from slidesong import app as A, i18n, immich, scores, suggest
+from slidesong import store, views
 
 
 def test_the_warning_is_in_the_language_of_the_page():
     i18n.use("es")
     try:
         both = suggest.sensitive(["swimwear", "shirtless"])
-        assert A._why([{"why": [], "sensitive": both}])[0]["sensitive"] == "sin camiseta / en bañador"
+        assert views._why([{"why": [], "sensitive": both}])[0]["sensitive"] == "sin camiseta / en bañador"
         assert i18n.localize("⚠️ " + both) == "⚠️ sin camiseta / en bañador"  # the shot's stored «why» chip
-        assert A._why([{"sensitive": None}])[0]["sensitive"] is None
+        assert views._why([{"sensitive": None}])[0]["sensitive"] is None
     finally:
         i18n.use("en")
 
 
 def test_the_burst_says_which_photos_are_sensitive(tmp_path, monkeypatch):
-    monkeypatch.setattr(A, "PROJECTS", tmp_path)
+    monkeypatch.setattr(store, "PROJECTS", tmp_path)
     monkeypatch.setattr(scores, "DB", tmp_path / "scores.sqlite")
     monkeypatch.setattr(scores, "ACTIVE", tmp_path / "scorer.json")
     monkeypatch.setattr(scores, "_active", {"mtime": None, "info": scores.REFERENCE})

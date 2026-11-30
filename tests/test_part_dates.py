@@ -1,7 +1,7 @@
 """Searching between two days («this part's dates»): the days are the photos' local ones, both included."""
 import pytest
 
-from slidesong import suggest
+from slidesong import immich, store, suggest
 
 
 def test_the_range_asked_to_immich_has_a_day_more_on_each_side():
@@ -32,14 +32,14 @@ def api(monkeypatch):
     from fastapi.testclient import TestClient
     from slidesong import app as A
     project = {"id": "p", "slots": [{"asset": "a"}], "assets": {}, "excluded": [], "people": []}
-    monkeypatch.setattr(A, "load", lambda pid: project)
+    monkeypatch.setattr(store, "load", lambda pid: project)
     return A, TestClient(A.app)
 
 
 def test_options_get_the_days(api, monkeypatch):
     A, c = api
     got = {}
-    monkeypatch.setattr(A.suggest, "options_for_slot", lambda p, i, *a, **k: got.update(k) or [])
+    monkeypatch.setattr(suggest, "options_for_slot", lambda p, i, *a, **k: got.update(k) or [])
     assert c.post("/api/projects/p/slots/0/options", json={"date_from": "2024-03-01", "date_to": "2024-05-12"}).json() == []
     assert got["between"] == ("2024-03-01", "2024-05-12")
     assert got["order_by"] == "near"
@@ -56,8 +56,8 @@ def test_search_asks_a_day_more_and_keeps_only_those_days(api, monkeypatch):
     def search(q, people, d_from, d_to, **k):
         asked.update(range=(d_from, d_to))
         return ["before", "in", "after"]
-    monkeypatch.setattr(A.immich, "search", search)
-    monkeypatch.setattr(A.immich, "_info", {"before": {"date": "2024-02-29T23:00:00.000Z"},
+    monkeypatch.setattr(immich, "search", search)
+    monkeypatch.setattr(immich, "_info", {"before": {"date": "2024-02-29T23:00:00.000Z"},
                                              "in": {"date": "2024-03-01T00:30:00.000Z"},
                                              "after": {"date": "2024-05-13T08:00:00.000Z"}})
     r = c.get("/api/projects/p/search", params={"q": "playa", "date_from": "2024-03-01", "date_to": "2024-05-12"})
@@ -73,8 +73,8 @@ def test_search_sorted_by_date_asks_for_more_matches(api, monkeypatch):
     def search(q, people, d_from, d_to, limit, **k):
         asked["limit"] = limit
         return [f"a{n}" for n in range(limit)]
-    monkeypatch.setattr(A.immich, "search", search)
-    monkeypatch.setattr(A.immich, "_info", {})
+    monkeypatch.setattr(immich, "search", search)
+    monkeypatch.setattr(immich, "_info", {})
     assert len(c.get("/api/projects/p/search", params={"q": "playa"}).json()) == 60
     assert len(c.get("/api/projects/p/search", params={"q": "playa", "size": 200}).json()) == 200
     assert asked["limit"] == 200

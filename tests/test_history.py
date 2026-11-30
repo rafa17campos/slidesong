@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from slidesong import planning, remote, store
 
 from slidesong import history, learn
 
@@ -48,9 +49,9 @@ def test_new_edit_clears_redo(tmp_path):
 def client(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from slidesong import app as A
-    monkeypatch.setattr(A, "PROJECTS", tmp_path)
-    monkeypatch.setattr(A, "ensure_plan", lambda pid: {**A.load(pid), "plan": {"shots": [], "boundaries": []}})
-    monkeypatch.setattr(A.remote, "available", lambda: None)
+    monkeypatch.setattr(store, "PROJECTS", tmp_path)
+    monkeypatch.setattr(planning, "ensure_plan", lambda pid: {**store.load(pid), "plan": {"shots": [], "boundaries": []}})
+    monkeypatch.setattr(remote, "available", lambda: None)
     monkeypatch.setattr(learn, "log", lambda *a, **k: None)
     return TestClient(A.app)
 

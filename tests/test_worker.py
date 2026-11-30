@@ -2,6 +2,7 @@ import importlib
 import json
 
 import pytest
+from slidesong import jobs, remote
 
 
 @pytest.fixture
@@ -159,7 +160,7 @@ def test_script_warnings_reach_the_worker_log(worker, monkeypatch, tmp_path, cap
 
 
 def test_slidesong_sends_the_person_ids_and_leaves_unknown_faces_to_the_worker(monkeypatch):
-    from slidesong import app as A, immich, insights, scores
+    from slidesong import immich, insights, scores
     pid = "1c0d9a7e-5b8f-4a2e-9d3c-7f6e5d4c3b2a"
     faces = {"a": [{"boundingBoxX1": 0, "boundingBoxY1": 0, "boundingBoxX2": 50, "boundingBoxY2": 50,
                     "imageWidth": 100, "imageHeight": 100, "person": {"name": "Nico", "id": pid}},
@@ -175,14 +176,14 @@ def test_slidesong_sends_the_person_ids_and_leaves_unknown_faces_to_the_worker(m
     for a in ("a", "b"):
         immich._faces_cache.pop(a, None)
     monkeypatch.setattr(insights, "pull", lambda ids: None)
-    monkeypatch.setattr(A.remote, "available", lambda: {"scorer": True})
-    monkeypatch.setattr(A.remote, "score", lambda items, progress=None: sent.extend(items) or [])
+    monkeypatch.setattr(remote, "available", lambda: {"scorer": True})
+    monkeypatch.setattr(remote, "score", lambda items, progress=None: sent.extend(items) or [])
     monkeypatch.setattr(scores, "use_scorer", lambda info: None)
     monkeypatch.setattr(scores, "missing", lambda ids: list(ids))
     monkeypatch.setattr(scores, "put", lambda recs: None)
-    monkeypatch.setattr(A, "tag_missing", lambda *a, **k: 0)
+    monkeypatch.setattr(jobs, "tag_missing", lambda *a, **k: 0)
     try:
-        A.score_missing(["a", "b"])
+        jobs.score_missing(["a", "b"])
     finally:
         for a in ("a", "b"):
             immich._faces_cache.pop(a, None)

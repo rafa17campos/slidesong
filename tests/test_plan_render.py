@@ -1,3 +1,4 @@
+from slidesong import store
 import numpy as np
 
 from slidesong import plan, render
@@ -62,15 +63,15 @@ def test_every_transition_composes_any_direction():
 
 
 def test_subtitles_choice_and_timing():
-    from slidesong import app
+    from slidesong import planning
     p = {"subtitles": "some", "song": {"duration": 20}, "lines": [
         {"text": "uno", "start": 1.0, "end": 2.0, "sub": True}, {"text": "dos", "start": 2.2, "end": 4.0},
         {"text": "tres", "start": 5.0, "end": 6.0, "sub": True}]}
-    s = app.subtitle_lines(p)
+    s = planning.subtitle_lines(p)
     assert [x["text"] for x in s] == ["uno", "tres"]
     assert s[0]["end"] <= 2.2 - 0.05 + 1e-9  # never over the next line
-    assert len(app.subtitle_lines({**p, "subtitles": "all"})) == 3
-    assert app.subtitle_lines({**p, "subtitles": "off"}) == []
+    assert len(planning.subtitle_lines({**p, "subtitles": "all"})) == 3
+    assert planning.subtitle_lines({**p, "subtitles": "off"}) == []
 
 
 def test_subtitle_overlay_wraps_long_lines():
@@ -269,14 +270,14 @@ def test_moves_never_pixelate_the_original():
 def test_exchange_moves_photo_choices(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
     from slidesong import app as A, learn
-    monkeypatch.setattr(A, "PROJECTS", tmp_path)
+    monkeypatch.setattr(store, "PROJECTS", tmp_path)
     monkeypatch.setattr(learn, "log", lambda *a, **k: None)
     pid = "proj1"  # (ids are 3+ chars)
     (tmp_path / pid).mkdir()
     proj = {"id": pid, "slots": [{"asset": "a", "lyric": "uno", "start": 0, "end": 3, "clip_start": 2.0},
                                  {"asset": "b", "lyric": "dos", "start": 3, "end": 6, "locked": True}],
             "shot_overrides": {"0": "tilt"}, "move": {"1": 0.5}, "transition_overrides": {"0": "fade"}}
-    A.save(proj)
+    store.save(proj)
     resp = TestClient(A.app).post(f"/api/projects/{pid}/exchange", json={"a": 0, "b": 1})
     assert resp.status_code == 200, resp.text
     r = resp.json()

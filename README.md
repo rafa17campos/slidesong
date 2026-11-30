@@ -201,6 +201,10 @@ from an older Slidesong are brought up to date when it starts; one saved by a ne
   `slidesong/i18n.py` with `slidesong/languages/`).
 
 ### How it works
+- **Server layout**: `app.py` puts the request path together and includes the API modules (`api_projects.py`,
+  `api_shots.py`, `api_learning.py`, `api_system.py`, `api_images.py`, `api_media.py`); they work through
+  `store.py` (projects on disk, one edit at a time), `jobs.py` (background work), `planning.py` (the edit plan and
+  what derives from it) and `views.py` (a project as the page gets it); `web.py` serves the interface.
 - **Song** (`analyze.py`): beats and audio features with librosa, lyrics aligned with faster-whisper, shots planned
   from the pace and the song's sections (Suno tags like `[Chorus – Energetic…]`).
 - **Photos** (`suggest.py`, `lexicon.py`): candidates from Immich, the best of each burst, scored per shot (quality

@@ -1,5 +1,5 @@
 """«Join with the one before»: a shot that lengthens the photo of the shot before it."""
-from slidesong import app as A
+from slidesong import planning, store, suggest
 from slidesong import immich, plan
 
 from test_history import _project, client  # noqa: F401  (fixture)
@@ -48,12 +48,12 @@ def test_join_and_split_through_the_api(tmp_path, client):  # noqa: F811
     assert client.get(f"/api/projects/{pid}").json()["history"]["undo"] == "join shot 3 with the one before"
     r = client.post(url.format(1), json={"on": False}).json()  # split at 2: shot 3 stays with it
     assert r["slots"][1]["asset"] == P[1] and not r["slots"][1].get("join") and r["slots"][2]["join"]
-    assert A.load(pid)["slots"][2]["alts"][0] == P[2]
+    assert store.load(pid)["slots"][2]["alts"][0] == P[2]
 
 
 def _known(monkeypatch):  # photos set by hand: Immich knows them, without bursts
     monkeypatch.setattr(immich, "asset_meta", lambda ids, people=None: {a: {} for a in ids})
-    monkeypatch.setattr(A.suggest, "burst_for", lambda p, a: None)
+    monkeypatch.setattr(suggest, "burst_for", lambda p, a: None)
 
 
 def test_split_does_not_take_a_photo_used_meanwhile(tmp_path, client, monkeypatch):  # noqa: F811
@@ -85,9 +85,9 @@ def test_a_photo_set_by_hand_splits_the_shot(tmp_path, client, monkeypatch):  # 
 def test_video_hash_sees_the_join():
     s = _slots(2)
     s[1]["asset"] = None
-    before = A.video_hash({"slots": s})
+    before = planning.video_hash({"slots": s})
     s[1]["join"] = True
-    assert A.video_hash({"slots": s}) != before
+    assert planning.video_hash({"slots": s}) != before
 
 
 def test_other_actions_refused_on_a_joined_shot(tmp_path, client):  # noqa: F811
@@ -95,7 +95,7 @@ def test_other_actions_refused_on_a_joined_shot(tmp_path, client):  # noqa: F811
     client.post(f"/api/projects/{pid}/slots/1/join", json={"on": True})
     for action in ("reject", "lock", "unlock", "clip"):
         assert client.post(f"/api/projects/{pid}/slots/1", json={"action": action}).status_code == 409
-    assert A.load(pid)["slots"][1]["asset"] is None
+    assert store.load(pid)["slots"][1]["asset"] is None
 
 
 def test_own_split_avoids_the_image_on_screen_before(tmp_path, client):  # noqa: F811

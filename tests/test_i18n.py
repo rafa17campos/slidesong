@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from slidesong import planning, store
 
 from slidesong import i18n
 
@@ -59,8 +60,8 @@ def test_interface_languages_come_from_the_language_modules():
 def test_the_api_answers_in_the_language_asked(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from slidesong import app as A, learn
-    monkeypatch.setattr(A, "PROJECTS", tmp_path)
-    monkeypatch.setattr(A, "ensure_plan", lambda pid: {**A.load(pid), "plan": {"shots": [], "boundaries": []}})
+    monkeypatch.setattr(store, "PROJECTS", tmp_path)
+    monkeypatch.setattr(planning, "ensure_plan", lambda pid: {**store.load(pid), "plan": {"shots": [], "boundaries": []}})
     monkeypatch.setattr(learn, "log", lambda *a, **k: None)
     (tmp_path / "proj1").mkdir()
     (tmp_path / "proj1" / "project.json").write_text(json.dumps({
@@ -84,7 +85,7 @@ def test_the_api_answers_in_the_language_asked(tmp_path, monkeypatch):
 def test_old_host_names_redirect(monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from slidesong.app import HostRedirects
+    from slidesong.web import HostRedirects
     inner = FastAPI()
     inner.get("/x")(lambda: {"ok": True})
     inner.add_middleware(HostRedirects, redirects={"old.example.com": "new.example.com"})
