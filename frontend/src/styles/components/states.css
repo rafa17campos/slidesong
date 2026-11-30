@@ -1,0 +1,113 @@
+/* Disabled and read-only states, the frozen-project bar, toasts on phones: after the pages, so they win over them. */
+@layer components {
+  .menu button[disabled] {
+    opacity: 0.45;
+    cursor: default;
+  }
+  label.btn[aria-disabled="true"] {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+  .pg-photos .rcard .badge.rec {
+    right: 10px;
+  }
+}
+
+@layer components {
+  .frozen-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 20px;
+    background: var(--color-sunken);
+    border-bottom: 1px solid var(--color-line);
+    font-size: var(--text-small);
+    color: var(--color-ink-2);
+  }
+  .frozen-bar > .ico {
+    color: var(--color-muted);
+  }
+  .version-of {
+    padding: 8px 20px 0;
+    max-width: 1280px;
+    margin: 0 auto;
+  }
+  fieldset.ro {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+  }
+  @media (max-width: 1023px) {
+    .frozen-bar {
+      padding: 8px 12px;
+    }
+    .version-of {
+      padding: 8px 12px 0;
+    }
+  }
+}
+
+@layer components {
+  /* phones: full width with a gutter (long texts wrap instead of running off the screen), thumb-sized buttons */
+  @media (max-width: 640px) {
+    .toast {
+      left: 16px;
+      right: 16px;
+      transform: none;
+      bottom: calc(16px + env(safe-area-inset-bottom));
+    }
+    .toast > span {
+      flex: 1;
+      min-width: 0;
+    }
+    .toast .btn,
+    .toast .icon-btn {
+      min-height: 44px;
+      min-width: 44px;
+    }
+  }
+  /* phones: above the shot sheet's action bar, never over «Don't use» / «Pin» */
+  body:has(.sheet .sheet-bar) .toast {
+    bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+}
+
+@layer components {
+  .fl.rev {
+    background: var(--color-onphoto);
+    color: var(--color-onphoto-ink);
+    opacity: 0.6;
+  }
+}
+
+@layer components {
+  /* read-only (blocked project, or a job rewriting the shots): what cannot be used must not look usable */
+  fieldset.ro:disabled :is(button, select, input, textarea, label.lookbtn) {
+    cursor: default;
+    opacity: 0.55;
+  }
+  fieldset.ro:disabled .burst .b .photo {
+    filter: saturate(0.6);
+  }
+  @media (max-width: 1023px) {
+    .filters .btn.warning {
+      order: -1;
+    } /* «Review warnings» first in the scrolling row */
+    .filters .seg button {
+      white-space: nowrap;
+    }
+  }
+  .grp-empty {
+    margin: 32px 0;
+    text-align: center;
+    color: var(--color-muted);
+  }
+}
+
+@layer components {
+  .insp-head .tnum,
+  .insp-head h2 {
+    white-space: nowrap;
+  }
+}

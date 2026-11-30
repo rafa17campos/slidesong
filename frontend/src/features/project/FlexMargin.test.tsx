@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 
-import { FlexMargin } from "./PhotosStep";
+import { FlexMargin } from "./FlexMargin";
 
 function Harness({ start, saved }: { start: number; saved: number[] }) {
   const [v, setV] = useState(start);

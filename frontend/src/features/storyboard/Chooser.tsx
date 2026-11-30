@@ -4,8 +4,6 @@ import {
   Calendar,
   ChevronDown,
   ExternalLink,
-  Film,
-  Info,
   ListFilter,
   Plus,
   Search,
@@ -15,10 +13,9 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent } from "react";
+import { useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
-
-import { api, assetUrl } from "@/api/client";
+import { api } from "@/api/client";
 import { useConfig, usePeople } from "@/api/queries";
 import { useUndoToast } from "@/hooks/useUndoToast";
 import type { Candidate, Project } from "@/api/types";
@@ -43,19 +40,19 @@ import {
   type Show,
   type Sort,
 } from "@/lib/chooser";
-import { dayRange, photoDate } from "@/lib/format";
-import { useSensitiveAsk } from "./useSensitiveAsk";
-import { isQualityWarning, SECTION_COLOR, sectionName } from "@/lib/names";
+import { dayRange } from "@/lib/format";
+import { SECTION_COLOR, sectionName } from "@/lib/names";
 import { radioKeys } from "@/lib/radio";
 import { fmtTime, photoDays, shiftDay, type Group } from "@/lib/storyboard";
+import { immichIdFrom, usePartners, useShotActions } from "./actions";
 
-import { immichIdFrom, useBurst, usePartners, useShotActions } from "./actions";
+import { BurstNow } from "./BurstNow";
+import { MarginSelect, Seg, Toggle } from "./ChooserControls";
+import { PickCard } from "./PickCard";
 
 const PAGE = 120;
 
 export type ChooserMode = "change" | "pair";
-
-const fmtDay = (d?: string | null) => photoDate(d, { day: "numeric", month: "short", year: "2-digit" });
 
 /**
  * "Change photo" (and "Second photo"): search or paste an Immich link, the burst on top, filters for dates,
@@ -742,244 +739,6 @@ export function pairable<T extends Pick<Candidate, "id" | "used" | "video">>(
   const taken = new Set(p.slots.map((x) => x.asset));
   for (const [k, id] of Object.entries(p.pair_overrides ?? {})) if (Number(k) !== i) taken.add(id);
   return items.filter((x) => !taken.has(x.id) && !x.used && !x.video && !p.assets[x.id]?.video);
-}
-
-export function PickCard({
-  x,
-  usedIn,
-  video,
-  confirming,
-  onPut,
-  onCancel,
-  onInfo,
-}: {
-  x: Candidate;
-  usedIn: number | undefined;
-  video?: boolean;
-  confirming: boolean;
-  onPut: () => void;
-  onCancel: () => void;
-  onInfo?: () => void;
-}) {
-  const { t } = useTranslation("chooser");
-  const why = x.why ?? [];
-  const card = useRef<HTMLButtonElement>(null);
-  const asks = useId();
-  const cancel = () => {
-    onCancel();
-    card.current?.focus();
-  };
-  return (
-    // Esc closes the question from wherever the focus is in the card, not the whole chooser
-    <div
-      style={{ position: "relative" }}
-      onKeyDown={(e) => {
-        if (!confirming || e.key !== "Escape") return;
-        e.preventDefault();
-        e.stopPropagation();
-        cancel();
-      }}
-    >
-      <button
-        ref={card}
-        type="button"
-        className="pick"
-        aria-disabled={confirming || undefined}
-        tabIndex={confirming ? -1 : undefined}
-        aria-label={
-          x.sensitive
-            ? t("card.putWarned", { date: fmtDay(x.date), warning: x.sensitive })
-            : t("card.put", { date: fmtDay(x.date) })
-        }
-        // while its question is open the card behind it does nothing: only «Yes» places the photo
-        onClick={() => !confirming && onPut()}
-      >
-        <div className="photo frame-43" style={{ backgroundImage: `url(${assetUrl(x.id)})` }}>
-          <span className="d">{fmtDay(x.date)}</span>
-          <span className="fls">
-            {x.sensitive && (
-              <span className="fl warn" title={x.sensitive}>
-                <TriangleAlert className="ico" aria-hidden />
-              </span>
-            )}
-            {video && (
-              <span className="fl">
-                <Film className="ico" aria-hidden />
-              </span>
-            )}
-            {x.fav && (
-              <span className="fl star" title={t("card.favorite")}>
-                <Star className="ico" aria-hidden />
-              </span>
-            )}
-          </span>
-          {usedIn != null && <span className="used ptag">{t("card.usedIn", { n: usedIn + 1 })}</span>}
-          <span className="put btn sm primary">{t("card.use")}</span>
-        </div>
-        {why.length > 0 && (
-          <div className="why">
-            {why.slice(0, 2).map((w) => (
-              <span key={w} className={`chip sm ${isQualityWarning(w) ? "warn" : ""}`}>
-                {w}
-              </span>
-            ))}
-            {why.length > 2 && (
-              <span className="chip sm" title={why.slice(2).join(" · ")}>
-                +{why.length - 2}
-              </span>
-            )}
-          </div>
-        )}
-      </button>
-      {onInfo && (
-        <button
-          type="button"
-          className="icon-btn overlay sm"
-          onClick={onInfo}
-          aria-label={t("card.detailsOf", { date: fmtDay(x.date) })}
-          title={t("card.details")}
-          style={{ position: "absolute", right: 6, top: "calc(75% - 38px)", zIndex: 3 }}
-        >
-          <Info className="ico ico-sm" />
-        </button>
-      )}
-      {confirming && (
-        <div
-          className="confirm"
-          role="alertdialog"
-          aria-label={t("card.confirm.label")}
-          aria-describedby={`${asks}why ${asks}ask`}
-        >
-          <b id={`${asks}why`}>
-            <TriangleAlert className="ico ico-sm" aria-hidden />{" "}
-            {t("card.confirm.warning", { warning: x.sensitive })}
-          </b>
-          <span id={`${asks}ask`}>{t("card.confirm.ask")}</span>
-          <div className="row">
-            <button type="button" className="btn sm light" onClick={onPut}>
-              {t("card.confirm.yes")}
-            </button>
-            {/* the safe answer has the focus: a second Enter must not place the photo */}
-            <button type="button" className="btn sm clear" onClick={cancel} autoFocus>
-              {t("card.confirm.no")}
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** The photo in the shot now and the other photos of that moment (the most frequent fix). */
-function BurstNow({ project: p, i, onPick }: { project: Project; i: number; onPick: (id: string) => void }) {
-  const { t } = useTranslation("chooser");
-  const s = p.slots[i]!;
-  const known = (s.burst?.length ?? 0) > 1;
-  const { data } = useBurst(p.id, i, s.asset, known);
-  const strip = useRef<HTMLDivElement>(null);
-  const [allowed, question] = useSensitiveAsk();
-  useEffect(() => {
-    const el = strip.current?.querySelector<HTMLElement>(".b.cur");
-    if (el && strip.current)
-      strip.current.scrollLeft = el.offsetLeft - strip.current.clientWidth / 2 + el.clientWidth / 2;
-  }, [data, s.asset]);
-  if (!s.asset) return null;
-  return (
-    <div className="now">
-      <div className="curbox">
-        <div className="photo frame-43 cur" style={{ backgroundImage: `url(${assetUrl(s.asset)})` }} />
-        <div className="cap">{t("burst.now")}</div>
-      </div>
-      {known && data && data.length > 1 ? (
-        <div style={{ minWidth: 0 }}>
-          <div className="row" style={{ marginBottom: 6 }}>
-            <Film className="ico ico-sm muted" aria-hidden />
-            <span className="strong text-small">{t("burst.title", { count: data.length })}</span>
-            <span className="muted text-caption hide-mobile">{t("burst.hint")}</span>
-          </div>
-          <div className="strip" ref={strip}>
-            {data.map((b, k) => {
-              const cur = b.id === s.asset;
-              const q = b.sensitive ? "⚠️" : b.why.find((w) => /^(😑|💨|〰️)/.test(w))?.slice(0, 2);
-              return (
-                <button
-                  key={b.id}
-                  type="button"
-                  className={`b ${cur ? "cur" : ""}`}
-                  aria-label={[
-                    t("burst.photo", { n: k + 1 }),
-                    ...(cur ? [t("burst.isSet")] : []),
-                    ...(b.best ? [t("burst.isBest")] : []),
-                    ...(b.sensitive ? [b.sensitive] : []),
-                  ].join(", ")}
-                  onClick={() => !cur && void allowed(b.sensitive).then((yes) => yes && onPick(b.id))}
-                  title={[b.sensitive, ...b.why].filter(Boolean).join(" · ")}
-                >
-                  <div className="photo frame-43" style={{ backgroundImage: `url(${assetUrl(b.id)})` }} />
-                  {cur ? (
-                    <span className="tag">{t("burst.set")}</span>
-                  ) : b.best ? (
-                    <span className="tag best">{t("burst.best")}</span>
-                  ) : null}
-                  {q && <span className="q">{q}</span>}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ) : (
-        <div />
-      )}
-      {question}
-    </div>
-  );
-}
-
-function MarginSelect({ label, value, set }: { label: string; value: Margin; set: (m: Margin) => void }) {
-  const { t } = useTranslation("chooser");
-  return (
-    <label>
-      {label}
-      <select className="select" value={value} onChange={(e) => set(e.target.value as Margin)}>
-        {(Object.keys(MARGINS) as Margin[]).map((m) => (
-          <option key={m} value={m}>
-            {t(`margin.${m}`)}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-function Toggle({ label, on, set }: { label: React.ReactNode; on: boolean; set: (v: boolean) => void }) {
-  return (
-    <label className="tog">
-      <span>{label}</span>
-      <button type="button" className="switch" role="switch" aria-checked={on} onClick={() => set(!on)} />
-    </label>
-  );
-}
-
-function Seg<T extends string>({
-  label,
-  value,
-  options,
-  set,
-}: {
-  label: string;
-  value: T;
-  options: [T, string][];
-  set: (v: T) => void;
-}) {
-  return (
-    <div className="seg stretch" role="group" aria-label={label} style={{ marginTop: 8 }}>
-      {options.map(([v, t]) => (
-        <button key={v} type="button" aria-pressed={value === v} onClick={() => set(v)}>
-          {t}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 /** Immich people named in a lyric line, as whole words with a capital letter («With Nico and Lía»). */

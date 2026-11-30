@@ -1,0 +1,33 @@
+/* Language switch and footer. */
+@layer components {
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--color-muted);
+    font-size: var(--text-small);
+  }
+  .lang-switch select {
+    background: transparent;
+    border: 0;
+    color: var(--color-ink-2);
+    font: inherit;
+    padding: 4px 2px;
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .app-footer {
+    max-width: 1240px;
+    margin: 32px auto 0;
+    padding: 0 24px 32px;
+  }
+  .app-footer a,
+  .credit a {
+    color: inherit;
+  }
+  .credit {
+    font-size: var(--text-caption);
+  }
+}

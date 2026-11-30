@@ -3,9 +3,21 @@
 @import "@fontsource/instrument-serif/400.css";
 @import "@fontsource/instrument-serif/400-italic.css";
 @import "@fontsource-variable/caveat";
-/* Theme «Sala»: colours, type and spacing in tokens.css; the components in components.css. */
+/* Theme «Sala»: colours, type and spacing in tokens.css. The components, by area, as plain classes in the
+   components layer so Tailwind utilities still win; the order is the cascade (later files win ties). */
 @import "./tokens.css";
-@import "./components.css";
+@import "./components/base.css";
+@import "./components/chrome.css";
+@import "./components/storyboard.css";
+@import "./components/chooser.css";
+@import "./components/photo-sheet.css";
+@import "./components/home.css";
+@import "./components/song.css";
+@import "./components/photos.css";
+@import "./components/video.css";
+@import "./components/states.css";
+@import "./components/learning.css";
+@import "./components/footer.css";
 
 html {
   color-scheme: dark;

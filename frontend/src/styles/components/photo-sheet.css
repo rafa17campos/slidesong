@@ -1,0 +1,276 @@
+/* ===== «Photo details», scoped under .photo-sheet ===== */
+@layer components {
+  .photo-sheet {
+    width: min(1180px, calc(100vw - 48px));
+    height: calc(100vh - 48px);
+  }
+  .photo-sheet .fi-body {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 420px;
+    min-height: 0;
+  }
+  .photo-sheet .stage {
+    background: var(--color-stage);
+    color: var(--color-stage-ink);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .photo-sheet .stage .view {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    min-height: 0;
+  }
+  .photo-sheet .imgbox {
+    position: relative;
+    width: 100%;
+    max-height: 100%;
+    aspect-ratio: 4 / 3;
+    background-size: cover;
+    max-width: calc((100vh - 220px) * 4 / 3);
+  }
+  .photo-sheet .fbox {
+    position: absolute;
+    border: 2px solid var(--color-stage-ink);
+    border-radius: var(--radius-xs);
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.45),
+      inset 0 0 0 1px rgb(0 0 0 / 0.25);
+  }
+  .photo-sheet .fbox span {
+    position: absolute;
+    left: -2px;
+    top: 100%;
+    margin-top: 3px;
+    background: var(--color-stage-ink);
+    color: var(--color-stage);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .photo-sheet .stage-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    border-top: 1px solid rgb(255 255 255 / 0.08);
+    font-size: var(--text-small);
+    color: var(--color-stage-muted);
+  }
+  .photo-sheet .stage-bar .btn {
+    background: rgb(255 255 255 / 0.08);
+    color: var(--color-stage-ink);
+    border-color: rgb(255 255 255 / 0.16);
+  }
+  .photo-sheet .stage-bar .btn[aria-pressed="true"] {
+    background: var(--color-stage-ink);
+    color: var(--color-stage);
+  }
+  .photo-sheet .side {
+    overflow-y: auto;
+    padding: 18px 20px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .photo-sheet .side h3 {
+    margin: 0 0 10px;
+    font-size: var(--text-caption);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--color-muted);
+    font-weight: 600;
+  }
+  .photo-sheet dl.data {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 8px 12px;
+    margin: 0;
+    font-size: var(--text-small);
+  }
+  .photo-sheet dl.data dt {
+    color: var(--color-muted);
+  }
+  .photo-sheet dl.data dd {
+    margin: 0;
+    min-width: 0;
+  }
+  .photo-sheet .meter {
+    height: 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--color-ink) 10%, transparent);
+    overflow: hidden;
+  }
+  .photo-sheet .meter i {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--color-accent);
+  }
+  .photo-sheet .face {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 4px 10px;
+    padding: 10px 12px;
+    font-size: var(--text-small);
+  }
+  .photo-sheet .face + .face {
+    margin-top: 8px;
+  }
+  .photo-sheet .face .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    color: var(--color-ink-2);
+  }
+  .photo-sheet .ref {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 6px 6px 12px;
+  }
+  .photo-sheet .ref code {
+    flex: 1;
+    font-size: 12px;
+    color: var(--color-ink-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .photo-sheet .reading {
+    font-size: var(--text-small);
+    color: var(--color-ink-2);
+  }
+  .photo-sheet .reading q {
+    font-family: var(--font-display);
+    font-style: italic;
+    quotes: "“" "”";
+    color: var(--color-ink);
+    font-size: 21px;
+    line-height: 1.3;
+  }
+  .photo-sheet .vid-ctl {
+    padding: 12px 16px 14px;
+    border-top: 1px solid rgb(255 255 255 / 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .photo-sheet .vtrack {
+    position: relative;
+    height: 34px;
+    border-radius: 8px;
+    background: rgb(255 255 255 / 0.08);
+    overflow: hidden;
+  }
+  .photo-sheet .vtrack .used {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: color-mix(in srgb, var(--color-accent) 45%, transparent);
+    border-left: 3px solid var(--color-accent);
+    border-right: 3px solid var(--color-accent);
+  }
+  .photo-sheet .vtrack .head {
+    position: absolute;
+    top: -2px;
+    bottom: -2px;
+    width: 2px;
+    background: #fff;
+  }
+  .photo-sheet .vtrack .frames {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    opacity: 0.35;
+  }
+  .photo-sheet .vtrack .frames i {
+    flex: 1;
+    background-size: cover;
+    border-right: 1px solid rgb(0 0 0 / 0.4);
+  }
+  .photo-sheet .vid-ctl .row .btn {
+    background: rgb(255 255 255 / 0.08);
+    color: var(--color-stage-ink);
+    border-color: rgb(255 255 255 / 0.16);
+  }
+  .photo-sheet .vid-ctl .row .btn.primary {
+    background: var(--color-accent);
+    color: var(--color-accent-ink);
+    border-color: transparent;
+  }
+  @media (max-width: 899px) {
+    .photo-sheet {
+      position: static;
+      transform: none;
+      width: 100%;
+      height: auto;
+      border-radius: 0;
+      border: 0;
+      box-shadow: none;
+    }
+    .photo-sheet .fi-body {
+      display: block;
+    }
+    .photo-sheet .stage .view {
+      padding: 0;
+    }
+    .photo-sheet .imgbox {
+      max-width: none;
+    }
+    .photo-sheet .side {
+      overflow: visible;
+      padding: 16px;
+    }
+    .photo-sheet .stage-bar {
+      flex-wrap: wrap;
+    }
+  }
+  .dlg.photo-sheet {
+    max-width: none;
+    max-height: none;
+  }
+  .dlg.photo-sheet .dlg-in {
+    height: 100%;
+    max-height: none;
+  }
+  .photo-sheet .fi-body {
+    flex: 1;
+  }
+  .photo-sheet .imgwrap {
+    position: relative;
+    display: inline-block;
+    line-height: 0;
+  }
+  .photo-sheet .imgwrap img,
+  .photo-sheet .imgwrap video {
+    display: block;
+    max-width: 100%;
+    max-height: calc(100vh - 220px);
+  }
+  .photo-sheet .fbox span {
+    line-height: 16px;
+  }
+  @media (max-width: 899px) {
+    .dlg.photo-sheet {
+      margin: 0;
+      width: 100vw;
+      height: 100dvh;
+      max-height: 100dvh;
+      border-radius: 0;
+      border: 0;
+    }
+    .photo-sheet .fi-body {
+      overflow-y: auto;
+    }
+    .photo-sheet .imgwrap img,
+    .photo-sheet .imgwrap video {
+      max-height: 70vh;
+    }
+  }
+}

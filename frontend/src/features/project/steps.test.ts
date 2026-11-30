@@ -1,7 +1,8 @@
 import type { ProjectSummary } from "@/api/types";
 import { grouped, projectState } from "@/routes/Home";
 
-import { changedSinceSuggest, dateShortcuts, dateTyped } from "./PhotosStep";
+import { dateShortcuts, dateTyped } from "./DateField";
+import { changedSinceSuggest } from "./PhotosStep";
 import { estimates } from "./VideoStep";
 
 const base: ProjectSummary = {
