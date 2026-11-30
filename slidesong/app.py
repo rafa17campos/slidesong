@@ -26,7 +26,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 
-from . import analyze, backup, clock, export, guard, history, i18n, insights, lexicon, immich, insight, learn, lyrics_llm, own, plan, remote, render, scores, suggest
+from . import analyze, backup, clock, export, guard, history, schema, i18n, insights, lexicon, immich, insight, learn, lyrics_llm, own, plan, remote, render, scores, suggest
 from . import config
 from .i18n import localize, tr
 
@@ -70,7 +70,8 @@ async def lifespan(_app):
 
 def cleanup_after_restart():
     """Jobs live in this process only: after a restart, the ones still marked running were interrupted.
-    Mark them so, and remove what they left half-written; keep the preview-clip cache to a month."""
+    Mark them so, and remove what they left half-written; keep the preview-clip cache to a month. Older projects
+    are stored up to date (schema.py)."""
     for d in PROJECTS.iterdir() if PROJECTS.exists() else ():
         f = d / "project.json"
         if not f.exists():
@@ -79,10 +80,15 @@ def cleanup_after_restart():
             p = json.loads(f.read_text())
         except (OSError, ValueError):
             continue
+        try:
+            changed = schema.upgrade(p)  # older projects, a restored backup: stored up to date
+        except schema.TooNew:
+            print(f"project {d.name} was saved by a newer Slidesong: left as it is")
+            changed = None  # not to be written by this version
         stale = [k for k, j in (p.get("jobs") or {}).items() if j.get("state") == "running"]
-        if stale:
-            for k in stale:
-                p["jobs"][k].update(state="error", error="Interrupted when Slidesong restarted")
+        for k in stale:
+            p["jobs"][k].update(state="error", error="Interrupted when Slidesong restarted")
+        if changed is not None and (stale or changed):
             save(p, touch=False)
         for part in [*d.glob("renders/*.part.mp4"), *d.glob("renders/*.dl"), *d.glob("exports/tmp*"),
                      *d.glob("upload*.part")]:
@@ -176,7 +182,13 @@ def pdir(pid) -> Path:
 
 
 def load(pid) -> dict:
-    return json.loads((pdir(pid) / "project.json").read_text())
+    """A project, brought up to date in memory (its next save stores it so; schema.py)."""
+    p = json.loads((pdir(pid) / "project.json").read_text())
+    try:
+        schema.upgrade(p)
+    except schema.TooNew:
+        raise HTTPException(409, tr("This project was saved by a newer Slidesong: update Slidesong to open it"))
+    return p
 
 
 def save(p: dict, touch=True):
@@ -1001,7 +1013,9 @@ async def api_create(title: str = Form(..., min_length=1, max_length=120), sourc
          "language": i18n.lang()}
     if source == "own":  # a few images over the parts of the song, with the lyrics on screen
         p.update(source="own", images=[], pace="parts", subtitles="all")
-    save(p)
+    else:
+        p["source"] = "immich"
+    save(schema.new(p))
     return {"id": pid}
 
 
@@ -1214,7 +1228,7 @@ def api_immich():
 @app.delete("/api/projects/{pid}")
 def api_delete(pid: str):
     d = pdir(pid)
-    editable(load(pid))
+    editable(json.loads((d / "project.json").read_text()))  # not load(): one of a newer Slidesong can go too
     if pid in _running:
         raise HTTPException(409, tr("A job is running"))
     shutil.rmtree(d)
