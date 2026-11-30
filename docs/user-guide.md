@@ -6,7 +6,8 @@ and say whose photos and from when; it proposes a photo for every shot; you revi
 *Versión en español: [user-guide.es.md](user-guide.es.md).*
 
 ## Home
-- **New video**: give it a title; next come the song and the photos.
+- **New video**: give it a title and choose its kind, *Photos from Immich* or *My own images* (see
+  [With your own images](#with-your-own-images)); it can't be changed later. Next come the song and the photos.
 - Each card shows the project's step and what to do next («Upload the MP3», «Suggest photos», «Review the
   storyboard», «Watch the video»…). Versions of a project appear right after it.
 - **The GPU computer** (top right), if there is one: *ready*, *busy* (new work waits until it is done) or *off*
@@ -65,7 +66,7 @@ While a long step runs, a bar under the title shows its progress and lets you ca
 
 ### With your own images
 For a video that is not about your Immich photos (a song to share somewhere, with its lyrics on screen), choose
-**My own images** at the top of ② Photos. Upload a few, drag them in, or paste the address of an image on the
+**My own images** when you create it. In ② Photos, upload a few, drag them in, or paste the address of an image on the
 internet; a couple are enough. Immich is not used.
 
 - The **pace** becomes *By parts*: one image for each part of the song (from its `[Verse]`, `[Chorus]`… tags), split
@@ -90,6 +91,9 @@ Every shot as a card, grouped by the parts of the song, with its line. Click (or
 - **Change photo**: the chooser (below). **Don't use**: takes the photo out of this video and puts another.
 - **Pin** (📌): keeps this photo when you suggest again. Pinning also marks its warnings as reviewed.
 - **Swap with another shot**: then tap the other shot. **Paste Immich link**: puts the photo you copied in Immich.
+- **Join with the previous one**: this shot drops its photo and the one before lasts until here, as one shot
+  (🔗 on the tile). Join as many in a row as you like; **Split** on any of them gives it its own photo again, and
+  the ones joined after it stay with it.
 - **Why this photo**: the reasons (the line names a place or a month, smiling, favorite, from the album…) and its
   warnings.
 - **Same burst**: other photos of the same moment; one tap to use another.

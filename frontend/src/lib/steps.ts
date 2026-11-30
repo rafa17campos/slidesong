@@ -28,7 +28,7 @@ export function stepState(p: Project, step: Step): StepState {
     case "photos":
       return suggested ? "done" : "todo";
     case "storyboard":
-      return suggested && p.slots.every((s) => s.asset) ? "done" : "todo";
+      return suggested && p.slots.every((s) => s.asset || s.join) ? "done" : "todo";
     case "video":
       return p.renders.length > 0 ? "done" : "todo";
   }

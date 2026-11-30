@@ -224,4 +224,61 @@ describe("useSettings", () => {
     await act(async () => answer(200, { pace: "fast", lyrics: "letra" }));
     await act(async () => answer(200, { pace: "fast", lyrics: "letra" })); // the queued save, as usual
   });
+
+  it("has nothing left to retry after a refused change", async () => {
+    const { hook, answer } = held();
+    await act(async () => hook.result.current.set({ title: "x".repeat(200) }));
+    await act(async () => answer(422));
+    expect(hook.result.current.error).toBeTruthy(); // said once, as a toast
+    expect(hook.result.current.unsaved).toBe(false); // and no «not saved · retry» after it
+  });
+
+  it("keeps a failed change as unsaved, to retry", async () => {
+    const { hook, answer } = held();
+    await act(async () => hook.result.current.set({ title: "Nuevo" }));
+    await act(async () => answer(500));
+    expect(hook.result.current.unsaved).toBe(true);
+  });
+
+  it("says so when a change made just before leaving the project cannot be saved", async () => {
+    const lost: string[] = [];
+    const qc = new QueryClient();
+    qc.setQueryData(keys.project("p1"), { id: "p1", title: "Viejo" } as unknown as Project);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("offline");
+      }),
+    );
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    );
+    const hook = renderHook(() => useSettings("p1", { onLeftUnsaved: (e) => lost.push(e) }), { wrapper });
+    act(() => hook.result.current.set({ title: "Escrito al salir" }, { debounce: true }));
+    hook.unmount();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(lost).toHaveLength(1);
+  });
+
+  it("says nothing when the project was deleted meanwhile", async () => {
+    const lost: string[] = [];
+    const qc = new QueryClient();
+    qc.setQueryData(keys.project("p1"), { id: "p1", title: "Viejo" } as unknown as Project);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ detail: "Project not found" }), { status: 404 })),
+    );
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    );
+    const hook = renderHook(() => useSettings("p1", { onLeftUnsaved: (e) => lost.push(e) }), { wrapper });
+    act(() => hook.result.current.set({ title: "Escrito" }, { debounce: true }));
+    hook.unmount();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(lost).toEqual([]);
+  });
 });

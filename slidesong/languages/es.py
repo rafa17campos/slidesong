@@ -67,6 +67,8 @@ TEXTS: dict[str, str] = {
         "Petición rechazada: no viene de la propia página de Slidesong. Detrás de un proxy, el proxy debe conservar la cabecera Host.",
     "Slidesong does not answer to the name «{name}». If it is yours, list it in SLIDESONG_ALLOWED_HOSTS with every other name and address you use (see the README).":
         "Slidesong no responde al nombre «{name}». Si es tuyo, ponlo en SLIDESONG_ALLOWED_HOSTS junto con todos los demás nombres y direcciones que uses (ver el README).",
+    "This project was saved by a newer Slidesong: update Slidesong to open it":
+        "Este proyecto lo guardó un Slidesong más nuevo: actualiza Slidesong para abrirlo",
     "Project not found": "Proyecto no encontrado",
     "The image is too big (30 MB at most)": "La imagen es demasiado grande (30 MB como máximo)",
     "That file is not an image that can be read": "Ese archivo no es una imagen que se pueda leer",
@@ -120,6 +122,8 @@ TEXTS: dict[str, str] = {
     "That shot doesn't exist": "Ese plano no existe",
     "Invalid movement": "Movimiento no válido",
     "That shot has no photo": "Ese plano no tiene foto",
+    "The shot before has no photo": "El plano anterior no tiene foto",
+    "That shot continues the photo of the one before": "Ese plano sigue con la foto del anterior",
     "Couldn't prepare the video": "No se pudo preparar el vídeo",
     "The interface is not built (cd frontend && npm run build)":
         "La interfaz no está compilada (cd frontend && npm run build)",
@@ -162,6 +166,8 @@ TEXTS: dict[str, str] = {
     "choose the video clip of shot {n}": "elegir el trozo del vídeo del plano {n}",
     "pin the photo of shot {n}": "fijar la foto del plano {n}",
     "unpin the photo of shot {n}": "soltar la foto del plano {n}",
+    "join shot {n} with the one before": "unir el plano {n} con el anterior",
+    "split shot {n} from the one before": "separar el plano {n} del anterior",
     "change shot {n}": "cambiar el plano {n}",
     "allow a photo again": "volver a permitir una foto",
     "change the transition after shot {n}": "cambiar la transición tras el plano {n}",
@@ -352,7 +358,7 @@ WORDS: dict[str, str] = {
     "forest": "bosque", "water": "agua", "camp": "campamento", "wind": "viento", "night": "noche",
     "christmas": "navidad", "flowers": "flores", "laughter": "risas",
     # settings (undo labels: «change the theme»)
-    "where the images come from": "el origen de las imágenes", "the title": "el título", "the opening text": "el texto del principio", "the people": "las personas",
+    "the title": "el título", "the opening text": "el texto del principio", "the people": "las personas",
     "the dates": "las fechas", "the theme": "el tema", "the pace": "el ritmo", "the lyrics": "la letra",
     "the album": "el álbum", "the order": "el orden", "the videos": "los vídeos", "the date margin": "el margen de fechas",
     "the learning": "el aprendizaje", "the sensitive photos": "las fotos sensibles", "the subtitles": "los subtítulos",

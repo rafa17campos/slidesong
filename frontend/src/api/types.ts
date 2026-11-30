@@ -66,6 +66,8 @@ export interface Slot {
   subs?: boolean;
   /** video clips: where the used part starts (absent = centre of the video) */
   clip_start?: number;
+  /** joined with the shot before: that photo lasts through this one's time too (it has no photo of its own) */
+  join?: boolean;
 }
 
 export interface Face {
@@ -94,7 +96,10 @@ export type DiptychEnter = (typeof DIPTYCH_ENTERS)[number];
 export type DiptychZoom = (typeof DIPTYCH_ZOOMS)[number];
 
 export interface Shot {
+  /** every slot it covers (joined slots included) */
   slots: number[];
+  /** the slots whose photos it shows (one, or two for a diptych of two shots) */
+  photos?: number[];
   kind: string; // in | out | pan_lr | ... | diptych | polaroid | polaroid_pair | video
   look?: string;
   pair?: string;
@@ -204,8 +209,6 @@ export interface Settings {
   avoid: string;
   /** this project's levels per signal, on top of the general ones (missing = «Normal») */
   tuning: Record<string, Level>;
-  /** where the images come from: Immich photos, or the project's own */
-  source: Source;
 }
 
 export interface Song {
@@ -232,6 +235,8 @@ export interface Project extends Partial<Settings> {
   slots: Slot[];
   assets: Record<string, Asset>;
   excluded: string[];
+  /** its kind, chosen when it was created (missing: Immich photos) */
+  source?: Source;
   /** the project's own images (source "own"), as asset ids */
   images?: string[];
   renders: RenderFile[];

@@ -45,7 +45,9 @@
     "noLink": "En el portapapeles no hay un enlace de una foto de Immich",
     "noClipboard": "No puedo leer el portapapeles: pega el enlace en «Cambiar foto»",
     "undone": "Deshecho: {{what}}",
-    "redone": "Rehecho: {{what}}"
+    "redone": "Rehecho: {{what}}",
+    "joined": "Plano {{n}} unido con el anterior",
+    "split": "Plano {{n}} separado del anterior"
   },
   "shot": {
     "title": "Plano {{n}}",
@@ -84,7 +86,13 @@
     "redo": "Rehacer: {{what}}",
     "nothingToUndo": "Nada que deshacer",
     "nothingToRedo": "Nada que rehacer",
-    "changeImage": "Cambiar imagen"
+    "changeImage": "Cambiar imagen",
+    "join": "Unir con la anterior",
+    "joinTitle": "Quitar la foto de este plano y alargar la del anterior hasta aquí",
+    "joinNoPhoto": "El plano anterior no tiene foto",
+    "joined": "Este plano alarga la foto del plano {{n}}.",
+    "split": "Separar",
+    "splitTitle": "Que este plano vuelva a tener su foto (los que van unidos después siguen con él)"
   },
   "callout": {
     "reviewed": "Revisado: la fijaste.",
@@ -154,7 +162,8 @@
     "diptychNext": "⇉ Díptico con el siguiente",
     "label": "Transición al plano siguiente",
     "beats_one": "{{count}} tiempo",
-    "beats_other": "{{count}} tiempos"
+    "beats_other": "{{count}} tiempos",
+    "joinedNext": "⇢ La foto sigue en el plano siguiente"
   },
   "snippet": {
     "failed": "No se pudo generar: {{error}}",
@@ -171,7 +180,8 @@
     "instrumental": "♪ instrumental",
     "withSubtitle": "con subtítulo",
     "continues": "↳ sigue: ",
-    "photoDate": "foto del {{date}}"
+    "photoDate": "foto del {{date}}",
+    "joined": "alarga la foto del plano {{n}}"
   },
   "songMap": {
     "label": "Mapa de la canción: toca una parte para ir a sus planos",

@@ -647,8 +647,48 @@ def _all_names():
     return [p["name"] for p in immich.people(1000)]
 
 
+SUGGESTED = ("asset", "alts", "why", "named", "burst", "burst_best")
+
+
 def suggest(project, progress=None, score_missing=None):
-    """Fill project['slots'][i]['asset'], ['alts'] and ['why'], keeping locked shots as they are."""
+    """Fill project['slots'][i]['asset'], ['alts'] and ['why'], keeping locked shots as they are. A run of shots
+    joined with the one before is one shot here: one photo for all its time and lyrics; the joined ones get none."""
+    slots = project["slots"]
+    runs = []
+    for i, s in enumerate(slots):
+        if s.get("join") and runs:
+            runs[-1].append(i)
+        else:
+            runs.append([i])
+    if all(len(r) == 1 for r in runs):
+        return _suggest(project, progress, score_missing)
+    view = []
+    for r in runs:
+        h, rest = slots[r[0]], [slots[k] for k in r[1:]]
+        view.append({**h, "end": slots[r[-1]]["end"],
+                     "lyric": " ".join(x.get("lyric") or "" for x in [h, *rest] if x.get("lyric") not in (None, "", "♪"))
+                     or h.get("lyric"),
+                     "line_idx": sorted({k for x in [h, *rest] for k in x.get("line_idx") or []})})
+    project["slots"] = view
+    try:
+        _suggest(project, progress, score_missing)
+    finally:
+        project["slots"] = slots
+    for r, v in zip(runs, view):
+        h = slots[r[0]]
+        for k in SUGGESTED:
+            if k in v:
+                h[k] = v[k]
+            else:
+                h.pop(k, None)
+        for k in r[1:]:
+            slots[k]["asset"] = None
+            slots[k].pop("burst", None)
+            slots[k].pop("burst_best", None)
+    return project
+
+
+def _suggest(project, progress=None, score_missing=None):
     people = project.get("people") or []
     slots = project["slots"]
     lang = lyrics_language(project)
@@ -885,9 +925,9 @@ def _pick_item(pool, k, cue, fit, lz, center, used, rec):
             "sensitive": sensitive(pool.tags[k]), "fav": bool(pool.favs[k]), "used": a in used}
 
 
-def rank_for_slot(project, i, asset_ids):
+def rank_for_slot(project, i, asset_ids, faces=None):
     """The same details as options_for_slot for an explicit list (suggested alternatives, search results),
-    keeping the list's order in "rank"."""
+    keeping the list's order in "rank". faces=n: look up faces (an Immich call each) only for the first n."""
     ids, dates, favs, emb = immich.assets_by_ids(list(dict.fromkeys(asset_ids)))
     if not ids:
         return []
@@ -900,28 +940,45 @@ def rank_for_slot(project, i, asset_ids):
     qs = scores.get(ids)
     pool.apply_scores(qs)
     allk = list(range(len(ids)))
-    pool.load_faces(allk)
+    order = {a: n for n, a in enumerate(asset_ids)}
+    pool.load_faces([k for k in allk if faces is None or order.get(ids[k], 0) < faces])
     cue = slot_cues(project["slots"], _all_names(), people, project.get("lines"), lyrics_language(project))[i]
     sc, lz = pool.row(cue, allk)
     center = _slot_center(project, i)
     used = {s.get("asset") for s in project["slots"]}
-    order = {a: n for n, a in enumerate(asset_ids)}
     out = [{**_pick_item(pool, k, cue, sc[k], lz[k], center, used, qs.get(ids[k])), "rank": order.get(ids[k], 0)}
            for k in allk]
     return sorted(out, key=lambda x: x["rank"])
 
 
+OPTIONS_LIMIT = 120  # best-fit list: one page of the chooser, so sorting them by date has room
+FACE_MARGIN = 48  # photos past the limit whose faces are looked up too
 ALL_LIMIT = 3000  # "Ver todas": cap so a whole library does not land in the browser at once
 
 
-def options_for_slot(project, i, people=None, days=None, limit=48, everything=False, pair=False, together=False,
-                     between=(None, None)):
+def keep_all(order, dates, center, order_by="near", limit=ALL_LIMIT):
+    """The photos «see all» keeps when there are more than `limit` (`order`: indices sorted by date):
+    the newest, the oldest, or (near) the closest to `center` (none: to the middle of their dates)."""
+    if len(order) <= limit:
+        return order
+    center = center or dates[order[len(order) // 2]]
+    if order_by == "new":
+        return order[-limit:]
+    if order_by == "old":
+        return order[:limit]
+    return sorted(order, key=lambda k: abs((dates[k] - center).total_seconds()))[:limit]
+
+
+def options_for_slot(project, i, people=None, days=None, limit=OPTIONS_LIMIT, everything=False, pair=False, together=False,
+                     between=(None, None), order_by="near"):
     """Ranked photos for one shot with a custom people filter and date window (days around the current
     photo; None = any date). Used by the swap dialog. Returns [{id, date, why, ...}].
     together=True: only photos with all of the people, not just any of them.
     everything=True: every photo of the filters (bursts included, no top-N cut, no per-photo face lookups).
     pair=True: for the second photo, so no videos nor photos taken (left out before the top-N cut).
-    between=(from, to): those days instead of the window of `days`."""
+    between=(from, to): those days instead of the window of `days`.
+    order_by: which photos survive the ALL_LIMIT cut of `everything` (near = closest to the current photo,
+    new = the newest, old = the oldest), so sorting them in the browser does not miss the rest."""
     slots = project["slots"]
     s = slots[i]
     people = list(people if people is not None else (project.get("people") or []))
@@ -958,22 +1015,22 @@ def options_for_slot(project, i, people=None, days=None, limit=48, everything=Fa
     if not order:
         return []
     if everything:
-        reps = np.array(order[:ALL_LIMIT], dtype=int) if len(order) <= ALL_LIMIT else \
-            np.array(sorted(order, key=lambda k: abs((dates[k] - (center or dates[k])).total_seconds()))[:ALL_LIMIT], dtype=int)
+        ctr = center or _slot_center(project, i)
+        reps = np.array(keep_all(order, dates, ctr, order_by), dtype=int)
         qs = scores.get([ids[k] for k in reps])
         pool.apply_scores(qs)
         sc, lz = pool.row(cue, reps)
         used = {x.get("asset") for x in slots}
-        ctr = center or _slot_center(project, i)
         return [{**_pick_item(pool, k, cue, sc[j], lz[j], ctr, used, qs.get(ids[k])), "rank": j}
                 for j, k in enumerate(reps)]
     reps = _collapse_bursts(order, dates, emb, pool.base)
     pool.apply_scores(scores.get([ids[k] for k in reps]))
     sc, lz = pool.row(cue, reps)
-    best = np.argsort(-sc)[: limit * 2]
-    pool.load_faces([reps[j] for j in best])
+    # faces (one Immich call each, cached) for the best ones and a margin the face bonus can pull in
+    top = set(np.argsort(-sc)[: limit + FACE_MARGIN].tolist())
+    pool.load_faces([reps[j] for j in top])
     sc, lz = pool.row(cue, reps)  # again, now with face bonuses for the best ones
-    best = [j for j in np.argsort(-sc) if j in set(best)][:limit]
+    best = [j for j in np.argsort(-sc) if j in top][:limit]
     qs = scores.get([ids[reps[j]] for j in best])
     used = {x.get("asset") for x in slots}
     return [{**_pick_item(pool, reps[j], cue, sc[j], lz[j], center, used, qs.get(ids[reps[j]])), "rank": n}

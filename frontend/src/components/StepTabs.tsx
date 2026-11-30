@@ -12,7 +12,7 @@ function meta(p: Project, step: Step): string {
     case "song":
       return p.song?.duration ? fmtTime(p.song.duration) : "";
     case "photos": {
-      const n = p.slots.filter((s) => s.asset).length;
+      const n = p.slots.filter((s) => s.asset || s.join).length; // joined: the photo before goes on
       return p.slots.length ? `${n}/${p.slots.length}` : "";
     }
     case "storyboard":

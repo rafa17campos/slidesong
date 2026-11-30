@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpDown,
   Calendar,
@@ -26,12 +26,17 @@ import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
 import {
   activeFilters,
+  ALL_MAX,
+  altsServe,
   chooserView,
   DAYS,
   daysHint,
   daysLabel,
   DEFAULT_SHOW,
   MARGINS,
+  pickKeep,
+  pickSearchSize,
+  SEARCH_WIDE,
   sortName,
   type Days,
   type Margin,
@@ -41,6 +46,7 @@ import {
 import { dayRange, photoDate } from "@/lib/format";
 import { useSensitiveAsk } from "./useSensitiveAsk";
 import { isQualityWarning, SECTION_COLOR, sectionName } from "@/lib/names";
+import { radioKeys } from "@/lib/radio";
 import { fmtTime, photoDays, shiftDay, type Group } from "@/lib/storyboard";
 
 import { immichIdFrom, useBurst, usePartners, useShotActions } from "./actions";
@@ -211,7 +217,7 @@ function ChooserBody({
     ? "search"
     : mode === "pair" && days === "day" && samePeople && !together && !all
       ? "partners"
-      : mode === "change" && days === "same" && samePeople && !together && !all
+      : mode === "change" && days === "same" && samePeople && !together && !all && altsServe(sort)
         ? "alts"
         : "options";
   // the moment-and-day list comes already in order and without fit or distance in days
@@ -238,8 +244,25 @@ function ChooserBody({
     refetchOnWindowFocus: false,
   });
   const dayValue = DAYS.find((d) => d.id === days)!.value;
+  const queryClient = useQueryClient();
+  const optionsKey = [
+    "choose-options",
+    p.id,
+    i,
+    mode,
+    samePeople ? null : people,
+    together,
+    dayValue,
+    between,
+    all,
+  ];
+  const keep = pickKeep(
+    all,
+    effSort,
+    (k) => queryClient.getQueryData<Candidate[]>([...optionsKey, k])?.length,
+  );
   const options = useQuery({
-    queryKey: ["choose-options", p.id, i, mode, samePeople ? null : people, together, dayValue, between, all],
+    queryKey: [...optionsKey, keep],
     queryFn: () =>
       api.post<Candidate[]>(`/api/projects/${p.id}/slots/${i}/options`, {
         people: samePeople ? null : people,
@@ -247,6 +270,7 @@ function ChooserBody({
         days: dayValue,
         ...between,
         all,
+        order: keep,
         pair: mode === "pair",
       }),
     enabled: source === "options",
@@ -255,8 +279,11 @@ function ChooserBody({
   });
   // a search covers the project's dates until a window is chosen here
   const searchDays = daysSet && daysSet !== "any" ? dayValue : null;
+  // Immich orders a search by likeness only: sorting by date gets a wider net of matches to sort
+  const searchKey = ["choose-search", p.id, i, mode, query, people, together, daysSet, between];
+  const searchSize = pickSearchSize(sort, !!queryClient.getQueryData([...searchKey, SEARCH_WIDE]));
   const search = useQuery({
-    queryKey: ["choose-search", p.id, i, mode, query, people, together, daysSet, between],
+    queryKey: [...searchKey, searchSize],
     queryFn: () => {
       const qs = new URLSearchParams({
         q: query,
@@ -265,6 +292,7 @@ function ChooserBody({
         only_dates: String(daysSet !== "any"),
         pair: String(mode === "pair"),
         together: String(together),
+        size: String(searchSize),
         ...between,
       });
       if (searchDays != null) qs.set("days", String(searchDays));
@@ -335,9 +363,13 @@ function ChooserBody({
         : all
           ? t("results.all")
           : t("results.fit");
+  // the server's list, not `items` (the second photo leaves some out)
   const count =
-    items.length >= 3000
-      ? t("results.capped", { n: items.length, max: 3000 })
+    found.length >= ALL_MAX
+      ? t(`results.capped${keep === "near" ? "" : keep === "new" ? "New" : "Old"}`, {
+          n: items.length,
+          max: ALL_MAX,
+        })
       : t("results.count", { count: items.length });
   const names = people.join(together ? " + " : ", ");
   // searching with no window chosen: none of the options applies, so none is marked
@@ -351,23 +383,43 @@ function ChooserBody({
       : [windowLabel, people.length ? names : t("people.everyoneLower"), count].join(" · ");
   const addable = (allPeople ?? []).filter((x) => !people.includes(x.name)).sort((a, b) => b.used - a.used);
 
+  const dayChoices = DAYS.filter(
+    (d) =>
+      (d.id !== "album" || p.album_id) && (d.id !== "day" || mode === "pair") && (d.id !== "part" || part),
+  );
+  const sortChoices = [
+    ...(source === "search" ? (["query"] as Sort[]) : []),
+    "fit",
+    "quality",
+    ...(source === "partners" ? [] : (["near"] as Sort[])),
+    "new",
+    "old",
+  ] as Sort[];
   const side = (
     <aside ref={sideRef} className={`side ${filtersOpen ? "open" : ""}`} aria-label={t("filters")}>
       <div>
         <h3 data-filter="days">{t("days.label")}</h3>
-        <div role="radiogroup" aria-label={t("days.label")}>
-          {DAYS.filter(
-            (d) =>
-              (d.id !== "album" || p.album_id) &&
-              (d.id !== "day" || mode === "pair") &&
-              (d.id !== "part" || part),
-          ).map((d) => (
+        <div
+          role="radiogroup"
+          aria-label={t("days.label")}
+          onKeyDown={radioKeys(
+            dayChoices.map((d) => d.id),
+            // none chosen (dates of a song part): the arrows start from the first option, where Tab lands
+            unchosen || !dayChoices.some((x) => x.id === days) ? dayChoices[0]!.id : days,
+            (id) => (setDays(id), reset()),
+          )}
+        >
+          {dayChoices.map((d, k) => (
             <button
               key={d.id}
               type="button"
               className="opt"
               role="radio"
               aria-checked={!unchosen && days === d.id}
+              // Tab stops on the group once: on the chosen option, or the first when none is
+              tabIndex={
+                (unchosen || !dayChoices.some((x) => x.id === days) ? k === 0 : days === d.id) ? 0 : -1
+              }
               onClick={() => (setDays(d.id), reset())}
             >
               <span className="radio" />
@@ -439,23 +491,19 @@ function ChooserBody({
       </div>
       <div>
         <h3 data-filter="sort">{t("sort.label")}</h3>
-        <div role="radiogroup" aria-label={t("sort.label")}>
-          {(
-            [
-              ...(source === "search" ? (["query"] as Sort[]) : []),
-              "fit",
-              "quality",
-              ...(source === "partners" ? [] : (["near"] as Sort[])),
-              "new",
-              "old",
-            ] as Sort[]
-          ).map((k) => (
+        <div
+          role="radiogroup"
+          aria-label={t("sort.label")}
+          onKeyDown={radioKeys(sortChoices, effSort, (k) => (setSort(k), reset()))}
+        >
+          {sortChoices.map((k, n) => (
             <button
               key={k}
               type="button"
               className="opt"
               role="radio"
               aria-checked={effSort === k}
+              tabIndex={(sortChoices.includes(effSort) ? effSort === k : n === 0) ? 0 : -1}
               onClick={() => (setSort(k), reset())}
             >
               <span className="radio" />

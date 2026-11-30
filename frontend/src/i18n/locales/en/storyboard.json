@@ -45,7 +45,9 @@
     "noLink": "There's no Immich photo link in the clipboard",
     "noClipboard": "Can't read the clipboard: paste the link in “Change photo”",
     "undone": "Undone: {{what}}",
-    "redone": "Redone: {{what}}"
+    "redone": "Redone: {{what}}",
+    "joined": "Shot {{n}} joined with the one before",
+    "split": "Shot {{n}} split from the one before"
   },
   "shot": {
     "title": "Shot {{n}}",
@@ -84,7 +86,13 @@
     "redo": "Redo: {{what}}",
     "nothingToUndo": "Nothing to undo",
     "nothingToRedo": "Nothing to redo",
-    "changeImage": "Change image"
+    "changeImage": "Change image",
+    "join": "Join with the previous one",
+    "joinTitle": "Drop this shot's photo and make the one before last until here",
+    "joinNoPhoto": "The shot before has no photo",
+    "joined": "This shot lengthens the photo of shot {{n}}.",
+    "split": "Split",
+    "splitTitle": "Give this shot its own photo again (the shots joined after it stay with it)"
   },
   "callout": {
     "reviewed": "Reviewed: you pinned it.",
@@ -154,7 +162,8 @@
     "diptychNext": "⇉ Diptych with the next one",
     "label": "Transition to the next shot",
     "beats_one": "{{count}} beat",
-    "beats_other": "{{count}} beats"
+    "beats_other": "{{count}} beats",
+    "joinedNext": "⇢ The photo carries on into the next shot"
   },
   "snippet": {
     "failed": "Couldn't make it: {{error}}",
@@ -171,7 +180,8 @@
     "instrumental": "♪ instrumental",
     "withSubtitle": "with subtitle",
     "continues": "↳ cont.: ",
-    "photoDate": "photo from {{date}}"
+    "photoDate": "photo from {{date}}",
+    "joined": "lengthens the photo of shot {{n}}"
   },
   "songMap": {
     "label": "Song map: tap a part to go to its shots",

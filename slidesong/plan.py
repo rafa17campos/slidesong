@@ -494,9 +494,24 @@ def choose(project, a, b, sec_a, sec_b, cont, cont_reason, idx):
     return res
 
 
+def joined_groups(slots):
+    """The project's slots as runs: a slot marked `join` keeps showing the photo of the one before it, so each
+    run is [first, joined, joined...] (project indices). Runs whose first slot has no photo are left out."""
+    groups = []
+    for i, s in enumerate(slots):
+        if s.get("join") and groups and groups[-1][-1] == i - 1:
+            groups[-1].append(i)
+        else:
+            groups.append([i])
+    return [g for g in groups if slots[g[0]].get("asset")]
+
+
 def build(project):
-    """Full edit plan for the project's current photos. Caches photo aspects in project['assets']."""
-    slots = [s for s in project["slots"] if s.get("asset")]
+    """Full edit plan for the project's current photos. Caches photo aspects in project['assets'].
+    Joined slots lengthen the shot of the photo before them: one shot spanning all their time."""
+    groups = joined_groups(project["slots"])
+    heads = [g[0] for g in groups]
+    slots = [{**project["slots"][g[0]], "end": project["slots"][g[-1]]["end"]} for g in groups]
     if not slots:
         return {"shots": [], "boundaries": []}
     assets = project.setdefault("assets", {})
@@ -508,17 +523,16 @@ def build(project):
         m = assets.setdefault(s["asset"], {})
         aspect_of(s["asset"], m)
         metas.append(m)
-    index_of = {id(s): k for k, s in enumerate(project["slots"])}
     used = {s["asset"] for s in slots}
-    index_of_slot = {id(s): k for k, s in enumerate(slots)}
+    local = {h: k for k, h in enumerate(heads)}  # project index of a shot's first slot -> position in `slots`
     burst_ids = sorted({a for s in slots for a in s.get("burst", [])} | used)
     bemb = immich.vectors(burst_ids)
     bvec = {a: bemb[k] for k, a in enumerate(burst_ids)} if bemb is not None else {}
     partners, pair_from = {}, {}
     chosen = {}
     for i, a in (project.get("pair_overrides") or {}).items():  # second photos the user picked
-        if int(i) < len(project["slots"]) and id(project["slots"][int(i)]) in index_of_slot:
-            chosen[index_of_slot[id(project["slots"][int(i)])]] = a
+        if int(i) in local:
+            chosen[local[int(i)]] = a
     for k, a in chosen.items():
         if a and a not in used:
             m = project.setdefault("assets", {}).setdefault(a, {})
@@ -535,16 +549,18 @@ def build(project):
             if a:
                 partners[k], pair_from[a] = a, src
                 used.add(a)
-    local = {id(s): k for k, s in enumerate(slots)}
-    ovr = {local[id(project["slots"][int(i)])]: o for i, o in (project.get("shot_overrides") or {}).items()
-           if int(i) < len(project["slots"]) and id(project["slots"][int(i)]) in local and o in MOVES}
+    ovr = {local[int(i)]: o for i, o in (project.get("shot_overrides") or {}).items()
+           if int(i) in local and o in MOVES}
     shots = layout(slots, metas, partners, ovr, project.get("motion") or "normal")
     for sh in shots:
         if sh.get("pair"):
             sh["pair_from"] = pair_from.get(sh["pair"], "burst")
 
     for sh in shots:  # slot positions in the full project list (slots without photo are skipped above)
-        sh["slots"] = [index_of[id(slots[k])] for k in sh["slots"]]
+        if sh["kind"] == "diptych" and len(sh["slots"]) > 1:
+            sh["inner_after"] = groups[sh["slots"][1]][0] - 1  # where the second photo comes in
+        sh["photos"] = [groups[k][0] for k in sh["slots"]]  # the slots whose photos it shows
+        sh["slots"] = [i for k in sh["slots"] for i in groups[k]]
     moves = project.get("move") or {}
     for sh in shots:  # how much the camera moves: the user's factor per shot, and whether resolution limits it
         f = moves.get(str(sh["slots"][0]))
@@ -590,7 +606,7 @@ def build(project):
     overrides = project.get("transition_overrides") or {}
     conts = []
     for k in range(len(shots) - 1):
-        aa = project["slots"][shots[k]["slots"][-1]]["asset"]
+        aa = project["slots"][shots[k]["photos"][-1]]["asset"]
         ab = project["slots"][shots[k + 1]["slots"][0]]["asset"]
         sim = float(vec[aa] @ vec[ab]) if aa in vec and ab in vec else None
         conts.append(continuity(aa, ab, sim))
@@ -615,8 +631,8 @@ def build(project):
         res["after_slot"] = ia
         boundaries.append(res)
     # boundaries inside a diptych (shown in the UI, not editable)
-    inner = [{"after_slot": sh["slots"][0], "kind": "diptych", "reason": "diptych with the next one"}
-             for sh in shots if sh["kind"] == "diptych" and len(sh["slots"]) > 1]  # two-shot diptychs only
+    inner = [{"after_slot": sh.pop("inner_after"), "kind": "diptych", "reason": "diptych with the next one"}
+             for sh in shots if "inner_after" in sh]  # two-shot diptychs only
     sections = [{"slot": i, "kind": sec["kind"], "name": SECTION_NAMES.get(sec["kind"], sec["kind"]),
                  "label": sec.get("label", ""), "mood": sec["mood"]}
                 for i, sec in enumerate(secs) if i == 0 or sec.get("label") != secs[i - 1].get("label")]

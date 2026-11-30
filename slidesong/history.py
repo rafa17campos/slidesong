@@ -13,19 +13,26 @@ import json
 import time
 from pathlib import Path
 
+from . import schema
+
 MAX = 50
 MERGE_S = 8.0  # edits on the same control closer than this become one undo step
 
 SETTINGS = ("title", "title_overlay", "people", "date_from", "date_to", "theme", "pace", "lyrics", "album_id",
-            "order", "videos", "flex_days", "learned", "shirtless", "subtitles", "motion", "avoid", "tuning", "lyrics_lang",
-            "source")
+            "order", "videos", "flex_days", "learned", "shirtless", "subtitles", "motion", "avoid", "tuning", "lyrics_lang")
 STATE = SETTINGS + ("slots", "excluded", "shot_overrides", "pair_overrides", "transition_overrides", "move", "diptych_fx",
-                    "captions", "images", "slots_kept")
+                    "captions", "images")
+# A project's kind no longer changes, but undo steps from before (when it could) still carry it, and the photos
+# a new song keeps for the next analysis: put them back only when the step has them.
+OPTIONAL = ("source", "slots_kept")
 _MISSING = "__missing__"
+# fields every project has (schema.py): in a step recorded before it had them, missing means their old default
+# (no kind was an Immich project), never that they go away
+DEFAULTS = {**schema.CREATED, "source": "immich"}
 
 
 def snapshot(p: dict) -> dict:
-    s = {k: copy.deepcopy(p.get(k, _MISSING)) for k in STATE}
+    s = {k: copy.deepcopy(p.get(k, _MISSING)) for k in STATE + OPTIONAL}
     s["line_subs"] = [l.get("sub") for l in p.get("lines") or []]  # the 💬 marks live on the lyric lines
     return s
 
@@ -34,9 +41,21 @@ def restore(p: dict, s: dict):
     for k in STATE:
         v = s.get(k, _MISSING)
         if v == _MISSING:
-            p.pop(k, None)
+            if k in DEFAULTS:
+                p[k] = copy.deepcopy(DEFAULTS[k])
+            else:
+                p.pop(k, None)
         else:
             p[k] = copy.deepcopy(v)
+    for k in OPTIONAL:
+        if k in s:
+            if s[k] == _MISSING:
+                if k in DEFAULTS:
+                    p[k] = copy.deepcopy(DEFAULTS[k])
+                else:
+                    p.pop(k, None)
+            else:
+                p[k] = copy.deepcopy(s[k])
     subs = s.get("line_subs") or []
     for line, sub in zip(p.get("lines") or [], subs):
         if sub is None:

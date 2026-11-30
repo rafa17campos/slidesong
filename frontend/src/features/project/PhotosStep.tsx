@@ -15,17 +15,18 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
 import { api, assetUrl } from "@/api/client";
 import { applyProject, useAlbums, useCoverage, usePeople, useWorker } from "@/api/queries";
-import type { Motion, Order, Pace, Project, Sensitive, Source, Subtitles, VideosMode } from "@/api/types";
+import type { Motion, Order, Pace, Project, Sensitive, Subtitles, VideosMode } from "@/api/types";
 import { useConfirm } from "@/components/ui/Confirm";
 import { ProjectTuning } from "@/features/learning/ProjectTuning";
 import { useToast } from "@/components/ui/Toast";
 import i18n, { locale } from "@/i18n";
+import { radioKeys } from "@/lib/radio";
 import { open as openWarnings, warningsFor } from "@/lib/storyboard";
 
 import { useProjectCtx } from "./context";
@@ -139,7 +140,7 @@ export function PhotosStep() {
   const [ask, confirmDialog] = useConfirm();
   const [tuning, setTuning] = useState(false);
   const own = p.source === "own";
-  const photos = p.slots.filter((s) => s.asset).length;
+  const photos = p.slots.filter((s) => s.asset || s.join).length; // joined: the photo before goes on
   const pinned = p.slots.filter((s) => s.locked && s.asset).length;
   const changed = changedSinceSuggest(p);
   const videos = p.slots.filter((s) => s.asset && p.assets[s.asset]?.video).length;
@@ -162,37 +163,11 @@ export function PhotosStep() {
     set({ pace });
   };
 
-  const setSource = async (source: Source) => {
-    if (source === (p.source ?? "immich")) return;
-    if (photos) {
-      const ok = await ask({
-        title: t("source.confirm.title"),
-        body: t("source.confirm.body"),
-        confirm: t("source.confirm.confirm"),
-        tone: "warning",
-      });
-      if (!ok) return;
-    }
-    set({ source });
-  };
-
   return (
     <main className="pg-photos">
       <div className="wrap">
         {/* a blocked project: every setting shown, none can change */}
         <fieldset className="col ro" disabled={readOnly}>
-          <div>
-            <Seg<Source>
-              label={t("source.label")}
-              value={p.source ?? "immich"}
-              set={(v) => void setSource(v)}
-              options={[
-                ["immich", t("source.immich")],
-                ["own", t("source.own")],
-              ]}
-            />
-          </div>
-
           {own && <OwnImages project={p} disabled={readOnly} />}
 
           {!own && (
@@ -717,7 +692,16 @@ function Cards<T extends string>({
   set: (v: T) => void;
 }) {
   return (
-    <div className="radios" role="radiogroup" aria-label={label}>
+    <div
+      className="radios"
+      role="radiogroup"
+      aria-label={label}
+      onKeyDown={radioKeys(
+        options.map(([v]) => v),
+        value,
+        set,
+      )}
+    >
       {options.map(([v, t, d, tag]) => (
         <button
           key={v}
@@ -725,6 +709,7 @@ function Cards<T extends string>({
           className="rcard"
           role="radio"
           aria-checked={value === v}
+          tabIndex={value === v ? 0 : -1}
           onClick={() => set(v)}
         >
           {tag && <span className="badge rec">{tag}</span>}
@@ -740,17 +725,22 @@ function People({ project: p, onChange }: { project: Project; onChange: (people:
   const { t } = useTranslation("photos");
   const { data: all } = usePeople();
   const [q, setQ] = useState("");
+  const [active, setActive] = useState(0); // the suggestion Enter would add (arrows move it)
+  const [open, setOpen] = useState(false); // the suggestions show while the box has the focus
+  const listId = useId();
   const sel = useMemo(() => p.people ?? [], [p.people]);
   const add = (n: string) => {
     onChange([...sel, n]);
     setQ("");
+    setActive(0);
   };
-  const matches = useMemo(() => {
+  const found = useMemo(() => {
     const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
     return q
       ? (all ?? []).filter((x) => !sel.includes(x.name) && norm(x.name).includes(norm(q))).slice(0, 8)
       : [];
   }, [q, all, sel]);
+  const matches = open ? found : [];
   // "most frequent": by how many of your projects they are in
   const top = (all ?? [])
     .filter((x) => !sel.includes(x.name) && x.used > 0)
@@ -781,19 +771,59 @@ function People({ project: p, onChange }: { project: Project; onChange: (people:
           <span className="sr-only">{t("people.add")}</span>
           <input
             className="input"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={matches.length > 0}
+            aria-controls={listId}
+            aria-activedescendant={
+              matches.length ? `${listId}-${Math.min(active, matches.length - 1)}` : undefined
+            }
             value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && matches[0] && (e.preventDefault(), add(matches[0].name))}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setActive(0);
+              setOpen(true);
+            }}
+            onFocus={() => setOpen(true)}
+            onBlur={() => setOpen(false)} // Tab away: the list closes (a click on an option keeps the focus)
+            onKeyDown={(e) => {
+              const n = matches.length;
+              const at = Math.min(active, n - 1);
+              if (n && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                e.preventDefault();
+                setActive((at + (e.key === "ArrowDown" ? 1 : -1) + n) % n);
+              } else if (n && e.key === "Enter") {
+                e.preventDefault();
+                add(matches[at]!.name);
+              } else if (q && e.key === "Escape") {
+                e.preventDefault(); // the suggestions close, not the page's dialog or editor
+                e.stopPropagation();
+                setQ("");
+              }
+            }}
             placeholder={all ? t("people.placeholderCount", { n: all.length }) : t("people.placeholder")}
           />
         </label>
         {matches.length > 0 && (
           <div
+            id={listId}
+            role="listbox"
+            aria-label={t("people.add")}
             className="popover menu"
             style={{ position: "absolute", left: 0, right: 0, top: "calc(100% + 4px)", zIndex: 10 }}
           >
-            {matches.map((x) => (
-              <button key={x.name} type="button" onClick={() => add(x.name)}>
+            {matches.map((x, k) => (
+              <button
+                key={x.name}
+                id={`${listId}-${k}`}
+                type="button"
+                role="option"
+                tabIndex={-1}
+                aria-selected={k === Math.min(active, matches.length - 1)}
+                className={k === Math.min(active, matches.length - 1) ? "active" : undefined}
+                onMouseDown={(e) => e.preventDefault()} // the focus stays in the box
+                onClick={() => add(x.name)}
+              >
                 <span className="avatar" style={{ background: avatarColor(x.name), marginLeft: 0 }}>
                   {x.name[0]}
                 </span>

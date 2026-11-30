@@ -73,7 +73,9 @@ function ProjectPage() {
   const { data: config } = useConfig();
   const history = useHistoryStep(pid);
   const start = useStartJob(pid);
-  const settings = useSettings(pid);
+  const settings = useSettings(pid, {
+    onLeftUnsaved: (error) => toast({ text: t("saveLost", { title: p?.title ?? "", error }), tone: "error" }),
+  });
   const toast = useToast();
   const [ask, confirmDialog] = useConfirm();
   const navigate = useNavigate();
@@ -374,7 +376,7 @@ function ProjectPage() {
           plan={plan}
           step={step}
           saving={settings.saving}
-          saveError={settings.error}
+          saveError={settings.unsaved ? settings.error : null}
           onRetry={() => void settings.flush().catch(() => {})}
           action={
             <>

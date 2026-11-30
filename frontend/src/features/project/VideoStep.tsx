@@ -23,11 +23,13 @@ import { useToast } from "@/components/ui/Toast";
 import i18n, { locale } from "@/i18n";
 import { fmtSize } from "@/lib/format";
 import { isStale } from "@/lib/jobs";
+import { radioKeys } from "@/lib/radio";
 import { fmtTime, open as openWarnings, warningsFor } from "@/lib/storyboard";
 
 import { useProjectCtx } from "./context";
 
 type Final = "final" | "final2k" | "final4k";
+const FINALS: readonly Final[] = ["final", "final2k", "final4k"];
 
 const QUALITIES = ["preview", "final", "final2k", "final4k"] as const;
 
@@ -208,7 +210,12 @@ export function VideoStep() {
             <div className="strong text-small" style={{ marginBottom: 8 }}>
               {t("create.final")}
             </div>
-            <div className="q" role="radiogroup" aria-label={t("quality.label")}>
+            <div
+              className="q"
+              role="radiogroup"
+              aria-label={t("quality.label")}
+              onKeyDown={radioKeys(FINALS, quality, setQuality)}
+            >
               {(
                 [
                   ["final", "1080p", "60 fps"],
@@ -221,6 +228,7 @@ export function VideoStep() {
                   type="button"
                   role="radio"
                   aria-checked={quality === k}
+                  tabIndex={quality === k ? 0 : -1}
                   onClick={() => setQuality(k)}
                 >
                   <b>{name}</b>

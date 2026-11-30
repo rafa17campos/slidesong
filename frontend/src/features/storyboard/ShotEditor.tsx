@@ -13,6 +13,7 @@ import {
   Image,
   Images,
   Info,
+  Link2,
   Lock,
   Move,
   Pencil,
@@ -26,6 +27,7 @@ import {
   Sparkles,
   TriangleAlert,
   Undo2,
+  Unlink,
   X,
   ZoomIn,
 } from "lucide-react";
@@ -55,7 +57,7 @@ import {
   transitionName,
   transitions,
 } from "@/lib/names";
-import { fmtTime, moveState, type Group, type Warning } from "@/lib/storyboard";
+import { fmtTime, joinedHead, moveState, shownAsset, type Group, type Warning } from "@/lib/storyboard";
 
 import { immichIdFrom, makeSnippet, useBurst, useShotActions, type SlotChange } from "./actions";
 import { Chooser } from "./Chooser";
@@ -138,6 +140,31 @@ export function ShotEditor(props: EditorProps) {
     );
 
   const pin = () => change({ action: s.locked ? "unlock" : "lock" });
+  // «Join with the previous one»: this shot shows the photo before it for longer; «Split» undoes it from here
+  const joinedTo = s.join ? joinedHead(p, i) : null;
+  const before = i > 0 ? joinedHead(p, i - 1) : null;
+  const canJoin = before != null && !!p.slots[before]?.asset;
+  const joinBusy = act.join.isPending || busy;
+  const join = (on: boolean) =>
+    !joinBusy &&
+    act.join.mutate(
+      { i, on },
+      {
+        onError: fail,
+        onSuccess: (r) => undoToast(t(on ? "toasts.joined" : "toasts.split", { n: i + 1 }), r),
+      },
+    );
+  const joinButton = before != null && (
+    <button
+      type="button"
+      className="btn ghost"
+      title={canJoin ? t("editor.joinTitle") : t("editor.joinNoPhoto")}
+      onClick={() => join(true)}
+      disabled={!canJoin || joinBusy}
+    >
+      <Link2 className="ico" aria-hidden /> {t("editor.join")}
+    </button>
+  );
   const reject = () => change({ action: "reject" }, t("toasts.rejected", { n: i + 1 }));
   const pickBurst = (id: string) =>
     change({ action: "set", asset: id, source: "burst" }, t("toasts.burst", { n: i + 1 }));
@@ -243,7 +270,7 @@ export function ShotEditor(props: EditorProps) {
           type="button"
           className="btn sm"
           onClick={() => onSnippet(i)}
-          disabled={!s.asset || !!p.running}
+          disabled={!shownAsset(p, i) || !!p.running}
         >
           <Play className="ico ico-sm" aria-hidden /> {t("editor.play")}
         </button>
@@ -296,7 +323,28 @@ export function ShotEditor(props: EditorProps) {
         />
       ))}
 
-      {!mobile && !readOnly && (
+      {joinedTo != null && (
+        <div className="callout">
+          <Link2 className="ico" aria-hidden />
+          <div className="grow">{t("editor.joined", { n: joinedTo + 1 })}</div>
+          <button type="button" className="btn sm ghost" onClick={() => onGoto(joinedTo)}>
+            {t("callout.goto", { n: joinedTo + 1 })}
+          </button>
+          {!readOnly && !mobile && (
+            <button
+              type="button"
+              className="btn sm"
+              title={t("editor.splitTitle")}
+              onClick={() => join(false)}
+              disabled={joinBusy}
+            >
+              <Unlink className="ico ico-sm" aria-hidden /> {t("editor.split")}
+            </button>
+          )}
+        </div>
+      )}
+
+      {!mobile && !readOnly && joinedTo == null && (
         <div className="acts">
           <button type="button" className="btn soft-primary main" onClick={() => onChange(i)}>
             <Images className="ico" aria-hidden /> {own ? t("editor.changeImage") : t("editor.changePhoto")}
@@ -344,6 +392,7 @@ export function ShotEditor(props: EditorProps) {
               </button>
             </>
           )}
+          {joinButton}
         </div>
       )}
 
@@ -363,7 +412,9 @@ export function ShotEditor(props: EditorProps) {
       {/* a disabled fieldset turns every control inside off at once */}
       <fieldset className="ro stack" disabled={readOnly} style={{ gap: 16 }}>
         <BurstStrip project={p} i={i} onPick={pickBurst} />
-        {shot && <CameraSection project={p} shot={shot} i={i} group={group} onInfo={onInfo} />}
+        {shot && joinedTo == null && (
+          <CameraSection project={p} shot={shot} i={i} group={group} onInfo={onInfo} />
+        )}
         <TransitionSection project={p} plan={plan} shot={shot} i={i} mobile={mobile} />
       </fieldset>
 
@@ -407,7 +458,19 @@ export function ShotEditor(props: EditorProps) {
               : t("editor.readOnlySuggest")}
         </div>
       )}
-      {!readOnly && (
+      {!readOnly && joinedTo != null && (
+        <div className="sheet-bar">
+          <button type="button" className="btn" onClick={() => join(false)} disabled={joinBusy}>
+            <Unlink className="ico" aria-hidden />
+            {t("editor.split")}
+          </button>
+          <button type="button" className="btn" onClick={() => setMore(true)}>
+            <Ellipsis className="ico" aria-hidden />
+            {t("editor.more")}
+          </button>
+        </div>
+      )}
+      {!readOnly && joinedTo == null && (
         <div className="sheet-bar">
           <button type="button" className="btn soft-primary" onClick={() => onChange(i)}>
             <Images className="ico" aria-hidden />
@@ -466,6 +529,15 @@ export function ShotEditor(props: EditorProps) {
             {p.history?.redo ? t("editor.redo", { what: p.history.redo }) : t("editor.nothingToRedo")}
           </button>
           <hr />
+          {joinedTo == null && before != null && (
+            <button
+              type="button"
+              onClick={() => (setMore(false), join(true))}
+              disabled={!canJoin || joinBusy}
+            >
+              <Link2 className="ico" /> {canJoin ? t("editor.join") : t("editor.joinNoPhoto")}
+            </button>
+          )}
           <button type="button" onClick={() => (setMore(false), onExchange(i))} disabled={!s.asset || busy}>
             <ArrowLeftRight className="ico" /> {t("editor.swap")}
           </button>
@@ -997,6 +1069,8 @@ function TransitionSection({
   const toast = useToast();
   const last = shot ? shot.slots.at(-1)! : i;
   if (last >= p.slots.length - 1) return null;
+  if (p.slots[i + 1]?.join && i !== last)
+    return <div className="muted text-small">{t("transition.joinedNext")}</div>;
   const inner = plan?.inner?.find((b) => b.after_slot === i);
   if (inner?.kind === "diptych" || (shot && shot.slots.length > 1 && i !== last))
     return <div className="muted text-small">{t("transition.diptychNext")}</div>;

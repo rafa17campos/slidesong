@@ -337,4 +337,28 @@ def carry_over(old, new):
         for key in ("clip_start", "why", "alts", "burst", "burst_best"):
             if s.get(key) is not None:
                 n[key] = s[key]
+    _carry_joins(old, new)
     return lost
+
+
+def _carry_joins(old, new):
+    """Photos lengthened over the shots after them («join with the one before») stay lengthened: a new shot left
+    without photo inside such a run joins the one before when that one shows the run's photo."""
+    runs, head = [], None  # (from, to, photo) of every run of joined shots
+    for k, s in enumerate(old):
+        if s.get("join") and k and head is not None:
+            runs[-1][1] = s["end"]
+        else:
+            head = s.get("asset")
+            runs.append([s["start"], s["end"], head, False])
+        if s.get("join"):
+            runs[-1][3] = True
+    runs = [r for r in runs if r[2] and r[3]]
+    shown = None  # the photo the new shot before shows
+    for k, n in enumerate(new):
+        mid = (n["start"] + n["end"]) / 2
+        run = next((r for r in runs if r[0] <= mid <= r[1]), None)
+        if k and not n.get("asset") and run and shown == run[2]:
+            n["join"] = True
+        else:
+            shown = n.get("asset")

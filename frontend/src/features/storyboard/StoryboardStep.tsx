@@ -17,6 +17,7 @@ import {
   matches,
   photoDays,
   shotBySlot,
+  shownAsset,
   warningsFor,
   type Filter,
   open as openWarnings,
@@ -221,7 +222,7 @@ export function StoryboardStep({
       j: () => step(1),
       escape: () => (xFrom != null ? cancelExchange() : sheetOpen ? close() : undefined),
       c: () => !readOnly && current != null && setChangeFor(current),
-      p: () => current != null && cur?.asset && setSnipFor(current),
+      p: () => current != null && shownAsset(p, current) && setSnipFor(current),
       f: () =>
         !readOnly &&
         !act.slot.isPending &&

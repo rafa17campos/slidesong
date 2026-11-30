@@ -7,7 +7,8 @@ y hace el vídeo.
 *English version: [user-guide.md](user-guide.md).*
 
 ## Inicio
-- **Nuevo vídeo**: ponle un título; después vienen la canción y las fotos.
+- **Nuevo vídeo**: ponle un título y elige su tipo, *Fotos de Immich* o *Mis imágenes* (ver
+  [Con tus propias imágenes](#con-tus-propias-imágenes)); no se puede cambiar después. Luego vienen la canción y las fotos.
 - Cada tarjeta dice en qué paso está el proyecto y qué toca después («Subir el MP3», «Sugerir fotos», «Revisar el
   montaje», «Ver el vídeo»…). Las versiones de un proyecto salen justo detrás de él.
 - **El PC de la GPU** (arriba a la derecha), si lo hay: *listo*, *ocupado* (lo nuevo espera a que termine) o
@@ -69,7 +70,7 @@ Mientras dura un paso largo, una barra bajo el título enseña cómo va y permit
 
 ### Con tus propias imágenes
 Para un vídeo que no va de tus fotos de Immich (una canción para compartir por ahí, con la letra en pantalla), elige
-**Mis imágenes** arriba en ② Fotos. Sube unas cuantas, arrástralas o pega la dirección de una imagen de internet;
+**Mis imágenes** al crearlo. En ② Fotos, sube unas cuantas, arrástralas o pega la dirección de una imagen de internet;
 con un par basta. Immich no se usa.
 
 - El **ritmo** pasa a *Por partes*: una imagen por cada parte de la canción (según sus etiquetas `[Verse]`,
@@ -96,6 +97,9 @@ editor (un panel lateral en el ordenador, la pantalla entera en el móvil).
 - **Fijar** (📌): mantiene esta foto al volver a sugerir. Fijar también da sus avisos por revisados.
 - **Intercambiar con otro plano**: luego pulsa el otro plano. **Pegar enlace de Immich**: pone la foto que copiaste
   en Immich.
+- **Unir con la anterior**: este plano deja su foto y la del anterior dura hasta aquí, como un solo plano (🔗 en la
+  tarjeta). Une tantos seguidos como quieras; **Separar** en cualquiera de ellos le devuelve su foto, y los que van
+  unidos después siguen con él.
 - **Por qué esta foto**: los motivos (la frase nombra un lugar o un mes, sonriendo, favorita, del álbum…) y sus
   avisos.
 - **Misma ráfaga**: otras fotos del mismo momento; un toque para usar otra.

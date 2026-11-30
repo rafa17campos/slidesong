@@ -15,6 +15,7 @@ from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
@@ -25,7 +26,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 
-from . import analyze, backup, clock, export, guard, history, i18n, insights, lexicon, immich, insight, learn, lyrics_llm, own, plan, remote, render, scores, suggest
+from . import analyze, backup, clock, export, guard, history, schema, i18n, insights, lexicon, immich, insight, learn, lyrics_llm, own, plan, remote, render, scores, suggest
 from . import config
 from .i18n import localize, tr
 
@@ -69,7 +70,8 @@ async def lifespan(_app):
 
 def cleanup_after_restart():
     """Jobs live in this process only: after a restart, the ones still marked running were interrupted.
-    Mark them so, and remove what they left half-written; keep the preview-clip cache to a month."""
+    Mark them so, and remove what they left half-written; keep the preview-clip cache to a month. Older projects
+    are stored up to date (schema.py)."""
     for d in PROJECTS.iterdir() if PROJECTS.exists() else ():
         f = d / "project.json"
         if not f.exists():
@@ -78,10 +80,15 @@ def cleanup_after_restart():
             p = json.loads(f.read_text())
         except (OSError, ValueError):
             continue
+        try:
+            changed = schema.upgrade(p)  # older projects, a restored backup: stored up to date
+        except schema.TooNew:
+            print(f"project {d.name} was saved by a newer Slidesong: left as it is")
+            changed = None  # not to be written by this version
         stale = [k for k, j in (p.get("jobs") or {}).items() if j.get("state") == "running"]
-        if stale:
-            for k in stale:
-                p["jobs"][k].update(state="error", error="Interrupted when Slidesong restarted")
+        for k in stale:
+            p["jobs"][k].update(state="error", error="Interrupted when Slidesong restarted")
+        if changed is not None and (stale or changed):
             save(p, touch=False)
         for part in [*d.glob("renders/*.part.mp4"), *d.glob("renders/*.dl"), *d.glob("exports/tmp*"),
                      *d.glob("upload*.part")]:
@@ -175,7 +182,13 @@ def pdir(pid) -> Path:
 
 
 def load(pid) -> dict:
-    return json.loads((pdir(pid) / "project.json").read_text())
+    """A project, brought up to date in memory (its next save stores it so; schema.py)."""
+    p = json.loads((pdir(pid) / "project.json").read_text())
+    try:
+        schema.upgrade(p)
+    except schema.TooNew:
+        raise HTTPException(409, tr("This project was saved by a newer Slidesong: update Slidesong to open it"))
+    return p
 
 
 def save(p: dict, touch=True):
@@ -548,7 +561,8 @@ def video_hash(p):
     (undoing back to the rendered state makes it up to date again; settings for the next suggestion do not count)."""
     import hashlib
     state = {k: p.get(k) for k in VIDEO_KEYS}
-    state["shots"] = [(s.get("asset"), s.get("clip_start"), s.get("start"), s.get("end")) for s in p.get("slots") or []]
+    state["shots"] = [(s.get("asset"), s.get("clip_start"), s.get("start"), s.get("end"))
+                      + ((True,) if s.get("join") else ()) for s in p.get("slots") or []]
     state["subs"] = [bool(l.get("sub")) for l in p.get("lines") or []]
     return hashlib.sha1(json.dumps(state, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
@@ -990,7 +1004,10 @@ def api_projects():
 
 
 @app.post("/api/projects")
-async def api_create(title: str = Form(..., min_length=1, max_length=120)):
+async def api_create(title: str = Form(..., min_length=1, max_length=120), source: str = Form("immich")):
+    """A new project. `source` is its kind, for good: Immich photos, or images of its own (own.py)."""
+    if source not in ("immich", "own"):
+        raise HTTPException(400, tr("Invalid option"))
     pid = f"{slugify(title)}-{secrets.token_hex(2)}"
     d = PROJECTS / pid
     d.mkdir(parents=True)
@@ -998,7 +1015,11 @@ async def api_create(title: str = Form(..., min_length=1, max_length=120)):
          "theme": "", "pace": "normal", "lyrics": "", "song": None, "lines": [], "slots": [], "assets": {},
          "excluded": [], "renders": [], "jobs": {}, "created": clock.now(),
          "language": i18n.lang()}
-    save(p)
+    if source == "own":  # a few images over the parts of the song, with the lyrics on screen
+        p.update(source="own", images=[], pace="parts", subtitles="all")
+    else:
+        p["source"] = "immich"
+    save(schema.new(p))
     return {"id": pid}
 
 
@@ -1211,7 +1232,7 @@ def api_immich():
 @app.delete("/api/projects/{pid}")
 def api_delete(pid: str):
     d = pdir(pid)
-    editable(load(pid))
+    editable(json.loads((d / "project.json").read_text()))  # not load(): one of a newer Slidesong can go too
     if pid in _running:
         raise HTTPException(409, tr("A job is running"))
     shutil.rmtree(d)
@@ -1241,7 +1262,6 @@ class Settings(BaseModel):
     lyrics_lang: str | None = None  # the song's language: "auto" (detected from the lyrics) or "es", "en"…
     avoid: str | None = Field(None, max_length=200)  # «Avoid»: what the photos of this project should not look like
     tuning: dict[str, int] | None = None  # this project's levels per signal (on top of the general ones)
-    source: str | None = None  # immich | own (the project's own images, see own.py)
 
 
 SETTING_NAMES = {"title": "the title", "title_overlay": "the opening text", "people": "the people",
@@ -1249,8 +1269,7 @@ SETTING_NAMES = {"title": "the title", "title_overlay": "the opening text", "peo
                  "lyrics": "the lyrics", "album_id": "the album", "order": "the order", "videos": "the videos",
                  "flex_days": "the date margin", "learned": "the learning", "shirtless": "the sensitive photos",
                  "subtitles": "the subtitles", "motion": "the movement", "avoid": "what to avoid",
-                 "tuning": "this project's settings", "lyrics_lang": "the song's language",
-                 "source": "where the images come from"}
+                 "tuning": "this project's settings", "lyrics_lang": "the song's language"}
 
 
 @app.patch("/api/projects/{pid}")
@@ -1277,8 +1296,6 @@ def api_settings(pid: str, s: Settings):
         raise HTTPException(400, tr("Invalid pace"))
     if "lyrics_lang" in data and data["lyrics_lang"] not in ("auto", *lexicon.LANGUAGES):
         raise HTTPException(400, tr("Invalid language"))
-    if "source" in data and data["source"] not in ("immich", "own"):
-        raise HTTPException(400, tr("Invalid option"))
     if data.get("tuning") is not None:
         _check_levels(data["tuning"])
         data["tuning"] = {k: v for k, v in data["tuning"].items() if v}  # «Normal» is the absence of a level
@@ -1288,31 +1305,15 @@ def api_settings(pid: str, s: Settings):
         threading.Timer(2.0, start_prepare, args=(pid,)).start()  # after this update is saved
 
     def f(p):
-        old_pace, old_source = p.get("pace"), p.get("source") or "immich"
+        old_pace = p.get("pace")
         p.update(data)
-        switched = (p.get("source") or "immich") != old_source
-        if switched:  # the photos of one source mean nothing in the other: start over (undo brings them back)
-            for s in p.get("slots") or []:
-                for k in PHOTO_KEYS:
-                    s.pop(k, None)
-                s["locked"] = False
-            for k in (*SHOT_SETTINGS, "transition_overrides"):
-                p[k] = {}
-            p.pop("suggested_with", None)
-            p.pop("slots_kept", None)  # photos waiting for the next analysis
-            if p["source"] == "own":
-                p["pace"] = "parts"
-                if (p.get("subtitles") or "off") == "off":
-                    p["subtitles"] = "all"
-            elif p.get("pace") == "parts":
-                p["pace"] = "normal"
         # changing the pace rebuilds the shots (if the song was analyzed)
         if p.get("pace") != old_pace and (p.get("song") or {}).get("beats"):
             new = analyze.plan_slots(p["song"]["duration"], p["song"]["beats"], p["lines"], p["pace"])
             analyze.carry_over(p["slots"], new)  # keep the photos (and pins) already chosen
             p["slots"] = new
             p["transition_overrides"] = {}
-        if p.get("source") == "own" and (switched or p.get("pace") != old_pace):
+        if p.get("source") == "own" and p.get("pace") != old_pace:
             own.spread(p)
     names = list(dict.fromkeys(SETTING_NAMES.get(k, k) for k in data))
     what = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
@@ -1491,6 +1492,8 @@ def api_exchange(pid: str, x: Exchange):
     n = len(before.get("slots", []))
     if not (0 <= x.a < n and 0 <= x.b < n):
         raise HTTPException(404)
+    if before["slots"][x.a].get("join") or before["slots"][x.b].get("join"):
+        raise HTTPException(409, tr("That shot continues the photo of the one before"))
     pa, pb = before["slots"][x.a].get("asset"), before["slots"][x.b].get("asset")
 
     def f(p):
@@ -1551,9 +1554,12 @@ def api_slot(pid: str, i: int, c: SlotChange):
         s = p["slots"][i]
         if c.expect is not None and s.get("asset") != c.expect:
             raise HTTPException(409, tr("The photo of that shot had already changed"))
+        if s.get("join") and c.action != "set":  # it has no photo of its own (setting one splits it)
+            raise HTTPException(409, tr("That shot continues the photo of the one before"))
         p.setdefault("assets", {}).update(meta)
         used = {x.get("asset") for x in p["slots"]}
         if c.action == "set":
+            s.pop("join", None)  # a photo of its own: no longer the one before lengthened
             if c.asset not in s.get("burst", []):  # another moment: its own burst (looked up above)
                 s.pop("burst_best", None)
                 if new_burst:
@@ -1608,6 +1614,55 @@ def api_slot(pid: str, i: int, c: SlotChange):
     except Exception as e:
         print("feedback log failed:", e)
     return reply(result)
+
+
+class JoinToggle(BaseModel):
+    on: bool
+
+
+@app.post("/api/projects/{pid}/slots/{i}/join")
+def api_slot_join(pid: str, i: int, t: JoinToggle):
+    """Join a shot with the one before (on): the photo before lasts through this shot's time too, as one shot.
+    Joins chain (join 5 to 4, then 6 to 5: one photo for 4-6). Splitting (off) starts a new shot here; the shots
+    joined after it stay with it. A split shot gets back its own photo if no other shot took it meanwhile."""
+    def f(p):
+        slots = p.get("slots") or []
+        if not 0 < i < len(slots):
+            raise HTTPException(404, tr("That shot doesn't exist"))
+        s = slots[i]
+        if t.on:
+            if s.get("join"):
+                return
+            h = i - 1
+            while h > 0 and slots[h].get("join"):
+                h -= 1
+            if not slots[h].get("asset"):
+                raise HTTPException(409, tr("The shot before has no photo"))
+            if s.get("asset"):  # kept as its first alternative, for when it is split again
+                s["alts"] = [s["asset"]] + [a for a in s.get("alts", []) if a != s["asset"]]
+            for k in ("burst", "burst_best", "clip_start"):
+                s.pop(k, None)
+            s.update(asset=None, locked=False, join=True)
+        else:
+            if not s.pop("join", None):
+                return
+            used = {x.get("asset") for x in slots}
+            bad = set(p.get("excluded") or [])
+            if p.get("source") == "own":  # the project's own images may repeat, only not next to each other
+                h, j = i - 1, i + 1  # the photos on screen just before and just after this run
+                while h > 0 and slots[h].get("join"):
+                    h -= 1
+                while j < len(slots) and slots[j].get("join"):
+                    j += 1
+                near = {slots[h].get("asset")} | ({slots[j].get("asset")} if j < len(slots) else set())
+                pool = [a for a in s.get("alts", []) + (p.get("images") or []) if a not in near]
+            else:
+                pool = [a for a in s.get("alts", []) if a not in used and a not in bad]
+            a = pool[0] if pool else None
+            s["alts"] = [x for x in s.get("alts", []) if x != a]
+            s.update(asset=a, locked=False)
+    label = "join shot {n} with the one before" if t.on else "split shot {n} from the one before"
+    return reply(update(pid, f, undo=label.format(n=i + 1)))
 
 
 @app.get("/api/projects/{pid}/slots/{i}/burst")
@@ -1687,6 +1742,7 @@ class SlotOptions(BaseModel):
     pair: bool = False               # for the second photo of the shot
     date_from: str | None = Field(None, pattern=DAY)  # these days (both included), instead of `days`
     date_to: str | None = Field(None, pattern=DAY)
+    order: Literal["near", "new", "old"] = "near"  # with `all`: which ones are kept when there are too many
 
 
 @app.post("/api/projects/{pid}/slots/{i}/options")
@@ -1695,7 +1751,8 @@ def api_slot_options(pid: str, i: int, o: SlotOptions):
     if not 0 <= i < len(p.get("slots", [])):
         raise HTTPException(404)
     return _why(suggest.options_for_slot(p, i, o.people, o.days, everything=o.all, pair=o.pair,
-                                         together=o.together, between=(o.date_from, o.date_to)))
+                                         together=o.together, between=(o.date_from, o.date_to),
+                                         order_by=o.order))
 
 
 class MoveChange(BaseModel):
@@ -1922,14 +1979,19 @@ def api_analysis(pid: str, aid: str, slot: int | None = None):
     return insight.analyze(aid, load(pid), slot)
 
 
+SEARCH_SHOWN = 60  # text search: the closest matches shown
+SEARCH_WIDE = 200  # when sorting them by date (Immich only orders by likeness: a wider net to sort)
+
+
 @app.get("/api/projects/{pid}/search")
 def api_search(pid: str, q: str, only_people: bool = True, only_dates: bool = False,
                people: list[str] | None = Query(None), slot: int | None = None, days: int | None = None,
                pair: bool = False, together: bool = False, date_from: str | None = Query(None, pattern=DAY),
-               date_to: str | None = Query(None, pattern=DAY)):
-    """Text search. `date_from` / `date_to` = those days; `days` = around the photo of `slot` (-1: the project's album)
+               date_to: str | None = Query(None, pattern=DAY), size: int = Query(SEARCH_SHOWN, ge=1)):
+    """Text search (the `size` closest matches). `date_from` / `date_to` = those days; `days` = around the photo of `slot` (-1: the project's album)
     instead of the project dates; `pair` = for the second photo of `slot`; `together` = only photos with all of the
     people."""
+    size = min(size, SEARCH_WIDE)
     p = load(pid)
     on_slot = slot is not None and 0 <= slot < len(p.get("slots", []))
     exclude = set(p.get("excluded", []))
@@ -1946,12 +2008,14 @@ def api_search(pid: str, q: str, only_people: bool = True, only_dates: bool = Fa
         d_from, d_to = suggest.widen(date_from, date_to)
     # ask for more than shown, since some are dropped afterwards
     ids = immich.search(q, (people or p.get("people")) if only_people else None, d_from, d_to,
-                        limit=1000 if album is not None else min(1000, 60 + len(exclude)), exclude=exclude,
+                        limit=1000 if album is not None else min(1000, size + len(exclude)), exclude=exclude,
                         together=together)
     ids = [x for x in ids if (album is None or x in album)
-           and (not between or suggest.taken_between((immich._info.get(x) or {}).get("date"), date_from, date_to))][:60]
+           and (not between or suggest.taken_between((immich._info.get(x) or {}).get("date"), date_from, date_to))][:size]
     if on_slot:
-        return _why(suggest.rank_for_slot(p, slot, ids))  # with fit, quality, dates... for sorting and filtering
+        # with fit, quality, dates... for sorting and filtering; faces of the closest matches only (the rest are
+        # there to be sorted by date, and each face lookup is an Immich call)
+        return _why(suggest.rank_for_slot(p, slot, ids, faces=SEARCH_SHOWN))
     return [{"id": a, "date": immich._info.get(a, {}).get("date")} for a in ids]
 
 
