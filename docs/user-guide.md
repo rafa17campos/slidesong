@@ -95,7 +95,9 @@ Every shot as a card, grouped by the parts of the song, with its line. Click (or
 - **Same burst**: other photos of the same moment; one tap to use another.
 - **Camera**: the framing (zoom in or out, pan, whole photo, album photo, two album prints, diptych with the next
   shot or with another photo) and **How much it moves** (green is safe; yellow and red ask more resolution than the
-  photo has). Album prints carry a handwritten text (month and year by default; you can write your own).
+  photo has). Album prints carry a handwritten text (month and year by default; you can write your own). A
+  diptych varies by itself how the second photo comes in (from the right, the left, above, below, or fading in) and
+  which half zooms in; you can choose both.
 - **Transition** into the next shot: automatic (with the reason) or the one you choose.
 - **Photo details**: date, place, people, what the AI sees, and its quality. For a video, play it and use *Start here*
   to choose the part the shot uses.

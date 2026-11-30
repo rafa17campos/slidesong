@@ -88,6 +88,11 @@ export interface Asset {
   faces?: Face[];
 }
 
+export const DIPTYCH_ENTERS = ["right", "left", "top", "bottom", "fade"] as const;
+export const DIPTYCH_ZOOMS = ["in_out", "out_in"] as const;
+export type DiptychEnter = (typeof DIPTYCH_ENTERS)[number];
+export type DiptychZoom = (typeof DIPTYCH_ZOOMS)[number];
+
 export interface Shot {
   slots: number[];
   kind: string; // in | out | pan_lr | ... | diptych | polaroid | polaroid_pair | video
@@ -107,6 +112,13 @@ export interface Shot {
   auto_pct?: number;
   split?: number;
   tilt_dir?: "up" | "down";
+  /** diptych: where the second photo comes in from, which way the halves zoom, and which of these the user chose */
+  enter?: DiptychEnter;
+  zoom?: DiptychZoom;
+  fx_own?: { enter?: DiptychEnter; zoom?: DiptychZoom };
+  /** diptych: what the automatic choice is (shown on the «Automatic» option) */
+  enter_auto?: DiptychEnter;
+  zoom_auto?: DiptychZoom;
   captions?: string[];
   caption_auto?: boolean[];
   clip_start?: number;
@@ -230,6 +242,7 @@ export interface Project extends Partial<Settings> {
   pair_overrides?: Record<string, string>;
   transition_overrides?: Record<string, string>;
   move?: Record<string, number>;
+  diptych_fx?: Record<string, { enter?: DiptychEnter; zoom?: DiptychZoom }>;
   // added by GET /api/projects/{pid}
   running: JobKind | null;
   cancelling: boolean;

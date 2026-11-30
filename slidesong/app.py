@@ -539,8 +539,8 @@ def repeated_photos(p):
     return suggest.repeats(p.get("slots", []), dates, vecs, dups)
 
 
-VIDEO_KEYS = ("shot_overrides", "pair_overrides", "transition_overrides", "move", "captions", "title_overlay",
-              "subtitles", "motion")
+VIDEO_KEYS = ("shot_overrides", "pair_overrides", "transition_overrides", "move", "diptych_fx", "captions",
+              "title_overlay", "subtitles", "motion")
 
 
 def video_hash(p):
@@ -665,9 +665,13 @@ def own_files(asset_ids):
     return [f for a in sorted(asset_ids) if (f := own.path(a))]
 
 
-def worker_takes(health, images):
-    """A worker with older code would not find the project's own images: then the video is made here."""
-    return bool(health) and (not images or bool(health.get("own_images")))
+def worker_takes(health, images, plan_=None):
+    """A worker with older code would not find the project's own images, nor move diptychs other than the
+    original way (from the right, the first half zooming in): then the video is made here."""
+    fx = any(sh.get("enter", "right") != "right" or sh.get("zoom", "in_out") != "in_out"
+             for sh in (plan_ or {}).get("shots") or [] if sh.get("kind") == "diptych")
+    return (bool(health) and (not images or bool(health.get("own_images")))
+            and (not fx or bool(health.get("diptych_fx"))))
 
 
 def job_render(pid, quality):
@@ -687,7 +691,7 @@ def job_render(pid, quality):
         used = {s["asset"] for s in p["slots"] if s.get("asset")}
         used |= {sh["pair"] for sh in p["plan"].get("shots", []) if sh.get("pair")}
         images = own_files(used)
-        if worker_takes(remote.wait_free(progress), images):
+        if worker_takes(remote.wait_free(progress), images, p["plan"]):
             progress.where(remote.NAME, True)
             light = {"title_overlay": p.get("title_overlay"), "song": {"duration": p["song"]["duration"]},
                      "subs": subtitle_lines(p),
@@ -753,7 +757,7 @@ def job_export(pid):
             tmp = Path(tmp)
             clips = None
             images = own_files(used)
-            if worker_takes(remote.wait_free(progress), images):
+            if worker_takes(remote.wait_free(progress), images, p["plan"]):
                 progress.where(remote.NAME, True)
                 light = {"song": {"duration": p["song"]["duration"]}, "slots": p["slots"], "plan": p["plan"],
                          "assets": {a: m for a, m in p["assets"].items() if a in used}}
@@ -1474,7 +1478,7 @@ class Exchange(BaseModel):
 
 
 PHOTO_KEYS = ("asset", "clip_start", "burst", "burst_best", "why", "alts")  # travel with the photo
-SHOT_SETTINGS = ("shot_overrides", "move", "pair_overrides")                 # per-shot choices tied to the photo
+SHOT_SETTINGS = ("shot_overrides", "move", "pair_overrides", "diptych_fx")  # per-shot choices tied to the photo
 
 
 @app.post("/api/projects/{pid}/exchange")
@@ -1813,6 +1817,40 @@ def api_move_amount(pid: str, slot: int, c: MoveAmount):
         else:
             m[str(slot)] = round(c.factor, 2)
     update(pid, f, undo=f"change the movement of shot {slot + 1}", key=f"move:{slot}")
+    with lock(pid):
+        return plan_reply(pid)
+
+
+class DiptychFx(BaseModel):  # a field left out keeps its value
+    enter: str | None = None  # right | left | top | bottom | fade; None = automatic
+    zoom: str | None = None   # in_out | out_in; None = automatic
+
+
+@app.post("/api/projects/{pid}/shots/{slot}/diptych")
+def api_diptych_fx(pid: str, slot: int, c: DiptychFx):
+    """How a diptych moves: where its second photo comes in from and which way each half zooms. Returns the plan."""
+    if c.enter not in (None, *plan.DIPTYCH_ENTERS) or c.zoom not in (None, *plan.DIPTYCH_ZOOMS):
+        raise HTTPException(400)
+
+    sent = c.model_fields_set  # only the fields sent change: two quick edits must not undo each other
+
+    def f(p):
+        if not 0 <= slot < len(p.get("slots") or []):
+            raise HTTPException(404, tr("That shot doesn't exist"))
+        d = p.setdefault("diptych_fx", {})
+        fx = dict(d.get(str(slot)) or {})
+        for k in ("enter", "zoom"):
+            if k in sent:
+                v = getattr(c, k)
+                if v:
+                    fx[k] = v
+                else:
+                    fx.pop(k, None)
+        if fx:
+            d[str(slot)] = fx
+        else:
+            d.pop(str(slot), None)
+    update(pid, f, undo=f"change the diptych of shot {slot + 1}")
     with lock(pid):
         return plan_reply(pid)
 

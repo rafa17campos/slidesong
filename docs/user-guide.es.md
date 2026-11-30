@@ -102,7 +102,8 @@ editor (un panel lateral en el ordenador, la pantalla entera en el móvil).
 - **Cámara**: el encuadre (acercándose, alejándose, barrido, foto entera, foto de álbum, dos fotos de álbum, díptico
   con la siguiente o con otra foto) y **cuánto se mueve** (el verde es seguro; amarillo y rojo piden más resolución
   de la que tiene la foto). Las fotos de álbum llevan un texto a mano (mes y año por defecto; puedes escribir el
-  tuyo).
+  tuyo). El díptico varía solo cómo entra la segunda foto (desde la derecha, la izquierda, arriba, abajo o con un
+  fundido) y qué mitad se acerca; puedes elegir las dos cosas.
 - **Transición** al plano siguiente: automática (con su motivo) o la que elijas.
 - **Ficha de la foto**: fecha, lugar, personas, lo que ve la IA y su calidad. En un vídeo, reprodúcelo y usa *Empezar
   aquí* para elegir el trozo que usa el plano.

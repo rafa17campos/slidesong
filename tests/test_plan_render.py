@@ -285,3 +285,79 @@ def test_exchange_moves_photo_choices(monkeypatch, tmp_path):
     assert (s0["lyric"], s1["lyric"]) == ("uno", "dos")                      # the lyric stays with the shot
     assert r["shot_overrides"] == {"1": "tilt"} and r["move"] == {"0": 0.5}  # the photo's choices travel
     assert r["transition_overrides"] == {"0": "fade"} and s0["locked"] and s1["locked"]
+
+
+def test_diptych_entrances():
+    """The second photo ends in its half whatever way it comes in; «left» mirrors the halves; before it arrives
+    its half shows the blurred background, half-way through a fade it is blended."""
+    import numpy as np
+    from slidesong import render
+
+    class P:
+        aspect, box = 0.75, None
+        def __init__(self, v):
+            self.id, self.v = f"p{v}", v
+        def image(self, px):
+            return np.full((400, 300, 3), self.v, np.uint8)
+    W, H = 320, 180
+    for enter in ("right", "left", "top", "bottom", "fade"):
+        d = render.Diptych(P(40), P(220), W, H, 400, 0.0, 0.5, 4.0, enter=enter)
+        end = d.frame_at(3.9)
+        first, second = (end[:, -20:], end[:, :20]) if enter == "left" else (end[:, :20], end[:, -20:])
+        assert abs(int(first.mean()) - 40) < 3 and abs(int(second.mean()) - 220) < 3, enter
+        early = d.frame_at(0.1)  # before t_in - 0.3 = 0.2
+        assert abs(int((early[:, :20] if enter == "left" else early[:, -20:]).mean()) - 220) > 50, enter
+    mid = render.Diptych(P(40), P(220), W, H, 400, 0.0, 0.5, 4.0, enter="fade").frame_at(0.5)
+    assert 60 < int(mid[:, -20:].mean()) < 200
+    a = render.Diptych(P(40), P(220), W, H, 400, 0.0, 0.5, 4.0, zoom="in_out")
+    b = render.Diptych(P(40), P(220), W, H, 400, 0.0, 0.5, 4.0, zoom="out_in")
+    assert (a.first.motion, a.second.motion, b.first.motion, b.second.motion) == ("in", "out", "out", "in")
+
+
+def test_diptych_fx_choice():
+    """Automatic entrances never repeat back to back; the user's choice wins and is reported as theirs."""
+    from slidesong import plan
+    slots = [{"asset": f"a{k}"} for k in range(12)]
+    shots = [{"slots": [k, k + 1], "kind": "diptych"} for k in range(0, 12, 2)]
+    proj = {"slots": slots, "motion": "normal", "diptych_fx": {"4": {"enter": "top", "zoom": "out_in"}}}
+    plan.diptych_fx(proj, shots)
+    enters = [sh["enter"] for sh in shots]
+    for k in range(1, len(shots)):
+        if not shots[k]["fx_own"]:  # an automatic one differs from the one before
+            assert enters[k] != enters[k - 1]
+    assert (shots[2]["enter"], shots[2]["zoom"], shots[2]["fx_own"]) == ("top", "out_in", {"enter": "top", "zoom": "out_in"})
+    assert shots[0]["fx_own"] == {} and shots[0]["enter"] in plan.DIPTYCH_ENTERS
+    again = [{"slots": sh["slots"], "kind": "diptych"} for sh in shots]
+    plan.diptych_fx(proj, again)
+    assert [sh["enter"] for sh in again] == enters  # same project, same edit
+
+
+def test_diptych_fx_change_stays_local():
+    """Choosing one diptych's entrance leaves the automatic ones after it alone, unless one would now repeat it;
+    the automatic choice is still reported for the «Automatic» option."""
+    from slidesong import plan
+    slots = [{"asset": f"b{k}"} for k in range(24)]
+
+    def run(fx):
+        shots = [{"slots": [k, k + 1], "kind": "diptych"} for k in range(0, 24, 2)]
+        plan.diptych_fx({"slots": slots, "motion": "normal", "diptych_fx": fx}, shots)
+        return shots
+    base = run({})
+    for choice in plan.DIPTYCH_ENTERS:
+        got = run({"0": {"enter": choice}})
+        assert got[0]["enter"] == choice and got[0]["enter_auto"] == base[0]["enter"]
+        changed = [k for k in range(1, len(got)) if got[k]["enter"] != base[k]["enter"]]
+        for k in changed:  # only where the old pick would repeat the new one before it, or had been re-picked
+            first = plan._pick(f"b{2 * k}b{2 * k + 1}enter", plan.DIPTYCH_ENTERS)
+            assert base[k]["enter"] == got[k - 1]["enter"] or base[k]["enter"] != first
+    bad = run({"0": {"enter": "in_out", "zoom": "top"}})
+    assert bad[0]["fx_own"] == {} and bad[0]["enter"] == base[0]["enter"]
+
+
+def test_old_worker_does_not_render_new_diptychs():
+    from slidesong import app as A
+    old, new = {"ok": True, "own_images": True}, {"ok": True, "own_images": True, "diptych_fx": True}
+    classic = {"shots": [{"kind": "diptych", "enter": "right", "zoom": "in_out"}, {"kind": "in"}]}
+    moved = {"shots": [{"kind": "diptych", "enter": "top", "zoom": "in_out"}]}
+    assert A.worker_takes(old, [], classic) and A.worker_takes(new, [], moved)
+    assert not A.worker_takes(old, [], moved)

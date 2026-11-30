@@ -38,7 +38,8 @@ import { useHistoryStep } from "@/api/queries";
 import { useUndoToast } from "@/hooks/useUndoToast";
 import { photoDate } from "@/lib/format";
 import { blocksEdits } from "@/lib/jobs";
-import type { Boundary, Plan, Project, Shot } from "@/api/types";
+import { DIPTYCH_ENTERS, DIPTYCH_ZOOMS } from "@/api/types";
+import type { Boundary, DiptychEnter, DiptychZoom, Plan, Project, Shot } from "@/api/types";
 import { Dialog } from "@/components/ui/Dialog";
 import { useSensitiveAsk } from "@/features/storyboard/useSensitiveAsk";
 import { useToast } from "@/components/ui/Toast";
@@ -783,6 +784,8 @@ function CameraSection({
         </div>
       )}
 
+      {shot.kind === "diptych" && <DiptychFxFields shot={shot} slot={first} pid={p.id} />}
+
       {prints.map((id, k) =>
         id ? (
           <CaptionField
@@ -810,6 +813,56 @@ function CameraSection({
         onClose={() => setPairOpen(false)}
       />
     </Section>
+  );
+}
+
+/** Where a diptych's second photo comes in from and which way each half zooms (automatic or the user's). */
+function DiptychFxFields({ shot, slot, pid }: { shot: Shot; slot: number; pid: string }) {
+  const { t } = useTranslation(["storyboard", "terms"]);
+  const act = useShotActions(pid);
+  const toast = useToast();
+  const own = shot.fx_own ?? {};
+  const save = (fx: { enter?: DiptychEnter | null; zoom?: DiptychZoom | null }) =>
+    act.diptych.mutate({ slot, ...fx }, { onError: (e) => toast({ text: e.message, tone: "error" }) });
+  const enterName = (k: DiptychEnter) => t(`camera.diptych.enter.${k}`);
+  const zoomName = (k: DiptychZoom) => t(`camera.diptych.zoom.${k}`);
+  return (
+    <>
+      <label className="dfx">
+        <span className="text-caption muted">{t("camera.diptych.enterLabel")}</span>
+        <select
+          className="select"
+          value={own.enter ?? ""}
+          onChange={(e) => save({ enter: (e.target.value || null) as DiptychEnter | null })}
+        >
+          <option value="">
+            {t("terms:auto", { name: enterName(shot.enter_auto ?? "right").toLowerCase() })}
+          </option>
+          {DIPTYCH_ENTERS.map((k) => (
+            <option key={k} value={k}>
+              {enterName(k)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="dfx">
+        <span className="text-caption muted">{t("camera.diptych.zoomLabel")}</span>
+        <select
+          className="select"
+          value={own.zoom ?? ""}
+          onChange={(e) => save({ zoom: (e.target.value || null) as DiptychZoom | null })}
+        >
+          <option value="">
+            {t("terms:auto", { name: zoomName(shot.zoom_auto ?? "in_out").toLowerCase() })}
+          </option>
+          {DIPTYCH_ZOOMS.map((k) => (
+            <option key={k} value={k}>
+              {zoomName(k)}
+            </option>
+          ))}
+        </select>
+      </label>
+    </>
   );
 }
 

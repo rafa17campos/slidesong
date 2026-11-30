@@ -48,7 +48,7 @@ export function ShotFrame({
   } else if (kind === "diptych") {
     const second = shot!.slots.length > 1 ? p.slots[shot!.slots[1]!]?.asset : shot!.pair;
     layout = (
-      <div className="lay">
+      <div className="lay" style={shot!.enter === "left" ? { flexDirection: "row-reverse" } : undefined}>
         <div className="half" style={bg(first, big)} />
         <div className="half" style={bg(second, big)} />
       </div>

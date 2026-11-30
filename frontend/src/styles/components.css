@@ -1869,6 +1869,11 @@
     border-radius: 7px;
     flex: none;
   }
+  .dfx {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
   .capf {
     display: flex;
     align-items: center;

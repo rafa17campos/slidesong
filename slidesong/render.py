@@ -491,34 +491,59 @@ class FaceZoom:
 
 
 class Diptych:
-    """Two portrait shots side by side: the first fills the left half; the second slides in on the right
-    when its own shot starts. Only photos the user already reviewed are used."""
+    """Two portrait shots side by side: the first fills one half; the second comes into the other half shortly
+    after (sliding in from the right, the left, above or below, or fading in). One half zooms closer, the other
+    away. Only photos the user already reviewed are used."""
 
     GAP = 0.006
 
-    def __init__(self, left, right, W, H, px, t0, t_split, t1, amp=1.0, res=None):
+    def __init__(self, left, right, W, H, px, t0, t_split, t1, amp=1.0, res=None, enter="right", zoom="in_out"):
         g = max(2, int(W * self.GAP))
         self.W, self.H, self.g = W, H, g
-        self.pw = (W - g) // 2
+        pw = (W - g) // 2
+        halves = [(0, pw), (pw + g, W - g - pw)]  # (x, width) of the left and right halves
+        if enter == "left":  # mirrored: the first photo on the right, the second comes in from the left
+            halves.reverse()
+        (self.x1, w1), (self.x2, w2) = halves
         res = REF_W / W if res is None else res
-        self.left = Cover(left, self.pw, H, "in", px, amp, None, res)
-        self.right = Cover(right, W - g - self.pw, H, "out", px, amp, None, res)
+        z1, z2 = ("out", "in") if zoom == "out_in" else ("in", "out")
+        self.first = Cover(left, w1, H, z1, px, amp, None, res)
+        self.second = Cover(right, w2, H, z2, px, amp, None, res)
+        self.w2, self.enter = w2, enter
         self.bg = _blur_bg(left.image(px), W, H)
         self.t0, self.ts, self.t1 = t0, t_split, t1
 
     def frame_at(self, t):
-        W, H, g, pw = self.W, self.H, self.g, self.pw
+        W, H, g = self.W, self.H, self.g
         out = self.bg.copy()
-        out[:, :pw] = self.left.frame((t - self.t0) / (self.t1 - self.t0))
-        # the second photo slides in shortly after the first, so the right half is never left empty for long
+        f1 = self.first.frame((t - self.t0) / (self.t1 - self.t0))
+        out[:, self.x1:self.x1 + f1.shape[1]] = f1
+        # the second photo comes in shortly after the first, so its half is never left empty for long
         t_in = min(self.ts, self.t0 + 0.8)
-        if t >= t_in - 0.3:
-            p = ease((t - (t_in - 0.3)) / 0.6)
-            rw = W - g - pw
-            panel = self.right.frame((t - t_in) / max(0.1, self.t1 - t_in))
-            x = pw + g + int(round((1 - p) * (rw + g)))
-            if x < W:
-                out[:, x:] = panel[:, : W - x]
+        if t < t_in - 0.3:
+            return out
+        p = ease((t - (t_in - 0.3)) / 0.6)
+        panel = self.second.frame((t - t_in) / max(0.1, self.t1 - t_in))
+        x2, w2 = self.x2, self.w2
+        if self.enter == "fade":
+            dst = out[:, x2:x2 + w2]
+            out[:, x2:x2 + w2] = cv2.addWeighted(panel, p, dst, 1 - p, 0)
+            return out
+        dx = dy = 0
+        if self.enter == "right":
+            dx = int(round((1 - p) * (w2 + g)))
+        elif self.enter == "left":
+            dx = -int(round((1 - p) * (w2 + g)))
+        elif self.enter == "top":
+            dy = -int(round((1 - p) * H))
+        else:  # bottom
+            dy = int(round((1 - p) * H))
+        x, y = x2 + dx, dy
+        # visible part: horizontal slides cross the gap from the frame's edge; vertical ones stay in their half
+        xa, xb = max(0, x), min(W, x + w2)
+        ya, yb = max(0, y), min(H, y + H)
+        if xa < xb and ya < yb:
+            out[ya:yb, xa:xb] = panel[ya - y:yb - y, xa - x:xb - x]
         return out
 
 
@@ -609,7 +634,8 @@ def build_shots(plan, project, photos, W, H, px, fps=FPS):
             if sp.get("pair"):
                 ph = ph + [photos[sp["pair"]]]
             make = lambda a=ph[0], b=ph[1], sp=sp: Diptych(a, b, W, H, px, sp["start"], sp["split"], sp["end"],
-                                                           sp.get("amp", 1.0), res)
+                                                           sp.get("amp", 1.0), res, sp.get("enter", "right"),
+                                                           sp.get("zoom", "in_out"))
         elif k in ("polaroid", "polaroid_pair"):
             if sp.get("pair") and k == "polaroid_pair":
                 ph = ph + [photos[sp["pair"]]]

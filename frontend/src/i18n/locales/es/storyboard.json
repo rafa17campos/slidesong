@@ -122,7 +122,22 @@
     "captionSecond": "Texto escrito en la segunda foto",
     "noText": "sin texto",
     "autoBadge": "auto",
-    "backToAutoText": "Volver al texto automático"
+    "backToAutoText": "Volver al texto automático",
+    "diptych": {
+      "enterLabel": "Cómo entra la segunda foto",
+      "zoomLabel": "Zoom de cada mitad",
+      "enter": {
+        "right": "Desde la derecha",
+        "left": "Desde la izquierda (mitades al revés)",
+        "top": "Desde arriba",
+        "bottom": "Desde abajo",
+        "fade": "Fundido"
+      },
+      "zoom": {
+        "in_out": "La primera se acerca, la segunda se aleja",
+        "out_in": "La primera se aleja, la segunda se acerca"
+      }
+    }
   },
   "move": {
     "title": "Cuánto se mueve",

@@ -107,6 +107,10 @@ def burst_partner(project, s, used, vecs):
 MOVES = ["in", "out", "pan_lr", "pan_rl", "tilt", "contain_in", "contain_out", "whole_to_face", "face_to_whole",
          "polaroid", "polaroid_pair", "diptych", "diptych_next", "diptych_other", "single"]
 # diptych = with the next shot if possible, else with another photo; diptych_next / diptych_other = exactly that
+# how a diptych's second photo comes in (from the right, the left, above, below, or fading in) and which way the
+# two halves zoom (the first closer and the second away, or the other way round)
+DIPTYCH_ENTERS = ["right", "left", "top", "bottom", "fade"]
+DIPTYCH_ZOOMS = ["in_out", "out_in"]
 MOTION = {"calm": 0.6, "normal": 1.0, "lively": 1.35}  # project style -> camera move amplitude
 
 
@@ -297,6 +301,31 @@ def _layout(slots, metas, partners, overrides, style):
         shots.append(shot)
         i += 1
     return shots
+
+
+def diptych_fx(project, shots):
+    """How each diptych moves: the user's choice (project["diptych_fx"][slot] = {"enter", "zoom"}) or one picked
+    from the photos, so the same project keeps its edit; never the same automatic entrance twice in a row. Each
+    shot also says what the automatic choice would be (enter_auto, zoom_auto) for the shot editor."""
+    style = project.get("motion") or "normal"
+    enters = {"calm": ["fade", "right", "left", "fade"],
+              "lively": ["right", "left", "top", "bottom"]}.get(style, DIPTYCH_ENTERS)
+    own_all = project.get("diptych_fx") or {}
+    prev = None
+    for sh in shots:
+        if sh["kind"] != "diptych":
+            continue
+        raw = own_all.get(str(sh["slots"][0])) or {}
+        own = {k: raw[k] for k, ok in (("enter", DIPTYCH_ENTERS), ("zoom", DIPTYCH_ZOOMS)) if raw.get(k) in ok}
+        key = "".join([project["slots"][k].get("asset") or "" for k in sh["slots"]] + [sh.get("pair") or ""])
+        # from the whole list, so a change elsewhere only moves this one when it would repeat the previous one
+        auto = _pick(key + "enter", enters)
+        if auto == prev:
+            auto = _pick(key + "again", [e for e in enters if e != prev] or enters)
+        sh["enter_auto"], sh["zoom_auto"] = auto, _pick(key + "zoom", DIPTYCH_ZOOMS)
+        sh["enter"], sh["zoom"] = own.get("enter", auto), own.get("zoom", sh["zoom_auto"])
+        sh["fx_own"] = own
+        prev = sh["enter"]
 
 
 # ---------------- song context ----------------
@@ -548,6 +577,7 @@ def build(project):
                 sh["mag"] = round(cur, 2)
                 if f is None and cur > render.MAX_MAG:   # automatic stops at the end of the green zone
                     sh["res_limited"], sh["auto_pct"] = True, max(0, round(((yellow or 0.05) - 0.05) * 100))
+    diptych_fx(project, shots)
     own = project.get("captions") or {}
     for sh in shots:  # handwritten text on the prints (the user's, or the automatic month and year)
         if sh["kind"] in ("polaroid", "polaroid_pair"):

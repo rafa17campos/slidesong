@@ -125,3 +125,17 @@ def test_toast_undo_only_undoes_its_own_edit(tmp_path, client):
     r2 = client.post(f"/api/projects/{pid}/shots/0/move", json={"factor": 0.6})
     rev2 = client.get(f"/api/projects/{pid}").json()["edit_rev"]
     assert client.post(f"/api/projects/{pid}/undo?expect_rev={rev2}").status_code == 200
+
+
+def test_diptych_fx_fields_change_one_at_a_time(tmp_path, client):
+    """Each request changes only the field it sends (two quick edits don't undo each other); null = automatic."""
+    pid = _project(tmp_path)
+    url = f"/api/projects/{pid}/shots/0/diptych"
+    client.post(url, json={"enter": "top"})
+    client.post(url, json={"zoom": "out_in"})
+    assert client.get(f"/api/projects/{pid}").json()["diptych_fx"] == {"0": {"enter": "top", "zoom": "out_in"}}
+    client.post(url, json={"enter": None})
+    assert client.get(f"/api/projects/{pid}").json()["diptych_fx"] == {"0": {"zoom": "out_in"}}
+    client.post(url, json={"zoom": None})
+    assert client.get(f"/api/projects/{pid}").json().get("diptych_fx", {}) == {}
+    assert client.post(url, json={"enter": "sideways"}).status_code == 400

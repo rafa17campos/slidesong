@@ -168,6 +168,7 @@ TEXTS: dict[str, str] = {
     "change the framing of shot {n}": "cambiar el encuadre del plano {n}",
     "change the second photo of shot {n}": "cambiar la segunda foto del plano {n}",
     "change the movement of shot {n}": "cambiar el movimiento del plano {n}",
+    "change the diptych of shot {n}": "cambiar el díptico del plano {n}",
     "change the photo's caption": "cambiar el texto de la foto",
     "add the subtitle of shot {n}": "poner el subtítulo del plano {n}",
     "remove the subtitle of shot {n}": "quitar el subtítulo del plano {n}",

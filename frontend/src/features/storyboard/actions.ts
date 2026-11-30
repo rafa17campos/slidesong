@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api } from "@/api/client";
 import { usePlanMutation, useProjectMutation } from "@/api/queries";
-import type { BurstPhoto, Partner, Plan, Project } from "@/api/types";
+import type { BurstPhoto, DiptychEnter, DiptychZoom, Partner, Plan, Project } from "@/api/types";
 
 export interface SlotChange {
   action: "set" | "reject" | "lock" | "unlock" | "clip";
@@ -33,6 +33,12 @@ export function useShotActions(pid: string) {
     ),
     move: usePlanMutation(pid, ({ slot, factor }: { slot: number; factor: number | null }) =>
       api.post<Plan>(`${base}/shots/${slot}/move`, { factor }),
+    ),
+    /** only the field given changes (null = back to automatic), so two quick edits don't undo each other */
+    diptych: usePlanMutation(
+      pid,
+      ({ slot, ...fx }: { slot: number; enter?: DiptychEnter | null; zoom?: DiptychZoom | null }) =>
+        api.post<Plan>(`${base}/shots/${slot}/diptych`, fx),
     ),
     pair: usePlanMutation(pid, ({ i, asset }: { i: number; asset: string | null }) =>
       api.post<Plan>(`${base}/slots/${i}/pair`, { asset }),

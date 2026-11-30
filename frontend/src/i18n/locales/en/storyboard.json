@@ -122,7 +122,22 @@
     "captionSecond": "Text written on the second photo",
     "noText": "no text",
     "autoBadge": "auto",
-    "backToAutoText": "Back to the automatic text"
+    "backToAutoText": "Back to the automatic text",
+    "diptych": {
+      "enterLabel": "How the second photo comes in",
+      "zoomLabel": "Zoom of each half",
+      "enter": {
+        "right": "From the right",
+        "left": "From the left (halves swapped)",
+        "top": "From above",
+        "bottom": "From below",
+        "fade": "Fade in"
+      },
+      "zoom": {
+        "in_out": "First zooms in, second zooms out",
+        "out_in": "First zooms out, second zooms in"
+      }
+    }
   },
   "move": {
     "title": "How much it moves",

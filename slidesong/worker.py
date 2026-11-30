@@ -161,6 +161,7 @@ def health():
             # video_mode=deep can be honoured (with analysers whose manifest says local_images)
             "video_modes": list(VIDEO_MODES),
             "own_images": True,  # takes the project's own images with a render
+            "diptych_fx": True,  # moves diptychs as the plan says (enter, zoom)
             "video_deep": bool(IMMICH and IMMICH_KEY and sh.which("ffmpeg") and sh.which("ffprobe")),
             # which analysers these are (docs/analysers.md): clients keep each record with its scorer's identity
             "scorer_version": sc.get("version"), "scorer_name": sc.get("name"), "scorer_info": sc,
