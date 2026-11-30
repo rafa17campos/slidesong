@@ -1,0 +1,198 @@
+/* ===== ① Song, scoped under .pg-song ===== */
+@layer components {
+  .pg-song .wrap {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 24px 32px 64px;
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 24px;
+    align-items: start;
+  }
+  .pg-song .col {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+  }
+  .pg-song .sticky-col {
+    position: sticky;
+    top: calc(var(--phead-h, 64px) + 24px);
+  }
+  .pg-song .file {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .pg-song .file .tile-ico {
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-md);
+    display: grid;
+    place-items: center;
+    background: var(--color-accent-subtle);
+    color: var(--color-accent);
+    border: 1px solid var(--color-accent-line);
+    flex: none;
+  }
+  .pg-song .player {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 18px 0 6px;
+  }
+  .pg-song .player .pbtn {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    border: 0;
+    background: var(--color-accent);
+    color: var(--color-accent-ink);
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .pg-song .wave {
+    flex: 1;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .pg-song .wave i {
+    flex: 1;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--color-ink) 22%, transparent);
+  }
+  .pg-song .wave i.p {
+    background: var(--color-accent);
+  }
+  .pg-song .ptime {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+    padding-left: 60px;
+  }
+  .pg-song .lines {
+    display: flex;
+    flex-direction: column;
+  }
+  .pg-song .sec-h {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 16px 0 8px;
+    position: sticky;
+    top: calc(var(--phead-h, 64px));
+    background: var(--color-surface);
+    z-index: 1;
+  }
+  .pg-song .sec-h:first-child {
+    padding-top: 0;
+  }
+  .pg-song .ln {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    gap: 4px 14px;
+    padding: 10px 8px;
+    border-radius: 10px;
+    align-items: start;
+  }
+  .pg-song .ln:hover {
+    background: var(--color-sunken);
+  }
+  .pg-song .ln .t {
+    font-size: 12px;
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+    padding-top: 3px;
+  }
+  .pg-song .ln .orig {
+    font-size: 16px;
+    font-weight: 500;
+  }
+  .pg-song .ln .en {
+    font-size: 13px;
+    color: var(--color-muted);
+    font-style: italic;
+  }
+  .pg-song .ln .idea {
+    font-size: 13px;
+    color: var(--color-ink-2);
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    margin-top: 2px;
+  }
+  .pg-song .ln .idea .ico {
+    color: var(--color-accent);
+  }
+  .pg-song .ln .side {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pg-song .ln .cc {
+    color: var(--color-accent);
+  }
+  .pg-song .ln .cc.off {
+    color: var(--color-subtle);
+    opacity: 0.5;
+  }
+  .pg-song .ln.instr .orig {
+    color: var(--color-subtle);
+    font-weight: 400;
+  }
+  .pg-song .bigmap .songmap {
+    height: 64px;
+  }
+  .pg-song .bigmap .songmap .seg-s .lbl {
+    font-size: 12px;
+  }
+  .pg-song .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin-top: 14px;
+    font-size: 12px;
+    color: var(--color-muted);
+  }
+  .pg-song .legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pg-song .legend i {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+  .pg-song .kpis.k4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  @media (max-width: 1023px) {
+    .pg-song .kpis.k4 .kpi {
+      padding: 8px 10px;
+    }
+    .pg-song .sticky-col {
+      display: contents;
+    }
+    .pg-song .bigmap {
+      order: 3;
+    }
+    .pg-song .wrap {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 16px 12px 48px;
+      gap: 16px;
+    }
+    .pg-song .sticky-col {
+      position: static;
+    }
+    .pg-song .sec-h {
+      top: var(--phead-h, 120px);
+    }
+  }
+}

@@ -1,0 +1,219 @@
+/* ===== home, scoped under .pg-home ===== */
+@layer components {
+  .pg-home .hero {
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 24px;
+  }
+  .pg-home .hero h1 {
+    margin: 4px 0 0;
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: var(--text-display);
+    line-height: var(--text-display--line-height);
+    letter-spacing: var(--tracking-display);
+  }
+  .pg-home .hero p {
+    margin: 6px 0 0;
+    color: var(--color-muted);
+  }
+  .pg-home .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 20px;
+  }
+  .pg-home .pcard {
+    display: flex;
+    flex-direction: column;
+    text-decoration: none;
+    overflow: hidden;
+    transition:
+      box-shadow 0.15s,
+      transform 0.15s;
+  }
+  .pg-home .pcard:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--highlight), var(--shadow-lg);
+  }
+  .pg-home .pcard .cover {
+    position: relative;
+  }
+  .pg-home .pcard .cover .st {
+    position: absolute;
+    left: 10px;
+    top: 10px;
+    z-index: 2;
+  }
+  .pg-home .pcard .cover .st .badge {
+    background: var(--color-onphoto);
+    color: var(--color-onphoto-ink);
+    border-color: transparent;
+    backdrop-filter: blur(6px);
+  }
+  .pg-home .pcard .cover .st .badge.ok {
+    background: var(--color-ok-solid);
+    color: var(--color-ok-solid-ink);
+  }
+  .pg-home .pcard .cover .st .badge.info {
+    background: var(--color-accent);
+    color: var(--color-accent-ink);
+  }
+  .pg-home .pcard .cover .prog {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 4px;
+    background: rgb(255 255 255 / 0.3);
+    z-index: 2;
+  }
+  .pg-home .pcard .cover .prog i {
+    display: block;
+    height: 100%;
+    background: var(--color-accent);
+  }
+  .pg-home .pcard .body {
+    padding: 14px 16px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .pg-home .pcard h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: 25px;
+    line-height: 1.15;
+    letter-spacing: var(--tracking-display);
+  }
+  .pg-home .pcard .meta {
+    font-size: var(--text-small);
+    color: var(--color-muted);
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .pg-home .pcard .next {
+    margin-top: 8px;
+    font-size: var(--text-small);
+    font-weight: 600;
+    color: var(--color-accent);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pg-home .newcard {
+    border: 2px dashed var(--color-line-strong);
+    border-radius: var(--radius-lg);
+    display: grid;
+    place-items: center;
+    min-height: 260px;
+    color: var(--color-muted);
+    text-decoration: none;
+    background: transparent;
+  }
+  .pg-home .newcard:hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
+  .pg-home .newcard .in {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+  }
+  .pg-home .newcard .plus {
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+  }
+  .pg-home .learn {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 28px;
+  }
+  .pg-home .learn + .learn {
+    margin-top: 12px;
+  }
+  .pg-home .learn .li {
+    width: 40px;
+    height: 40px;
+    border-radius: 11px;
+    display: grid;
+    place-items: center;
+    background: var(--color-accent-subtle);
+    color: var(--color-accent);
+    border: 1px solid var(--color-accent-line);
+    flex: none;
+  }
+  .pg-home .acc {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  @media (max-width: 767px) {
+    .pg-home .hero h1 {
+      font-size: var(--text-h1);
+    }
+    .pg-home .hero .btn {
+      width: 100%;
+    }
+    .pg-home .grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+    .pg-home .pcard {
+      flex-direction: row;
+      align-items: stretch;
+    }
+    .pg-home .pcard .cover {
+      width: 128px;
+      flex: none;
+      aspect-ratio: auto;
+      min-height: 112px;
+    }
+    .pg-home .pcard .cover .st {
+      left: 6px;
+      top: auto;
+      bottom: 8px;
+      right: 6px;
+    }
+    .pg-home .pcard .cover .st .badge {
+      font-size: 10.5px;
+      padding: 1px 6px;
+      white-space: normal;
+    }
+    .pg-home .pcard .body {
+      padding: 12px 14px;
+      min-width: 0;
+    }
+    .pg-home .pcard h2 {
+      font-size: 21px;
+    }
+    .pg-home .pcard .next {
+      margin-top: 4px;
+    }
+    .pg-home .newcard {
+      display: none;
+    }
+    .pg-home .learn {
+      align-items: flex-start;
+    }
+    .pg-home .topbar .worker .wtext {
+      display: none;
+    }
+    .pg-home .topbar .worker .wshort {
+      display: inline;
+    }
+  }
+}

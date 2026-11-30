@@ -1,0 +1,157 @@
+/* ===== «Learning» page and the signal levels (also in ② Fotos, per project) ===== */
+@layer components {
+  .learn-page {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    max-width: 980px;
+  }
+  .learn-page .hero p {
+    max-width: 68ch;
+  }
+  .learn-page h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: var(--text-h2);
+    line-height: var(--text-h2--line-height);
+    letter-spacing: var(--tracking-display);
+  }
+  .learn-page .card-head {
+    margin-bottom: 0;
+  }
+  .card-head.wrap {
+    flex-wrap: wrap;
+  }
+  .learn-status {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+  }
+  .sig-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .sig-group h3 {
+    margin: 0 0 4px;
+    font-size: var(--text-caption);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--color-muted);
+    font-weight: 600;
+  }
+  .sig {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--color-line);
+  }
+  .sig:last-child {
+    border-bottom: 0;
+  }
+  .sig-text {
+    flex: 1;
+    min-width: 0;
+  }
+  .sig-name {
+    font-weight: 600;
+  }
+  .sig-help {
+    font-size: var(--text-caption);
+    color: var(--color-muted);
+  }
+  .sig-learned {
+    color: var(--color-ink-2);
+  }
+  .sig-learned.muted {
+    color: var(--color-muted);
+  }
+  .sig-seg {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+  .sig-seg button {
+    padding: 6px 9px;
+  }
+  .learn-projects,
+  .learn-events {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .learn-projects li,
+  .learn-events li {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--color-line);
+  }
+  .learn-projects li:last-child,
+  .learn-events li:last-child {
+    border-bottom: 0;
+  }
+  .ev-photos {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    width: 150px;
+  }
+  .ev-photos img {
+    width: 60px;
+    height: 60px;
+    object-fit: cover;
+    border-radius: var(--radius-sm);
+    background: var(--color-sunken);
+  }
+  .ev-photos img.was {
+    opacity: 0.55;
+  }
+  .ev-photos img.out {
+    opacity: 0.4;
+    filter: grayscale(1);
+  }
+  .ev-lyric {
+    display: block;
+    font-family: var(--font-display);
+    font-size: 17px;
+    line-height: 1.25;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  @media (max-width: 767px) {
+    .learn-status {
+      flex-direction: column;
+    }
+    .sig {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+    }
+    .sig-seg {
+      display: flex;
+    }
+    .sig-seg button {
+      flex: 1;
+      padding: 6px 2px;
+      font-size: var(--text-caption);
+    }
+    .learn-projects li {
+      flex-wrap: wrap;
+    }
+    .learn-projects li > .grow {
+      flex-basis: 100%;
+    }
+    .ev-photos {
+      width: 104px;
+    }
+    .ev-photos img {
+      width: 42px;
+      height: 42px;
+    }
+  }
+}
