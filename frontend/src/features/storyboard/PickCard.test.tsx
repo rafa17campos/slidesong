@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import "@/i18n";
 
-import { PickCard } from "./Chooser";
+import { PickCard } from "./PickCard";
 
 const photo = { id: "a", date: "2026-07-01T10:00:00.000Z", sensitive: "swimwear" };
 

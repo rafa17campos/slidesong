@@ -27,7 +27,8 @@ import { useShotActions } from "./actions";
 import { Chooser } from "./Chooser";
 import { OwnPicker } from "./OwnPicker";
 import { PhotoSheet, type SheetTarget } from "./PhotoSheet";
-import { ShotEditor, SnippetDialog } from "./ShotEditor";
+import { ShotEditor } from "./ShotEditor";
+import { SnippetDialog } from "./SnippetDialog";
 import { ShotTile } from "./ShotTile";
 import { SongMap } from "./SongMap";
 
