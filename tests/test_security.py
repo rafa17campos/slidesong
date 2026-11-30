@@ -3,6 +3,7 @@ worker client must not choose what the worker reads (worker._items)."""
 import json
 
 import pytest
+from slidesong import store
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -63,7 +64,7 @@ for host in ("old.example.com", "new.example.com", "other.example.com"):
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     from slidesong import app as A
-    monkeypatch.setattr(A, "PROJECTS", tmp_path)
+    monkeypatch.setattr(store, "PROJECTS", tmp_path)
     return TestClient(A.app)
 
 

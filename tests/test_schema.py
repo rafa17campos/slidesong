@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from slidesong import app as A, schema
+from slidesong import store
 
 OLD = {"id": "old-1", "title": "Before kinds", "slots": [{"start": 0, "end": 4, "lyric": "", "asset": None}],
        "updated": "2026-07-01T10:00:00"}
@@ -33,7 +34,7 @@ def test_a_project_of_a_newer_slidesong_is_refused():
 
 @pytest.fixture
 def projects(tmp_path, monkeypatch):
-    monkeypatch.setattr(A, "PROJECTS", tmp_path)
+    monkeypatch.setattr(store, "PROJECTS", tmp_path)
     for p in (OLD, {**OLD, "id": "new-1", "schema": schema.VERSION + 1}):
         (tmp_path / p["id"]).mkdir()
         (tmp_path / p["id"] / "project.json").write_text(json.dumps(p))

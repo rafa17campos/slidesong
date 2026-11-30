@@ -4,19 +4,20 @@ import sqlite3
 import zipfile
 
 import pytest
+from slidesong import api_system, store
 
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from slidesong import app as A, learn, scores
+    from slidesong import app as A, scores
     data = tmp_path / "data"
     projects = data / "projects"
     projects.mkdir(parents=True)
-    monkeypatch.setattr(A, "DATA", data)
-    monkeypatch.setattr(A, "PROJECTS", projects)
-    monkeypatch.setattr(A, "BACKUP_TMP", data / "cache" / "backup")
-    monkeypatch.setattr(A, "BACKUP_LAST", data / "backup.json")
+    monkeypatch.setattr(store, "DATA", data)
+    monkeypatch.setattr(store, "PROJECTS", projects)
+    monkeypatch.setattr(api_system, "BACKUP_TMP", data / "cache" / "backup")
+    monkeypatch.setattr(api_system, "BACKUP_LAST", data / "backup.json")
     monkeypatch.setattr(scores, "DB", data / "scores.sqlite")
     (data / "feedback.jsonl").write_text('{"ts": 1, "project": "pr1"}\n')
     (data / "learning.json").write_text('{"events": 1}')

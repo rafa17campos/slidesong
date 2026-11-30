@@ -12,7 +12,8 @@ import soundfile as sf
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from slidesong import analyze, app as A, backup, own, remote, render
+from slidesong import analyze, app as A, own, remote, render
+from slidesong import config, jobs, planning, store
 
 LYRICS = "[Verse]\nfirst line\nsecond line\n[Chorus]\nsing along\nsing again"
 
@@ -25,10 +26,10 @@ def png(color, size=(1600, 900)):
 
 @pytest.fixture
 def project(tmp_path, monkeypatch):
-    monkeypatch.setattr(A.config, "DATA", tmp_path)
-    monkeypatch.setattr(A, "PROJECTS", tmp_path / "projects")
+    monkeypatch.setattr(config, "DATA", tmp_path)
+    monkeypatch.setattr(store, "PROJECTS", tmp_path / "projects")
     monkeypatch.setattr(remote, "URL", "")
-    A.PROJECTS.mkdir()
+    store.PROJECTS.mkdir()
     c = TestClient(A.app)
     pid = c.post("/api/projects", data={"title": "Own", "source": "own"}).json()["id"]
     lines = [{"text": t, "start": s, "end": s + 3, "section": sec} for (t, s), sec in zip(
@@ -40,8 +41,8 @@ def project(tmp_path, monkeypatch):
         p.update(lyrics=LYRICS, lines=lines, song={"file": "song.wav", "duration": 40.0, "beats": beats,
                                                   "tempo": 120, "features": {}})
         p["slots"] = analyze.plan_slots(40.0, beats, lines, p["pace"])
-    A.update(pid, analyzed)
-    sf.write(A.PROJECTS / pid / "song.wav", 0.2 * np.sin(np.arange(40 * 8000) * 0.3), 8000)
+    store.update(pid, analyzed)
+    sf.write(store.PROJECTS / pid / "song.wav", 0.2 * np.sin(np.arange(40 * 8000) * 0.3), 8000)
     return c, pid
 
 
@@ -95,10 +96,10 @@ def test_the_kind_is_kept_for_good(project):
     c, pid = project
     upload(c, pid, "red")
     c.patch(f"/api/projects/{pid}", json={"source": "immich", "motion": "calm"})
-    p = A.load(pid)
+    p = store.load(pid)
     assert p["source"] == "own" and p["motion"] == "calm" and all(s.get("asset") for s in p["slots"])
     immich = c.post("/api/projects", data={"title": "Photos"}).json()["id"]
-    assert A.load(immich)["source"] == "immich"
+    assert store.load(immich)["source"] == "immich"
     assert c.post(f"/api/projects/{immich}/images", files=[("files", ("a.png", png("red"), "image/png"))]).status_code == 409
     assert c.post("/api/projects", data={"title": "x", "source": "other"}).status_code == 400
 
@@ -107,15 +108,15 @@ def test_an_older_undo_step_brings_back_the_kind_too(project):
     from slidesong import history
     c, pid = project
     upload(c, pid, "red")
-    p = A.load(pid)
+    p = store.load(pid)
     before = {**history.snapshot(p), "source": history._MISSING}  # an Immich project, before a switch
     for s in before["slots"]:
         s.pop("asset", None)
-    history.push(A.PROJECTS / pid, "change where the images come from", before)
+    history.push(store.PROJECTS / pid, "change where the images come from", before)
     p = c.post(f"/api/projects/{pid}/undo").json()
     assert p["source"] == "immich" and not any(s.get("asset") for s in p["slots"])  # back to Immich
-    old = {k: v for k, v in history.snapshot(A.load(pid)).items() if k not in history.OPTIONAL}
-    history.push(A.PROJECTS / pid, "change the theme", old)  # a step recorded before: no kind in it
+    old = {k: v for k, v in history.snapshot(store.load(pid)).items() if k not in history.OPTIONAL}
+    history.push(store.PROJECTS / pid, "change the theme", old)  # a step recorded before: no kind in it
     p = c.post(f"/api/projects/{pid}/undo").json()
     assert p["source"] == "immich"
 
@@ -124,7 +125,7 @@ def test_copied_and_backed_up_with_the_project(project, tmp_path):
     c, pid = project
     aid = upload(c, pid, "red")["images"][0]
     new = c.post(f"/api/projects/{pid}/duplicate", json={"title": "Copy"}).json()["id"]
-    assert (A.PROJECTS / new / "images" / f"{aid}.jpg").exists()
+    assert (store.PROJECTS / new / "images" / f"{aid}.jpg").exists()
     names = zipfile.ZipFile(io.BytesIO(c.get(f"/api/backup?project={pid}").content)).namelist()
     assert f"projects/{pid}/images/{aid}.jpg" in names
 
@@ -133,11 +134,11 @@ def test_copied_and_backed_up_with_the_project(project, tmp_path):
 def test_makes_the_video_without_immich(project, tmp_path):
     c, pid = project
     upload(c, pid, "red", "blue")
-    song = A.PROJECTS / pid / "song.wav"
-    p = A.ensure_plan(pid)
+    song = store.PROJECTS / pid / "song.wav"
+    p = planning.ensure_plan(pid)
     assert len(p["plan"]["shots"]) == 2 and not p["plan"]["repeats"]
     out = tmp_path / "out.mp4"
-    render.render({**p, "subs": A.subtitle_lines(p)}, p["assets"], song, out, (320, 180), None,
+    render.render({**p, "subs": planning.subtitle_lines(p)}, p["assets"], song, out, (320, 180), None,
                   use_original=True, fps=10)
     assert out.stat().st_size > 1000
 
@@ -145,7 +146,7 @@ def test_makes_the_video_without_immich(project, tmp_path):
 def test_spreading_again_changes_the_turns(project):
     c, pid = project
     red, blue = upload(c, pid, "red", "blue")["images"]
-    p = A.load(pid)
+    p = store.load(pid)
     own.spread(p, again=True)
     assert [s["asset"] for s in p["slots"]] == [blue, red]
 
@@ -156,7 +157,7 @@ def test_a_failed_batch_leaves_no_files(project, monkeypatch):
     assert c.post(f"/api/projects/{pid}/images", files=files).status_code == 400
     monkeypatch.setattr(own, "MAX_PIXELS", 1000)
     assert c.post(f"/api/projects/{pid}/images", files=files[:1]).status_code == 400
-    assert not list((A.PROJECTS / pid).glob("images/*"))
+    assert not list((store.PROJECTS / pid).glob("images/*"))
 
 
 def test_names_fit_any_file_system():
@@ -189,15 +190,15 @@ def test_the_worker_renders_with_the_images_sent(project, tmp_path, monkeypatch)
     from slidesong import worker
     c, pid = project
     upload(c, pid, "red", "blue")
-    p = A.ensure_plan(pid)
-    files = A.own_files(p["images"])
+    p = planning.ensure_plan(pid)
+    files = jobs.own_files(p["images"])
     monkeypatch.setattr(worker, "TOKENS", {"slidesong": "t"})
     monkeypatch.setattr(worker.config, "DATA", tmp_path / "elsewhere")  # the project's folder is not there
     monkeypatch.setitem(render.SIZES, "preview", (160, 90))
     monkeypatch.setattr(render, "FPS", 5)
     w = TestClient(worker.app)
     auth = {"Authorization": "Bearer t"}
-    sent = [("song", ("song.wav", (A.PROJECTS / pid / "song.wav").read_bytes()))] + remote._images(files)
+    sent = [("song", ("song.wav", (store.PROJECTS / pid / "song.wav").read_bytes()))] + remote._images(files)
     jid = w.post("/render", headers=auth, data={"project": json.dumps(p, default=str)}, files=sent).json()["id"]
     for _ in range(600):
         job = w.get(f"/jobs/{jid}", headers=auth).json()

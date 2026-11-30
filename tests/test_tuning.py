@@ -3,6 +3,7 @@ from datetime import datetime
 
 import numpy as np
 import pytest
+from slidesong import jobs, store
 
 from slidesong import learn, suggest
 
@@ -80,8 +81,8 @@ def client(tuned, monkeypatch):
     from slidesong import app as A
     projects = tuned / "projects"
     projects.mkdir()
-    monkeypatch.setattr(A, "PROJECTS", projects)
-    monkeypatch.setattr(A, "relearn_later", lambda force=False: None)
+    monkeypatch.setattr(store, "PROJECTS", projects)
+    monkeypatch.setattr(jobs, "relearn_later", lambda force=False: None)
     d = projects / "proj1"
     d.mkdir()
     (d / "project.json").write_text(json.dumps({"id": "proj1", "title": "Invierno", "slots": [

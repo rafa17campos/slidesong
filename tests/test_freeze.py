@@ -1,15 +1,16 @@
 import json
 
 import pytest
+from slidesong import jobs, planning, remote, store
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from slidesong import app as A, learn
-    monkeypatch.setattr(A, "PROJECTS", tmp_path)
-    monkeypatch.setattr(A, "ensure_plan", lambda pid: {**A.load(pid), "plan": {"shots": [], "boundaries": []}})
-    monkeypatch.setattr(A.remote, "available", lambda: None)
+    monkeypatch.setattr(store, "PROJECTS", tmp_path)
+    monkeypatch.setattr(planning, "ensure_plan", lambda pid: {**store.load(pid), "plan": {"shots": [], "boundaries": []}})
+    monkeypatch.setattr(remote, "available", lambda: None)
     monkeypatch.setattr(learn, "log", lambda *a, **k: None)
     return TestClient(A.app)
 
@@ -69,9 +70,9 @@ def test_a_new_version_copies_the_edit_but_not_the_videos(tmp_path, client):
 
 
 def test_coverage_counts_photos_not_analysed(tmp_path, client, monkeypatch):
-    from slidesong import app as A, scores
+    from slidesong import scores
     pid = _project(tmp_path)
-    monkeypatch.setattr(A, "pool_ids", lambda p: ["x", "y", "z"])
+    monkeypatch.setattr(jobs, "pool_ids", lambda p: ["x", "y", "z"])
     monkeypatch.setattr(scores, "missing", lambda ids: ["x"])
     monkeypatch.setattr(scores, "untagged", lambda ids: ["y"])
     c = client.get(f"/api/projects/{pid}/coverage").json()
@@ -89,34 +90,34 @@ def test_settings_are_validated(tmp_path, client):
 
 
 def test_looking_at_the_plan_does_not_touch_the_project(tmp_path, monkeypatch):
-    from slidesong import app as A, plan
-    monkeypatch.setattr(A, "PROJECTS", tmp_path)
+    from slidesong import plan
+    monkeypatch.setattr(store, "PROJECTS", tmp_path)
     monkeypatch.setattr(plan, "build", lambda p: {"shots": [], "boundaries": []})
-    monkeypatch.setattr(A, "repeated_photos", lambda p: [])
+    monkeypatch.setattr(planning, "repeated_photos", lambda p: [])
     pid = _project(tmp_path)
-    p = A.load(pid)
+    p = store.load(pid)
     p.update(plan={"shots": [], "boundaries": [], "repeats": []}, updated="2026-11-01T10:00:00")
-    A.save(p, touch=False)
+    store.save(p, touch=False)
     mtime = (tmp_path / pid / "project.json").stat().st_mtime_ns
-    A.ensure_plan(pid)  # same plan: nothing to write
+    planning.ensure_plan(pid)  # same plan: nothing to write
     assert (tmp_path / pid / "project.json").stat().st_mtime_ns == mtime
     monkeypatch.setattr(plan, "build", lambda p: {"shots": [{"slots": [0]}], "boundaries": []})
-    A.ensure_plan(pid)  # a new plan is saved, but the project is not "updated" (it keeps its place on home)
-    q = A.load(pid)
+    planning.ensure_plan(pid)  # a new plan is saved, but the project is not "updated" (it keeps its place on home)
+    q = store.load(pid)
     assert q["plan"]["shots"] == [{"slots": [0]}] and q["updated"] == "2026-11-01T10:00:00"
 
 
 def test_restart_marks_interrupted_jobs_and_removes_partial_files(tmp_path, monkeypatch):
     from slidesong import app as A
-    monkeypatch.setattr(A, "PROJECTS", tmp_path)
-    monkeypatch.setattr(A, "DATA", tmp_path)
+    monkeypatch.setattr(store, "PROJECTS", tmp_path)
+    monkeypatch.setattr(store, "DATA", tmp_path)
     pid = _project(tmp_path)
-    p = A.load(pid)
+    p = store.load(pid)
     p["jobs"] = {"render": {"state": "running", "progress": 0.4}, "suggest": {"state": "done"}}
-    A.save(p)
+    store.save(p)
     (tmp_path / pid / "renders" / "x.part.mp4").write_bytes(b"half")
     A.cleanup_after_restart()
-    q = A.load(pid)
+    q = store.load(pid)
     assert q["jobs"]["render"]["state"] == "error" and "restarted" in q["jobs"]["render"]["error"]
     assert q["jobs"]["suggest"]["state"] == "done"
     assert not (tmp_path / pid / "renders" / "x.part.mp4").exists()
