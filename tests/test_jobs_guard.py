@@ -24,19 +24,19 @@ def env(tmp_path, monkeypatch):
                       {"asset": "b", "lyric": "dos", "start": 3, "end": 6, "line_idx": []}]}
     (d / "project.json").write_text(json.dumps(proj))
     yield A, TestClient(A.app), d
-    store._running.pop("proj1", None)
+    store.running.pop("proj1", None)
 
 
 def test_no_edits_while_suggest_or_analyze_rewrite_the_shots(env):
     A, c, d = env
-    store._running["proj1"] = "suggest"
+    store.running["proj1"] = "suggest"
     r = c.post("/api/projects/proj1/slots/0", json={"action": "unlock"})
     assert r.status_code == 409 and "Choosing photos" in r.json()["detail"]
     assert c.patch("/api/projects/proj1", json={"pace": "fast"}).status_code == 409
     # the job's own write goes through
     store.update("proj1", lambda p: p["slots"][1].update(asset="c"), undo="sugerir las fotos", job=True)
     assert store.load("proj1")["slots"][1]["asset"] == "c"
-    store._running["proj1"] = "render"  # a render does not rewrite the shots: editing is fine
+    store.running["proj1"] = "render"  # a render does not rewrite the shots: editing is fine
     assert c.post("/api/projects/proj1/slots/0", json={"action": "unlock"}).status_code == 200
 
 
@@ -52,7 +52,7 @@ def test_a_broken_upload_keeps_the_old_song(env):
 
 def test_no_upload_while_a_job_runs(env):
     A, c, d = env
-    store._running["proj1"] = "analyze"
+    store.running["proj1"] = "analyze"
     r = c.post("/api/projects/proj1/song", files={"file": ("x.mp3", io.BytesIO(b"x"), "audio/mpeg")})
     assert r.status_code == 409
 
@@ -73,10 +73,10 @@ def test_a_new_song_keeps_the_photos_for_the_next_analysis(env, tmp_path):
 def test_undo_is_allowed_during_a_render_but_not_during_suggest(env):
     A, c, d = env
     c.post("/api/projects/proj1/shots/0/move", json={"factor": 0.5})
-    store._running["proj1"] = "render"
+    store.running["proj1"] = "render"
     assert c.post("/api/projects/proj1/undo").status_code == 200
     c.post("/api/projects/proj1/shots/0/move", json={"factor": 0.7})
-    store._running["proj1"] = "suggest"
+    store.running["proj1"] = "suggest"
     assert c.post("/api/projects/proj1/undo").status_code == 409
 
 

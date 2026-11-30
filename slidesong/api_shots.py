@@ -253,7 +253,7 @@ def api_unexclude(pid: str, asset: str = Form(...)):
 
 @router.get("/api/projects/{pid}/plan")
 def api_plan(pid: str):
-    if store._running.get(pid) in store.JOB_BLOCKS_EDITS:  # the shots are being rewritten: the stored plan until it ends
+    if store.running.get(pid) in store.JOB_BLOCKS_EDITS:  # the shots are being rewritten: the stored plan until it ends
         p = store.load(pid)
         return views._plan_out(p.get("plan")) or {"shots": [], "boundaries": []}
     with store.lock(pid):

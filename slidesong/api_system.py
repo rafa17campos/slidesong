@@ -20,7 +20,7 @@ router = APIRouter()
 @router.get("/api/people")
 def api_people():
     """Immich's named people, with `used` = in how many of the projects they were chosen ("las que más salen")."""
-    used = Counter(n for p in store._all_projects() for n in p.get("people") or [])
+    used = Counter(n for p in store.all_projects() for n in p.get("people") or [])
     return [{**x, "used": used.get(x["name"], 0)} for x in immich.people()]
 
 
@@ -47,7 +47,7 @@ BACKUP_LAST = store.DATA / "backup.json"  # when the last whole backup was made 
 def _backup_projects(project: str | None):
     if project:
         return [(project, store.pdir(project))]
-    return [(d.name, d) for d, _ in store._read_all()]
+    return [(d.name, d) for d, _ in store.read_all()]
 
 
 @router.get("/api/backup/info")
@@ -55,7 +55,7 @@ def api_backup_info():
     """What a whole backup takes, to choose whether the videos go in."""
     base = videos = 0
     n = 0
-    for d, p in store._read_all():
+    for d, p in store.read_all():
         n += 1
         base += sum(f.stat().st_size for f in backup.project_files(d, p, False))
         videos += backup.videos_size(d, p)

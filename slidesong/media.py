@@ -17,7 +17,7 @@ def clip_preview(aid):
     out = CLIPS / f"{aid}.mp4"
     if out.exists():
         return out
-    with store._glock:
+    with store.glock:
         lk = _clip_locks.setdefault(aid, threading.Lock())
     with lk:
         if out.exists():

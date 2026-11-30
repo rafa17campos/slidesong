@@ -15,7 +15,7 @@ router = APIRouter()
 
 @router.get("/api/learning")
 def api_learning():
-    return {**_learning_status(), "running": jobs._learning.locked()}
+    return {**_learning_status(), "running": jobs.learning_lock.locked()}
 
 
 def _learning_status():
@@ -42,11 +42,11 @@ def api_learning_detail():
     projects = [{"id": p["id"], "title": p.get("title"), "teaches": p.get("teaches") is not False,
                  "learned": p.get("learned") is not False, "tuning": p.get("tuning") or {},
                  "corrections": count.pop(p["id"], 0), "accepted": accepted.pop(p["id"], 0)}
-                for _, p in store._read_all()]
+                for _, p in store.read_all()]
     # corrections of deleted projects still teach
     projects += [{"id": pid, "title": None, "teaches": True, "learned": True, "tuning": {}, "corrections": n,
                   "accepted": accepted.pop(pid, 0), "deleted": True} for pid, n in count.items()]
-    return {"status": {**st, "running": jobs._learning.locked()},
+    return {"status": {**st, "running": jobs.learning_lock.locked()},
             "signals": [{"key": k, "default": suggest.DEFAULT_WEIGHTS[k], "learned": learned.get(k),
                          "level": levels.get(k, 0)} for k in suggest.FEATURES],
             "levels": suggest.LEVELS, "projects": projects}
@@ -60,7 +60,7 @@ class Levels(BaseModel):
 def api_learning_levels(body: Levels):
     """The levels set by hand for every project (a signal left out is «Normal»)."""
     _check_levels(body.levels)
-    with jobs._learning_prefs:
+    with jobs.learning_prefs_lock:
         t = suggest.tuning()
         t["levels"] = {k: v for k, v in body.levels.items() if v}
         suggest.save_tuning(t)
@@ -70,7 +70,7 @@ def api_learning_levels(body: Levels):
 @router.get("/api/learning/events")
 def api_learning_events(project: str | None = None, accepted: bool = False, offset: int = 0, limit: int = 30):
     """The corrections, newest first (with the shots left alone at a final render if `accepted`)."""
-    titles = {p["id"]: p.get("title") for _, p in store._read_all()}
+    titles = {p["id"]: p.get("title") for _, p in store.read_all()}
     evs = [e for e in learn.events() if (accepted or e["action"] != "accept")
            and (not project or e.get("project") == project)]
     evs.reverse()
@@ -84,7 +84,7 @@ def api_learning_events(project: str | None = None, accepted: bool = False, offs
 @router.delete("/api/learning/events")
 def api_learning_remove(ts: str, project: str):
     """Take one correction out of the learning (a mistake, a test); the weights are fitted again."""
-    with jobs._learning_prefs:
+    with jobs.learning_prefs_lock:
         gone = learn.remove(ts, project)
     if not gone:
         raise HTTPException(404, tr("That correction is no longer there"))
@@ -106,7 +106,7 @@ def api_learning_project(pid: str, body: Teach):
         store.update(pid, lambda p: p.update(teaches=body.on), touch=False)
     elif body.on:
         raise HTTPException(404, tr("Project not found"))
-    forgotten = 0 if body.on else learn.reset(store._all_projects(), only=pid)
+    forgotten = 0 if body.on else learn.reset(store.all_projects(), only=pid)
     jobs.relearn_later(force=True)
     return {"ok": True, "forgotten": forgotten}
 
@@ -120,10 +120,10 @@ def api_learning_reset(body: Reset):
     """«Start over»: forget what everything (or one project) taught. The levels set by hand stay."""
     if body.project is not None and not re.fullmatch(r"[a-z0-9-]{3,80}", body.project):
         raise HTTPException(404)
-    if jobs._learning.locked():
+    if jobs.learning_lock.locked():
         raise HTTPException(409, tr("It is learning right now: wait until it finishes"))
-    with jobs._learning_prefs:
-        forgotten = learn.reset(store._all_projects(), only=body.project)
+    with jobs.learning_prefs_lock:
+        forgotten = learn.reset(store.all_projects(), only=body.project)
     jobs.relearn_later(force=True)
     return {"ok": True, "forgotten": forgotten}
 

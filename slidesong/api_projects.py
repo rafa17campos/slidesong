@@ -20,18 +20,18 @@ router = APIRouter()
 @router.post("/api/projects/{pid}/cancel")
 def api_cancel(pid: str):
     """Stop the project's running job (here and on the GPU worker); nothing half-done is kept."""
-    ev = store._cancel.get(pid)
+    ev = store.cancels.get(pid)
     if ev:
         ev.set()
-    return {"ok": True, "running": store._running.get(pid)}
+    return {"ok": True, "running": store.running.get(pid)}
 
 
 @router.get("/api/projects")
 def api_projects():
     out = []
-    for d, p in store._read_all():
+    for d, p in store.read_all():
         cover = next((s["asset"] for s in p.get("slots", []) if s.get("asset")), None)
-        running = store._running.get(p["id"])
+        running = store.running.get(p["id"])
         job = (p.get("jobs") or {}).get(running) or {} if running else {}
         out.append({"id": p["id"], "title": p["title"], "updated": clock.aware(p.get("updated")), "cover": cover,
                     "slots": len(p.get("slots", [])), "source": p.get("source") or "immich", "renders": len(p.get("renders", [])),
@@ -88,7 +88,7 @@ class Freeze(BaseModel):
 @router.post("/api/projects/{pid}/freeze")
 def api_freeze(pid: str, f: Freeze):
     """Block a finished project (kept as it is; videos can still be made) or unblock it."""
-    if pid in store._running:
+    if pid in store.running:
         raise HTTPException(409, tr("Wait until the running job finishes"))
 
     if f.on and any(s.get("asset") for s in store.load(pid).get("slots") or []):
@@ -146,13 +146,13 @@ def api_duplicate(pid: str, dup: Duplicate):
 @router.get("/api/projects/{pid}")
 def api_get(pid: str):
     p = store.load(pid)
-    p["running"] = store._running.get(pid)
-    p["cancelling"] = bool(store._cancel.get(pid) and store._cancel[pid].is_set())
+    p["running"] = store.running.get(pid)
+    p["cancelling"] = bool(store.cancels.get(pid) and store.cancels[pid].is_set())
     p["server_now"] = clock.now()  # for elapsed time / ETA in the page
     p["history"] = history.summary(store.PROJECTS / pid)  # labels of the next undo / redo
     p["video_hash"] = planning.video_hash(p)
     p["lyrics_detected"] = lexicon.detect(p.get("lyrics") or "")  # for «Automatic (Spanish)»
-    st = jobs._prep.get(pid)
+    st = jobs.prep.get(pid)
     if st:
         p["prep"] = {k: st.get(k) for k in ("state", "total", "done", "error")}
     return views.reply(p)
@@ -160,7 +160,7 @@ def api_get(pid: str):
 
 def _history_step(pid, direction, expect_rev=None):
     # like edits: only analyse and suggest (which write the shots back) block it; a render or export does not
-    running = store._running.get(pid)
+    running = store.running.get(pid)
     if running in store.JOB_BLOCKS_EDITS:
         raise HTTPException(409, tr("Wait until «{job}» finishes", job=i18n.JOB_NAME[running]))
     d = store.pdir(pid)
@@ -201,7 +201,7 @@ def api_redo(pid: str):
 def api_delete(pid: str):
     d = store.pdir(pid)
     store.editable(json.loads((d / "project.json").read_text()))  # not load(): one of a newer Slidesong can go too
-    if pid in store._running:
+    if pid in store.running:
         raise HTTPException(409, tr("A job is running"))
     shutil.rmtree(d)
     return {"ok": True}
@@ -294,7 +294,7 @@ async def api_song(pid: str, file: UploadFile = File(...)):
     carries the chosen photos (and pins) over to the new shots at the same moments."""
     d = store.pdir(pid)
     store.editable(store.load(pid))
-    if pid in store._running:
+    if pid in store.running:
         raise HTTPException(409, tr("Wait until the running job finishes"))
     ext = Path(file.filename or "song.mp3").suffix.lower()
     if ext not in (".mp3", ".wav", ".m4a", ".ogg", ".flac"):

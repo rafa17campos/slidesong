@@ -35,11 +35,11 @@ def make_data_folder(projects: Path):
 
 make_data_folder(PROJECTS)
 _locks: dict[str, threading.RLock] = {}
-_glock = threading.Lock()
+glock = threading.Lock()
 
 
 def lock(pid):
-    with _glock:
+    with glock:
         return _locks.setdefault(pid, threading.RLock())
 
 
@@ -95,9 +95,9 @@ def update(pid, fn, undo=None, key=None, job=False, touch=True):
         if undo:
             editable(p)
             # analyze and suggest write the shots back when they end: an edit made meanwhile would be lost
-            running = _running.get(pid)
-            if not job and running in JOB_BLOCKS_EDITS:
-                raise HTTPException(409, tr("Wait until «{job}» finishes to change anything", job=i18n.JOB_NAME[running]))
+            now = running.get(pid)
+            if not job and now in JOB_BLOCKS_EDITS:
+                raise HTTPException(409, tr("Wait until «{job}» finishes to change anything", job=i18n.JOB_NAME[now]))
         before = history.snapshot(p) if undo else None
         fn(p)
         if undo and history.snapshot(p) != before:
@@ -113,11 +113,11 @@ def slugify(s):
     return re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:40] or "video"
 
 
-_running: dict[str, str] = {}
-_cancel: dict[str, threading.Event] = {}
+running: dict[str, str] = {}
+cancels: dict[str, threading.Event] = {}
 
 
-def _read_all():
+def read_all():
     """(dir, project) for every readable project; a damaged project.json is reported and skipped."""
     for d in sorted(PROJECTS.iterdir()):
         f = d / "project.json"
@@ -128,5 +128,5 @@ def _read_all():
                 print(f"project {d.name} unreadable:", e)
 
 
-def _all_projects():
-    return [p for _, p in _read_all()]
+def all_projects():
+    return [p for _, p in read_all()]

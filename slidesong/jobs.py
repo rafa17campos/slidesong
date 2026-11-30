@@ -19,10 +19,10 @@ LOCAL_NAME = config.env("LOCAL_NAME", "this server")  # shown in the UI when a j
 
 
 def run_job(pid, name, fn):
-    with store._glock:
-        if pid in store._running:
-            raise HTTPException(409, tr("A job is already running: {job}", job=i18n.JOB_NAME.get(store._running[pid], store._running[pid])))
-        store._running[pid] = name
+    with store.glock:
+        if pid in store.running:
+            raise HTTPException(409, tr("A job is already running: {job}", job=i18n.JOB_NAME.get(store.running[pid], store.running[pid])))
+        store.running[pid] = name
 
     def set_job(**kw):
         def f(p):
@@ -30,7 +30,7 @@ def run_job(pid, name, fn):
         store.update(pid, f)
 
     last = [0.0]
-    stop = store._cancel[pid] = threading.Event()
+    stop = store.cancels[pid] = threading.Event()
 
     def progress(x):
         if stop.is_set():  # every long step reports progress: that is where a cancel takes effect
@@ -60,9 +60,9 @@ def run_job(pid, name, fn):
             traceback.print_exc()
             set_job(state="error", error=str(e))
         finally:
-            with store._glock:
-                store._running.pop(pid, None)
-                store._cancel.pop(pid, None)
+            with store.glock:
+                store.running.pop(pid, None)
+                store.cancels.pop(pid, None)
 
     i18n.thread(target, daemon=True).start()
 
@@ -164,8 +164,8 @@ def tag_missing(asset_ids, progress=None):
 
 POOL_KEYS = ("people", "date_from", "date_to", "album_id", "videos")
 SUGGEST_KEYS = POOL_KEYS + ("theme", "order", "flex_days", "learned", "shirtless", "avoid", "tuning", "lyrics_lang")
-_prep = {}  # pid -> {"state", "total", "done", "error", "again"} (in memory; the results live in scores.sqlite)
-_prep_lock = threading.Lock()
+prep = {}  # pid -> {"state", "total", "done", "error", "again"} (in memory; the results live in scores.sqlite)
+prep_lock = threading.Lock()
 
 
 def pool_ids(p):
@@ -189,7 +189,7 @@ def _analyzed(ids):
 def prepare_pool(pid):
     """Quality scores + RAM++ tags for the whole pool, in chunks; waits while the worker is busy. With another app
     keeping them (insights.py), from there first; what it lacks, with this app's own worker."""
-    st = _prep[pid]
+    st = prep[pid]
     ids = pool_ids(store.load(pid))
     st.update(total=len(ids), done=_analyzed(ids), error=None)
     if insights.configured():  # what the other app has; the rest the usual way, right away
@@ -221,12 +221,12 @@ def prepare_pool(pid):
 
 
 def start_prepare(pid):
-    with _prep_lock:
-        st = _prep.get(pid)
+    with prep_lock:
+        st = prep.get(pid)
         if st and st["state"] == "running":
             st["again"] = True  # filters changed while running: go over the new pool afterwards
             return
-        _prep[pid] = {"state": "running", "total": 0, "done": 0, "error": None, "again": False}
+        prep[pid] = {"state": "running", "total": 0, "done": 0, "error": None, "again": False}
 
     def target():
         while True:
@@ -234,18 +234,18 @@ def start_prepare(pid):
                 prepare_pool(pid)
             except Exception as e:
                 traceback.print_exc()
-                _prep[pid]["error"] = str(e)
-            with _prep_lock:
-                if not _prep[pid].pop("again", False):
-                    _prep[pid]["state"] = "done"
+                prep[pid]["error"] = str(e)
+            with prep_lock:
+                if not prep[pid].pop("again", False):
+                    prep[pid]["state"] = "done"
                     return
-                _prep[pid]["again"] = False
+                prep[pid]["again"] = False
     i18n.thread(target, daemon=True).start()
 
 
 def wait_prepare(pid):
-    while (_prep.get(pid) or {}).get("state") == "running":
-        if store._cancel.get(pid) and store._cancel[pid].is_set():
+    while (prep.get(pid) or {}).get("state") == "running":
+        if store.cancels.get(pid) and store.cancels[pid].is_set():
             raise remote.Cancelled()
         time.sleep(2)
 
@@ -423,8 +423,8 @@ def job_export(pid):
     return fn
 
 
-_learning = threading.Lock()
-_learning_prefs = threading.Lock()  # tuning.json: levels and removed corrections
+learning_lock = threading.Lock()
+learning_prefs_lock = threading.Lock()  # tuning.json: levels and removed corrections
 
 
 def relearn_later(force=False):
@@ -434,12 +434,12 @@ def relearn_later(force=False):
         return
 
     def run():
-        if not _learning.acquire(blocking=False):
+        if not learning_lock.acquire(blocking=False):
             return  # already learning
         try:
-            learn.learn(store._all_projects())
+            learn.learn(store.all_projects())
         except Exception as e:
             print("learning failed:", e)
         finally:
-            _learning.release()
+            learning_lock.release()
     threading.Thread(target=run, daemon=True).start()
