@@ -52,8 +52,10 @@ Qué fotos puede usar la app y cómo se cuenta la historia. Luego, **Sugerir fot
 - **Orden de las fotos**: *por fecha, flexible* (una foto puede moverse unos días para encajar mejor; *Margen de
   fechas* dice cuántos, o *Otro…* para poner los que quieras), *estricto* o *libre*.
 - **Movimiento de cámara**: *tranquilo*, *normal* o *dinámico*.
-- **Vídeos**: sin vídeos, algunos (≈ 15 % de los planos) o bastantes (≈ 35 %): trozos cortos de tus vídeos de
-  Immich, sin sonido.
+- **Vídeos**: sin vídeos, algunos (en torno al 8 % de los planos, 15 % como mucho) o bastantes (en torno al 20 %,
+  35 % como mucho): trozos cortos de tus vídeos de Immich, sin sonido. La app los pone sobre todo en los estribillos y
+  las partes con más fuerza, nunca dos seguidos ni en el primer o el último plano (los que fijas tú se quedan donde los
+  pones), y solo donde un vídeo encaja casi tan bien como una foto.
 - **Texto al empezar** sobre el primer plano, y **Subtítulos**: no, todas las frases o las que elijas.
 - **Aprendizaje**: usar lo que la app ha aprendido de tus correcciones, o empezar desde cero en este proyecto.
   **Ajustes de este proyecto** afina cuánto cuenta cada cosa aquí.
