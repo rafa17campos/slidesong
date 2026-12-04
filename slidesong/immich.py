@@ -200,7 +200,8 @@ def _metadata_all(body):
 
 def candidates(people_names, date_from=None, date_to=None, videos=False, together=False):
     """Photos (and videos if asked) of any of the people (all of them in each, if together) within the date range.
-    Returns ids, dates, favorites and vectors (or None)."""
+    With people, the videos also include those taken on a day the people were photographed (Immich rarely knows
+    who is in a video). Returns ids, dates, favorites and vectors (or None)."""
     base = {"visibility": "timeline", "withExif": True, **_date_filters(date_from, date_to)}
     types = ["IMAGE", "VIDEO"] if videos else ["IMAGE"]
     groups = _person_groups(people_names, together)
@@ -220,6 +221,14 @@ def candidates(people_names, date_from=None, date_to=None, videos=False, togethe
                 _remember(it)
             if g:
                 members.setdefault(it["id"], set()).update(name_of.get(i) for i in g)
+    if videos and people_names:
+        # Immich finds faces in a video's preview only, so most videos of the people have none: take the videos of
+        # the days they were photographed too (the same local day as one of their photos or videos)
+        days = {d[:10] for d in (it.get("localDateTime") for it in seen.values()) if d}
+        for it in _metadata_all({**base, "type": "VIDEO"}):
+            if it["id"] not in seen and (it.get("localDateTime") or "")[:10] in days:
+                seen[it["id"]] = it
+                _remember(it)
     for a, names in members.items():
         _info[a].setdefault("people", set()).update(names)
     ids = list(seen)
@@ -271,9 +280,13 @@ def search(text, people_names=None, date_from=None, date_to=None, limit=60, excl
     groups = _person_groups(people_names, together) if people_names else []
     if people_names and together and not groups:
         return []
+    searches = [{"personIds": g} for g in groups] or [{}]
+    if videos and groups and not together:
+        # Immich rarely knows who is in a video (it finds faces in its preview only): videos with nobody named too
+        searches.append({"type": "VIDEO"})
     lists = []
-    for g in groups or [None]:
-        items = _post("/search/smart", {**base, **({"personIds": g} if g else {})})["assets"]["items"]
+    for extra in searches:
+        items = _post("/search/smart", {**base, **extra})["assets"]["items"]
         for it in items:
             _remember(it)
         lists.append([it["id"] for it in items])

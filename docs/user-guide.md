@@ -50,6 +50,7 @@ Which photos the app can use, and how it tells the story. Then **Suggest photos*
   or *Other…* for your own number), *strict* or *free*.
 - **Camera movement**: *calm*, *normal* or *lively*.
 - **Videos**: none, some (≈ 15 % of the shots) or plenty (≈ 35 %): short clips of your Immich videos, without sound.
+  Immich rarely knows who is in a video, so the videos of the days your people were photographed count as theirs.
 - **Opening text** over the first shot, and **Subtitles**: off, all lines, or the ones you choose.
 - **Learning**: use what the app learned from your corrections, or start from scratch for this project.
   **This project's settings** fine-tunes how much each thing counts here.
@@ -107,7 +108,8 @@ Every shot as a card, grouped by the parts of the song, with its line. Click (or
 - **More**: undo / redo and other actions.
 
 **Change photo (the chooser)**
-- Search (*beach, snow, cake…*) or paste an Immich link.
+- Search (*beach, snow, cake…*) or paste an Immich link. The search finds videos too (unless the project has none),
+  also those where Immich named nobody when **Any** of the people is enough.
 - **Dates**: this part's dates (from the first to the last of its other photos, plus the margin you choose before and after),
   around the same time, ± 2 weeks, ± 2 months, any date, or the project's album. **People**: who must be
   in it; with several, choose for that shot whether **Any** of them is enough (the default) or **All** must be.
