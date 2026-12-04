@@ -189,20 +189,112 @@ def _date_filters(date_from, date_to):
     return f
 
 
-def _metadata_all(body):
-    items, page = [], 1
+def _metadata_pages(body):
+    """A metadata search, one page (list of items) at a time."""
+    page = 1
     while page:
         d = _post("/search/metadata", {**body, "page": page, "size": 1000})["assets"]
-        items += d["items"]
+        yield d["items"]
         page = int(d["nextPage"]) if d.get("nextPage") else None
-    return items
+
+
+def _metadata_all(body):
+    return [it for items in _metadata_pages(body) for it in items]
+
+
+# ---------- every video of the library ----------
+# Immich finds faces in a video's preview only, so most videos of someone have nobody named: the videos are listed
+# once for everybody (with the people named in each) and matched by day to the people's photos.
+VIDEO_INDEX_TTL = 1800  # s: thousands of videos take a few seconds to list
+_videos = {"t": 0.0, "items": []}
+_videos_lock = threading.Lock()
+_days_cache: dict = {}  # (people, from, to) -> (time, local days with a photo of any of them)
+
+
+def _compact_video(it):
+    """What candidates() and _remember() need of a listed video, and the ids of the named people in it."""
+    ex = it.get("exifInfo")
+    keep = ("id", "type", "localDateTime", "fileCreatedAt", "isFavorite", "originalFileName", "width", "height",
+            "duplicateId", "originalMimeType", "duration")
+    return {**{k: it.get(k) for k in keep},
+            "exifInfo": {k: ex.get(k) for k in ("city", "state", "country", "latitude", "longitude", "make")}
+            if ex else None,
+            "people": [p["id"] for p in it.get("people") or [] if p.get("name")]}
+
+
+def library_videos():
+    """Every video of the timeline (compact), listed once and kept VIDEO_INDEX_TTL; callers that come while it is
+    being listed wait for that listing."""
+    with _videos_lock:
+        if time.time() - _videos["t"] >= VIDEO_INDEX_TTL:
+            items = []
+            for page in _metadata_pages({"type": "VIDEO", "visibility": "timeline", "withExif": True,
+                                         "withPeople": True}):
+                items += [_compact_video(it) for it in page]
+            _videos.update(t=time.time(), items=items)
+        return _videos["items"]
+
+
+def _taken_in(item, date_from, date_to):
+    """Immich's takenAfter / takenBefore (on fileCreatedAt, UTC) for an item listed without them."""
+    f = _date_filters(date_from, date_to)
+    t = item.get("fileCreatedAt") or ""
+    return (not f.get("takenAfter") or t >= f["takenAfter"]) and (not f.get("takenBefore") or t <= f["takenBefore"])
+
+
+def _day(item):
+    return (item.get("localDateTime") or "")[:10]
+
+
+def people_videos(people_names, date_from=None, date_to=None, together=False, days=()):
+    """[(video, names of the people Immich named in it)] in the date range: with no people, every video; else those
+    where it named any of the people (all of them, if together) and, unless together, the others taken on one of
+    `days` or of the days of those named ones. Of these, a video where it named only other people carries their
+    names, so the suggestion takes it for a stranger's (it rarely picks one) while the chooser still lists it."""
+    vids = [v for v in library_videos() if _taken_in(v, date_from, date_to)]
+    if not people_names:
+        return [(v, set()) for v in vids]
+    ids_of = {n: set(person_ids([n])) for n in set(people_names)}
+    out = []
+    for v in vids:
+        named = {n for n, ids in ids_of.items() if ids & set(v["people"])}
+        if named and (not together or len(named) == len(ids_of)):
+            out.append((v, named))
+    if not together:
+        days = set(days) | {_day(v) for v, _ in out}
+        taken = {v["id"] for v, _ in out}
+        name_of = {p["id"]: p["name"] for p in _people_cache["data"]}
+        out += [(v, {name_of[p] for p in v["people"] if p in name_of}) for v in vids
+                if v["id"] not in taken and _day(v) in days]
+    return out
+
+
+def people_days(people_names, date_from=None, date_to=None):
+    """Local days (YYYY-MM-DD) with a photo or a named video of any of the people in the range; kept
+    VIDEO_INDEX_TTL."""
+    key = (tuple(sorted(people_names)), date_from, date_to)
+    hit = _days_cache.get(key)
+    if hit and time.time() - hit[0] < VIDEO_INDEX_TTL:
+        return hit[1]
+    days = set()
+    for g in _person_groups(people_names):
+        for page in _metadata_pages({"visibility": "timeline", "type": "IMAGE", "personIds": g,
+                                     **_date_filters(date_from, date_to)}):
+            days.update(_day(it) for it in page)
+    ids = set(person_ids(people_names))
+    days.update(_day(v) for v in library_videos() if set(v["people"]) & ids and _taken_in(v, date_from, date_to))
+    days.discard("")
+    while len(_days_cache) >= 8:
+        _days_cache.pop(min(_days_cache, key=lambda k: _days_cache[k][0]))
+    _days_cache[key] = (time.time(), days)
+    return days
 
 
 def candidates(people_names, date_from=None, date_to=None, videos=False, together=False):
     """Photos (and videos if asked) of any of the people (all of them in each, if together) within the date range.
-    Returns ids, dates, favorites and vectors (or None)."""
+    The videos are those of people_videos(): with people, also those where Immich named nobody taken on a day the
+    people were photographed (unless together). Returns ids, dates, favorites and vectors (or None)."""
     base = {"visibility": "timeline", "withExif": True, **_date_filters(date_from, date_to)}
-    types = ["IMAGE", "VIDEO"] if videos else ["IMAGE"]
     groups = _person_groups(people_names, together)
     if people_names and not groups:
         return [], [], np.zeros(0, bool), None
@@ -213,13 +305,20 @@ def candidates(people_names, date_from=None, date_to=None, videos=False, togethe
     name_of = {p["id"]: p["name"] for p in _people_cache["data"]}
     groups = groups or [None]
     seen, members = {}, {}
-    for g, typ in [(g, t) for g in groups for t in types]:
-        for it in _metadata_all({**base, "type": typ, **({"personIds": g} if g else {})}):
+    for g in groups:
+        for it in _metadata_all({**base, "type": "IMAGE", **({"personIds": g} if g else {})}):
             if it["id"] not in seen:
                 seen[it["id"]] = it
                 _remember(it)
             if g:
                 members.setdefault(it["id"], set()).update(name_of.get(i) for i in g)
+    if videos:
+        for v, names in people_videos(people_names, date_from, date_to, together, {_day(it) for it in seen.values()}):
+            if v["id"] not in seen:
+                seen[v["id"]] = v
+                _remember(v)
+            if names:
+                members.setdefault(v["id"], set()).update(names)
     for a, names in members.items():
         _info[a].setdefault("people", set()).update(names)
     ids = list(seen)
@@ -269,11 +368,21 @@ def search(text, people_names=None, date_from=None, date_to=None, limit=60, excl
     base = {"query": text, "language": i18n.lang(), "visibility": "timeline", **({} if videos else {"type": "IMAGE"}),
             "size": limit, **_date_filters(date_from, date_to)}
     groups = _person_groups(people_names, together) if people_names else []
-    if people_names and together and not groups:
+    if people_names and not groups:  # nobody Immich knows: nothing of theirs (as candidates())
         return []
     lists = []
     for g in groups or [None]:
         items = _post("/search/smart", {**base, **({"personIds": g} if g else {})})["assets"]["items"]
+        for it in items:
+            _remember(it)
+        lists.append([it["id"] for it in items])
+    if videos and groups and not together:
+        # Immich rarely knows who is in a video (it finds faces in its preview only): the other videos taken on a day
+        # the people were photographed come too, as people_videos() takes them
+        items = _post("/search/smart", {**base, "type": "VIDEO"})["assets"]["items"]
+        if items:
+            days = people_days(people_names, date_from, date_to)
+            items = [it for it in items if _day(it) in days]
         for it in items:
             _remember(it)
         lists.append([it["id"] for it in items])
