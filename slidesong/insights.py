@@ -16,7 +16,7 @@ import time
 
 import httpx
 
-from . import config, scores
+from . import config, immich, scores
 
 URL = (config.env("INSIGHTS_URL", "") or "").rstrip("/")
 TOKEN = config.env("INSIGHTS_TOKEN", "") or ""
@@ -54,15 +54,22 @@ def status() -> dict | None:
         return None
 
 
+def _shallow_video(aid, rec):
+    """A video whose record was made on its preview only (video_mode fast, e.g. by this app's own worker): the other
+    app analyses videos on their own frames (`deep`), so it is asked again."""
+    return bool(rec) and rec.get("video_mode") != "deep" and (immich._info.get(aid) or {}).get("type") == "VIDEO"
+
+
 def pull(asset_ids) -> int | None:
     """Copy what the other app has for these photos into scores.sqlite (records of the current scorer version, with
-    their tags); the other app queues the rest. Returns how many it still lacks, or None when it does not
-    answer."""
+    their tags), and its frame-by-frame records of videos this app only has a preview record of; the other app
+    queues the rest. Returns how many it still lacks (a video with a preview record here lacks nothing), or None
+    when it does not answer."""
     if not configured():
         return None
     missing = 0
     have = scores.get(asset_ids)
-    todo = [a for a in asset_ids if "tags" not in (have.get(a) or {})]
+    todo = [a for a in asset_ids if "tags" not in (have.get(a) or {}) or _shallow_video(a, have.get(a))]
     for k in range(0, len(todo), BATCH):
         chunk = todo[k:k + BATCH]
         try:
@@ -84,5 +91,6 @@ def pull(asset_ids) -> int | None:
                 and it.get("scorerName", scores.active().get("name")) == scores.active().get("name")
                 and "tags" in it["record"]]
         scores.put(recs)
-        missing += len(chunk) - len(recs)
+        got = {r["id"] for r in recs}
+        missing += sum(1 for a in chunk if a not in got and "tags" not in (have.get(a) or {}))
     return missing

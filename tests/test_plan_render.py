@@ -286,3 +286,15 @@ def test_exchange_moves_photo_choices(monkeypatch, tmp_path):
     assert (s0["lyric"], s1["lyric"]) == ("uno", "dos")                      # the lyric stays with the shot
     assert r["shot_overrides"] == {"1": "tilt"} and r["move"] == {"0": 0.5}  # the photo's choices travel
     assert r["transition_overrides"] == {"0": "fade"} and s0["locked"] and s1["locked"]
+
+
+def test_layout_starts_a_clip_around_its_best_frame(monkeypatch):
+    monkeypatch.setattr(plan, "_same_scene", lambda a, b: True)
+    slots = [{"asset": "v", "start": 0, "end": 4}]
+    clip = {"aspect": 1.78, "video": True, "duration": 60}
+    assert plan.layout(slots, [clip])[0]["clip_start"] == 28.0  # no frame-by-frame analysis: the middle
+    assert plan.layout(slots, [{**clip, "best_at": 41}])[0]["clip_start"] == 39.0
+    assert plan.layout(slots, [{**clip, "best_at": 1}])[0]["clip_start"] == 0.0  # clamped to the clip
+    assert plan.layout(slots, [{**clip, "best_at": 59}])[0]["clip_start"] == 56.0
+    slots[0]["clip_start"] = 10.0  # the user's choice wins
+    assert plan.layout(slots, [{**clip, "best_at": 41}])[0]["clip_start"] == 10.0

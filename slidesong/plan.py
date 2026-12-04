@@ -230,6 +230,8 @@ def _layout(slots, metas, partners, overrides, style):
             shot_len = s["end"] - s["start"]
             dur = float(m.get("duration") or 0)
             start = max(0.0, (dur - shot_len) / 2)  # middle of the clip; transitions may borrow ~0.5 s each side
+            if m.get("best_at"):  # around its best-looking frame, when the video was analysed frame by frame
+                start = min(max(0.0, float(m["best_at"]) - shot_len / 2), max(0.0, dur - shot_len))
             if s.get("clip_start") is not None:  # chosen by the user in the review
                 start = min(max(0.0, float(s["clip_start"])), max(0.0, dur - shot_len))
             shots.append({"slots": [i], "kind": "video", "start": s["start"], "end": s["end"],
@@ -490,10 +492,12 @@ def build(project):
     if missing:
         assets.update(immich.asset_meta(missing, project.get("people")))
     metas = []
+    clips = scores.get([s["asset"] for s in slots if assets.get(s["asset"], {}).get("video")])
     for s in slots:
         m = assets.setdefault(s["asset"], {})
         aspect_of(s["asset"], m)
-        metas.append(m)
+        best = (clips.get(s["asset"]) or {}).get("best_at")  # deep analysis: 0 = its preview, which says no time
+        metas.append({**m, "best_at": best} if best else m)
     used = {s["asset"] for s in slots}
     local = {h: k for k, h in enumerate(heads)}  # project index of a shot's first slot -> position in `slots`
     burst_ids = sorted({a for s in slots for a in s.get("burst", [])} | used)

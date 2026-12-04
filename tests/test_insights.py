@@ -92,3 +92,21 @@ def test_records_of_another_scorer_are_not_taken(service):
     answer(body={"items": {"a": {**rec(5.0, ["dog"]), "scorerName": "other-scorer"}, "b": rec(4.0, ["cat"])},
                   "missing": [], "queued": 0})
     assert insights.pull(["a", "b"]) == 1 and set(scores.get(["a", "b"])) == {"b"}
+
+
+def test_videos_with_a_preview_record_are_asked_again_for_the_frame_by_frame_one(service, monkeypatch):
+    from slidesong import immich
+    answer, calls = service
+    monkeypatch.setattr(immich, "_info", {"clip": {"type": "VIDEO"}, "gone": {"type": "VIDEO"},
+                                          "photo": {"type": "IMAGE"}, "done": {"type": "VIDEO"}})
+    scores.put([{"id": "clip", "aesthetic": 1.0, "tags": []}, {"id": "gone", "aesthetic": 1.0, "tags": []},
+                {"id": "photo", "aesthetic": 1.0, "tags": []},
+                {"id": "done", "aesthetic": 2.0, "tags": [], "video_mode": "deep", "best_at": 6}])
+    deep = {"record": {"aesthetic": 3.0, "tags": ["cat"], "video_mode": "deep", "best_at": 11},
+            "scorerVersion": scores.VERSION, "updatedAt": "x"}
+    answer(body={"items": {"clip": deep}, "missing": ["gone"], "queued": 1})
+    assert insights.pull(["clip", "gone", "photo", "done"]) == 0  # "gone" keeps its preview record: nothing lacks
+    assert calls[0][1]["json"]["assetIds"] == ["clip", "gone"]
+    got = scores.get(["clip", "gone"])
+    assert got["clip"]["best_at"] == 11 and got["clip"]["tags"] == ["cat"]
+    assert got["gone"]["aesthetic"] == 1.0
