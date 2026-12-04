@@ -21,6 +21,8 @@ from . import config, immich, scores
 URL = (config.env("INSIGHTS_URL", "") or "").rstrip("/")
 TOKEN = config.env("INSIGHTS_TOKEN", "") or ""
 BATCH = 3000
+REASK = 600  # s: a video with a preview record here is asked again for the frame-by-frame one at most this often
+_reasked: dict[str, float] = {}
 TIMEOUT = 2.0  # it is asked before every suggestion: never wait long for it
 _warned = [0.0]
 
@@ -69,7 +71,12 @@ def pull(asset_ids) -> int | None:
         return None
     missing = 0
     have = scores.get(asset_ids)
-    todo = [a for a in asset_ids if "tags" not in (have.get(a) or {}) or _shallow_video(a, have.get(a))]
+    now = time.time()
+    again = {a for a in asset_ids if "tags" in (have.get(a) or {}) and _shallow_video(a, have.get(a))
+             and now - _reasked.get(a, 0) >= REASK}
+    for a in again:  # the other app may lack them too: not on every call
+        _reasked[a] = now
+    todo = [a for a in asset_ids if "tags" not in (have.get(a) or {}) or a in again]
     for k in range(0, len(todo), BATCH):
         chunk = todo[k:k + BATCH]
         try:

@@ -12,6 +12,7 @@ def service(tmp_path, monkeypatch):
     monkeypatch.setattr(insights, "URL", "http://library")
     monkeypatch.setattr(insights, "TOKEN", "lib_t")
     monkeypatch.setattr(insights, "_warned", [0.0])
+    monkeypatch.setattr(insights, "_reasked", {})
     calls = []
 
     def answer(status=200, body=None, exc=None):
@@ -110,3 +111,17 @@ def test_videos_with_a_preview_record_are_asked_again_for_the_frame_by_frame_one
     got = scores.get(["clip", "gone"])
     assert got["clip"]["best_at"] == 11 and got["clip"]["tags"] == ["cat"]
     assert got["gone"]["aesthetic"] == 1.0
+
+
+def test_a_video_the_other_app_lacks_is_not_asked_again_on_every_call(service, monkeypatch):
+    from slidesong import immich
+    answer, calls = service
+    monkeypatch.setattr(immich, "_info", {"clip": {"type": "VIDEO"}})
+    scores.put([{"id": "clip", "aesthetic": 1.0, "tags": []}])
+    answer(body={"items": {}, "missing": ["clip"], "queued": 1})
+    insights.pull(["clip"])
+    insights.pull(["clip"])
+    assert len(calls) == 1
+    insights._reasked["clip"] -= insights.REASK
+    insights.pull(["clip"])
+    assert len(calls) == 2

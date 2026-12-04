@@ -56,7 +56,8 @@ Qué fotos puede usar la app y cómo se cuenta la historia. Luego, **Sugerir fot
   35 % como mucho): trozos cortos de tus vídeos de Immich, sin sonido. La app los pone sobre todo en los estribillos y
   las partes con más fuerza, nunca dos seguidos ni en el primer o el último plano (los que fijas tú se quedan donde los
   pones), y solo donde un vídeo encaja casi tan bien como una foto. Como Immich casi nunca sabe quién sale en un vídeo,
-  también entran los vídeos sin nadie reconocido de los días en que hay fotos de tus personas.
+  también entran los demás vídeos de los días en que hay fotos de tus personas (uno en el que Immich solo ha reconocido
+  a otras personas casi nunca se sugiere).
 - **Texto al empezar** sobre el primer plano, y **Subtítulos**: no, todas las frases o las que elijas.
 - **Aprendizaje**: usar lo que la app ha aprendido de tus correcciones, o empezar desde cero en este proyecto.
   **Ajustes de este proyecto** afina cuánto cuenta cada cosa aquí.
@@ -118,7 +119,8 @@ editor (un panel lateral en el ordenador, la pantalla entera en el móvil).
 
 **Cambiar foto (el selector)**
 - Busca (*playa, nieve, tarta…*) o pega un enlace de Immich. La búsqueda encuentra también vídeos (si el proyecto
-  los usa), y con **Alguna** de las personas, también aquellos en los que Immich no ha reconocido a nadie.
+  los usa) y, con **Alguna** de las personas, los demás vídeos de los días en que hay fotos de tus personas. Los
+  vídeos más cortos que el plano salen al final.
 - **Fechas**: las de esta parte de la canción (de la primera a la última de sus otras fotos, con el margen que elijas antes y
   después), misma época, ± 2 semanas, ± 2 meses, cualquier fecha o el álbum del proyecto. **Personas**: quién tiene
   que salir; con varias, eliges si basta **Alguna** (lo normal) o tienen que salir **Todas**, en cada plano.

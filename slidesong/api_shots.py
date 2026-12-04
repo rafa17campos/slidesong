@@ -500,6 +500,17 @@ SEARCH_SHOWN = 60  # text search: the closest matches shown
 SEARCH_WIDE = 200  # when sorting them by date (Immich only orders by likeness: a wider net to sort)
 
 
+def _short_clips_last(items, s):
+    """Search results in their order, but the clips too short for the shot last (they would freeze on their last
+    frame): `rank`, which the chooser sorts a search by, follows."""
+    need = float(s.get("end", 0) - s.get("start", 0)) + suggest.VIDEO_MARGIN
+    short = lambda x: bool(x.get("video")) and (immich._info.get(x["id"]) or {}).get("duration", 0) < need
+    out = sorted(items, key=lambda x: (short(x), x.get("rank", 0)))
+    for n, x in enumerate(out):
+        x["rank"] = n
+    return out
+
+
 @router.get("/api/projects/{pid}/search")
 def api_search(pid: str, q: str, only_people: bool = True, only_dates: bool = False,
                people: list[str] | None = Query(None), slot: int | None = None, days: int | None = None,
@@ -527,11 +538,12 @@ def api_search(pid: str, q: str, only_people: bool = True, only_dates: bool = Fa
     # ask for more than shown, since some are dropped afterwards
     ids = immich.search(q, (people or p.get("people")) if only_people else None, d_from, d_to,
                         limit=1000 if album is not None else min(1000, size + len(exclude)), exclude=exclude,
-                        videos=not pair and (p.get("videos") or "some") != "off", together=together)
+                        videos=album is None and not pair and (p.get("videos") or "some") != "off", together=together)
     ids = [x for x in ids if (album is None or x in album)
            and (not between or suggest.taken_between((immich._info.get(x) or {}).get("date"), date_from, date_to))][:size]
     if on_slot:
         # with fit, quality, dates... for sorting and filtering; faces of the closest matches only (the rest are
         # there to be sorted by date, and each face lookup is an Immich call)
-        return views._why(suggest.rank_for_slot(p, slot, ids, faces=SEARCH_SHOWN))
+        out = views._why(suggest.rank_for_slot(p, slot, ids, faces=SEARCH_SHOWN))
+        return _short_clips_last(out, p["slots"][slot])
     return [{"id": a, "date": immich._info.get(a, {}).get("date")} for a in ids]
