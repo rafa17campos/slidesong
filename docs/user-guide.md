@@ -50,8 +50,8 @@ Which photos the app can use, and how it tells the story. Then **Suggest photos*
   or *Other…* for your own number), *strict* or *free*.
 - **Camera movement**: *calm*, *normal* or *lively*.
 - **Videos**: none, some (about 8 % of the shots, 15 % at most) or plenty (about 20 %, 35 % at most): short clips of
-  your Immich videos, without sound. They go first to choruses and loud parts, never two in a row nor in the first or
-  last shot, and only where a clip fits about as well as the photo it replaces.
+  your Immich videos, without sound. The app puts them first in choruses and loud parts, never two in a row nor in the
+  first or last shot (the ones you pin stay where you put them), and only where a clip fits about as well as a photo.
 - **Opening text** over the first shot, and **Subtitles**: off, all lines, or the ones you choose.
 - **Learning**: use what the app learned from your corrections, or start from scratch for this project.
   **This project's settings** fine-tunes how much each thing counts here.
