@@ -59,6 +59,12 @@ W_CONCEPT = 1.5
 W_TAG = 2.5       # the photo's RAM++ tags include something the line names
 # project setting "videos": bonus for a video clip and the largest share of shots that may be videos
 VIDEO_MODES = {"off": (0.0, 0.0), "some": (0.5, 0.15), "many": (1.2, 0.35)}
+# ...and the share aimed at: clips score below photos (no smile or face signals of their own), so without a target
+# a project on "many" could end with 2 clips in 68 shots
+VIDEO_TARGET = {"off": 0.0, "some": 0.08, "many": 0.2}
+VIDEO_MAX_LOSS = 2.5  # a clip only replaces a photo that fits its shot at most this much better
+VIDEO_CHORUS = 0.5    # clips go first to choruses and loud parts: ranked as if they lost that much less there
+VIDEO_TRY = 8         # clips tried per shot when raising the clips to the target
 VIDEO_MARGIN = 1.0  # a clip must be at least this many seconds longer than its shot
 
 
@@ -756,26 +762,26 @@ def _suggest(project, progress=None, score_missing=None):
               if s.get("locked") and s.get("asset") in idx_of and idx_of[s["asset"]] in rep_pos}
     day = np.array([dates[k].toordinal() for k in reps])
     order_mode = project.get("order") or "flex"
+    fit = score  # what the alignment weighed: free order leaves the timeline prior out
     if order_mode == "strict":
         path = _align(score, locked, day)
     elif order_mode == "free":
-        path = _align_free(score - (-W_PRIOR * np.abs(q[None, :] - expected[:, None])), locked, day)
+        fit = score - (-W_PRIOR * np.abs(q[None, :] - expected[:, None]))
+        path = _align_free(fit, locked, day)
     else:
         flex_days = int(project.get("flex_days") or FLEX_DAYS)
         path = _refine_flexible(score, _align(score, locked, day), locked, day, flex_days)
 
-    # no more video shots than the project allows: swap the extra ones (weakest first) for the best photo nearby
-    cap = int(np.floor(M * VIDEO_MODES.get(video_mode, VIDEO_MODES["some"])[1]))
-    vid_slots = [i for i in range(M) if pool.is_video[reps[path[i]]] and i not in locked]
-    if len(vid_slots) > cap:
-        used = set(path)
-        for i in sorted(vid_slots, key=lambda i: score[i, path[i]])[: len(vid_slots) - cap]:
-            lo, hi = np.searchsorted(day, [day[path[i]] - ALT_DAYS, day[path[i]] + ALT_DAYS + 1])
-            cand = [j for j in range(lo, hi) if not pool.is_video[reps[j]] and j not in used]
-            if cand:
-                best = max(cand, key=lambda j: score[i, j])
-                used.discard(path[i]); used.add(best); path[i] = best
+    # clips: no more than the project allows, about as many as it aims at, never side by side nor first or last
+    target, cap, clip_days = _video_plan(project, M)
+    pinned = {i for i, s in enumerate(slots) if s.get("locked")}
+    pinned_clips = {i for i in pinned if _is_clip(project, slots[i].get("asset"))}
+    is_clip = pool.is_video[reps]
+    _trim_videos(path, fit, is_clip, pinned, pinned_clips, day, cap)
+    _fill_videos(path, fit, is_clip, pinned, pinned_clips, day, _lively_slots(project), target, clip_days,
+                 None if emb is None else (emb, reps))
 
+    alt_days = max(ALT_DAYS, int(project.get("flex_days") or FLEX_DAYS))
     for i, s in enumerate(slots):
         # alternatives: strict = between the neighbours' photos; flexible = ±ALT_DAYS around this photo;
         # free = the best ones for this line from any date
@@ -786,7 +792,6 @@ def _suggest(project, progress=None, score_missing=None):
         elif order_mode == "free":
             window = np.arange(N)
         else:
-            alt_days = max(ALT_DAYS, int(project.get("flex_days") or FLEX_DAYS))
             lo, hi = np.searchsorted(day, [day[path[i]] - alt_days, day[path[i]] + alt_days + 1])
             window = np.arange(lo, max(hi, lo + 1))
         ranked = window[np.argsort(-score[i, window])]
@@ -796,8 +801,9 @@ def _suggest(project, progress=None, score_missing=None):
             def dup(j):
                 return chosen and float((emb[chosen] @ emb[reps[j]]).max()) > 0.92
             if dup(path[i]):
+                # a clip only where there was one already: the clip rules above stay true
                 for j in ranked:
-                    if not dup(j):
+                    if not dup(j) and (not pool.is_video[reps[j]] or pool.is_video[reps[path[i]]]):
                         path[i] = int(j)
                         break
         alt_js = [j for j in ranked if j != path[i]][:15]
@@ -821,6 +827,110 @@ def _suggest(project, progress=None, score_missing=None):
     if progress:
         progress(0.9)
     return project
+
+
+def _video_plan(project, M):
+    """(target, cap, clip_days) of the clips for M shots: the share aimed at and the most allowed by the project's
+    "videos" setting, and how far in time a clip may come from the photo it replaces (None: any date, free order;
+    0: between the neighbours' photos, strict order; n: within the flexible order's date margin)."""
+    mode = project.get("videos") or "some"
+    target = int(round(M * VIDEO_TARGET.get(mode, VIDEO_TARGET["some"])))
+    cap = int(np.floor(M * VIDEO_MODES.get(mode, VIDEO_MODES["some"])[1]))
+    order_mode = project.get("order") or "flex"
+    clip_days = None if order_mode == "free" else 0 if order_mode == "strict" else \
+        int(project.get("flex_days") or FLEX_DAYS)
+    return target, cap, clip_days
+
+
+def _is_clip(project, asset_id):
+    """A shot's asset is a video (as the project or Immich describes it)."""
+    if not asset_id:
+        return False
+    return bool((project.get("assets", {}).get(asset_id) or {}).get("video")) \
+        or (immich._info.get(asset_id) or {}).get("type") == "VIDEO"
+
+
+def _lively_slots(project):
+    """Shots in a chorus or a loud part of the song (the sections the camera planner uses)."""
+    from . import plan  # plan imports this module
+    return {i for i, sec in enumerate(plan.slot_sections(project))
+            if sec.get("kind") == "chorus" or sec.get("mood") == "high"}
+
+
+def _clip_at(path, is_video, pinned, pinned_clips):
+    """shot -> it shows a clip: a pinned shot by its own asset (it may be outside the pool), the others by `path`."""
+    return lambda i: i in pinned_clips if i in pinned else bool(is_video[path[i]])
+
+
+def _trim_videos(path, score, is_video, pinned, pinned_clips, day, cap):
+    """Swap the clips the alignment chose (not pinned ones) for the best photo within ALT_DAYS, weakest first, when
+    they are in the first or last shot, next to another clip, or more than `cap` in all. Changes `path` in place."""
+    M = len(path)
+    clip = _clip_at(path, is_video, pinned, pinned_clips)
+    used = {int(j) for j in path}
+    for i in sorted((i for i in range(M) if i not in pinned and is_video[path[i]]), key=lambda i: score[i, path[i]]):
+        n = sum(clip(k) for k in range(M))
+        if not (i in (0, M - 1) or (i > 0 and clip(i - 1)) or (i + 1 < M and clip(i + 1)) or n > cap):
+            continue
+        lo, hi = np.searchsorted(day, [day[path[i]] - ALT_DAYS, day[path[i]] + ALT_DAYS + 1])
+        cand = [j for j in range(lo, hi) if not is_video[j] and j not in used]
+        if cand:
+            best = max(cand, key=lambda j: score[i, j])
+            used.discard(int(path[i])); used.add(best); path[i] = best
+    return path
+
+
+def _fill_videos(path, score, is_video, pinned, pinned_clips, day, lively, target, clip_days=None, emb=None):
+    """Raise the clips of `path` (shot -> pool index) to `target`: each added clip replaces the photo of a shot that
+    is not pinned whose fit it loses least (choruses and loud parts first), never next to another clip nor in the
+    first or last shot, never (almost) the same image as another shot, and only when it loses at most
+    VIDEO_MAX_LOSS. clip_days: None = any date; 0 = between the neighbours' photos (strict order); n = within n
+    days of the photo it replaces and not on a neighbour's day (flexible order). emb: (vectors, reps) to tell
+    near-duplicates. Changes `path` in place; returns it."""
+    M = len(path)
+    clip = _clip_at(path, is_video, pinned, pinned_clips)
+    vid = {i for i in range(M) if clip(i)}
+    if target <= len(vid) or M < 3:
+        return path
+    used = {int(j) for j in path}
+    videos = np.flatnonzero(is_video)
+    options = []
+    for i in range(1, M - 1):
+        if i in pinned or i in vid:
+            continue
+        if clip_days is None:
+            js = videos
+        elif clip_days == 0:
+            js = videos[(videos > path[i - 1]) & (videos < path[i + 1])]
+        else:
+            near = np.abs(day[videos] - day[path[i]]) <= clip_days
+            for k in (i - 1, i + 1):  # flexible order never puts two shots on the same day
+                if day[path[k]] != day[path[i]]:
+                    near &= day[videos] != day[path[k]]
+            js = videos[near]
+        js = np.array([j for j in js if int(j) not in used], dtype=int)
+        if not len(js):
+            continue
+        for j in js[np.argsort(-score[i, js])[:VIDEO_TRY]]:
+            loss = score[i, path[i]] - score[i, j]
+            if loss <= VIDEO_MAX_LOSS:
+                options.append((loss - (VIDEO_CHORUS if i in lively else 0.0), i, int(j)))
+
+    def alike(i, j):
+        if emb is None:
+            return False
+        vecs, reps = emb
+        others = [reps[path[k]] for k in range(M) if k != i]
+        return bool(others) and float((vecs[others] @ vecs[reps[j]]).max()) > 0.92
+
+    for _, i, j in sorted(options):
+        if len(vid) >= target:
+            break
+        if i in vid or j in used or (i - 1) in vid or (i + 1) in vid or alike(i, j):
+            continue
+        used.discard(int(path[i])); used.add(j); path[i] = j
+        vid.add(i)
+    return path
 
 
 def _merge(a, b):
