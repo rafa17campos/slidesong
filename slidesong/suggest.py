@@ -59,6 +59,11 @@ W_CONCEPT = 1.5
 W_TAG = 2.5       # the photo's RAM++ tags include something the line names
 # project setting "videos": bonus for a video clip and the largest share of shots that may be videos
 VIDEO_MODES = {"off": (0.0, 0.0), "some": (0.5, 0.15), "many": (1.2, 0.35)}
+# ...and the share aimed at: clips score below photos (no smile or face signals of their own), so without a target
+# a project on "many" could end with 2 clips in 68 shots
+VIDEO_TARGET = {"off": 0.0, "some": 0.08, "many": 0.2}
+VIDEO_MAX_LOSS = 2.5  # a clip only replaces a photo that fits its shot at most this much better
+VIDEO_CHORUS = 0.5    # clips go first to choruses and loud parts: that much loss forgiven there
 VIDEO_MARGIN = 1.0  # a clip must be at least this many seconds longer than its shot
 
 
@@ -775,6 +780,11 @@ def _suggest(project, progress=None, score_missing=None):
             if cand:
                 best = max(cand, key=lambda j: score[i, j])
                 used.discard(path[i]); used.add(best); path[i] = best
+    target = int(round(M * VIDEO_TARGET.get(video_mode, VIDEO_TARGET["some"])))
+    window = None if order_mode == "free" else (
+        0 if order_mode == "strict" else max(ALT_DAYS, int(project.get("flex_days") or FLEX_DAYS)))
+    _fill_videos(path, score, pool.is_video[reps], locked, day, _lively_slots(slots, project.get("lines")),
+                 target, window)
 
     for i, s in enumerate(slots):
         # alternatives: strict = between the neighbours' photos; flexible = ±ALT_DAYS around this photo;
@@ -821,6 +831,57 @@ def _suggest(project, progress=None, score_missing=None):
     if progress:
         progress(0.9)
     return project
+
+
+def _lively_slots(slots, lines):
+    """Shots in a chorus or a loud part of the song (the section of their first line)."""
+    out = set()
+    for i, s in enumerate(slots):
+        ks = s.get("line_idx") or []
+        sec = ((lines or [])[ks[0]].get("section") or {}) if ks and ks[0] < len(lines or []) else {}
+        if sec.get("kind") == "chorus" or sec.get("mood") == "high":
+            out.add(i)
+    return out
+
+
+def _fill_videos(path, score, is_video, locked, day, lively, target, window=None):
+    """Raise the clips of `path` (shot -> pool index) to `target`: each added clip replaces the photo of a free shot
+    whose fit it loses least (choruses and loud parts first), never next to another clip nor in the first or last
+    shot, and only when it loses at most VIDEO_MAX_LOSS. window: None = any date; 0 = between the neighbours'
+    photos (strict order); n = within n days of the photo it replaces. Changes `path` in place; returns it."""
+    M = len(path)
+    vid = {i for i in range(M) if is_video[path[i]]}
+    if target <= len(vid) or M < 3:
+        return path
+    used = set(int(j) for j in path)
+    videos = np.flatnonzero(is_video)
+    options = []
+    for i in range(1, M - 1):
+        if i in locked or i in vid:
+            continue
+        if window is None:
+            js = videos
+        elif window == 0:
+            lo = path[i - 1] if i > 0 else -1
+            hi = path[i + 1] if i + 1 < M else len(is_video)
+            js = videos[(videos > lo) & (videos < hi)]
+        else:
+            js = videos[np.abs(day[videos] - day[path[i]]) <= window]
+        if not len(js):
+            continue
+        best = js[np.argsort(-score[i, js])[:8]]
+        for j in best:
+            loss = score[i, path[i]] - score[i, j]
+            if loss <= VIDEO_MAX_LOSS:
+                options.append((loss - (VIDEO_CHORUS if i in lively else 0.0), i, int(j)))
+    for _, i, j in sorted(options):
+        if len(vid) >= target:
+            break
+        if i in vid or j in used or (i - 1) in vid or (i + 1) in vid:
+            continue
+        used.discard(int(path[i])); used.add(j); path[i] = j
+        vid.add(i)
+    return path
 
 
 def _merge(a, b):
