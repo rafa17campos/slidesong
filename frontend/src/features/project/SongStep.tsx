@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Captions, Image, Music, RefreshCw, Sparkles, Upload, TriangleAlert } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { locale } from "@/i18n";
@@ -22,6 +22,19 @@ export function SongStep() {
   const { t } = useTranslation(["song", "common"]);
   const { project: p, settings, analyze, busy, frozen, readOnly } = useProjectCtx();
   const [view, setView] = useState<"synced" | "text">(p.lines.length ? "synced" : "text");
+  // the line the notice asked to see: shown once the synced view is on screen (n: to go to the same line again)
+  const [goTo, setGoTo] = useState<{ k: number; n: number } | null>(null);
+  useEffect(() => {
+    if (!goTo || view !== "synced") return;
+    const el = document.getElementById(`ln-${goTo.k}`);
+    if (!el) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" });
+    el.focus({ preventScroll: true });
+    el.classList.remove("flash");
+    void el.offsetWidth; // restarts the animation
+    el.classList.add("flash");
+  }, [goTo, view]);
   const sections = sectionsFromLines(p);
   const analyzed = p.slots.length > 0;
   return (
@@ -145,7 +158,14 @@ export function SongStep() {
             </div>
             <LyricsLanguage />
             {/* in either view: after a first analysis the card still shows the text box */}
-            <SyncNotice lines={p.lines} frozen={frozen} />
+            <SyncNotice
+              lines={p.lines}
+              frozen={frozen}
+              onGo={(k) => {
+                setView("synced");
+                setGoTo((g) => ({ k, n: (g?.n ?? 0) + 1 }));
+              }}
+            />
             {view === "text" ? (
               <>
                 <p className="card-sub">
@@ -302,12 +322,16 @@ function SongFile({ project: p, busy, frozen }: { project: Project; busy: boolea
   );
 }
 
+// lines the notice lists by name: past these, «and N more»
+const MAX_LISTED = 5;
+
 /** Says when the lyrics' times are, in part or mostly, a guess (on a locked project, without what to do). */
-function SyncNotice({ lines, frozen }: { lines: Line[]; frozen: boolean }) {
+function SyncNotice({ lines, frozen, onGo }: { lines: Line[]; frozen: boolean; onGo: (k: number) => void }) {
   const { t } = useTranslation("song");
   const unsure = unsureLines(lines);
   if (!unsure.size) return null;
   const most = !frozen && mostlyUnsure(lines);
+  const shown = [...unsure].slice(0, MAX_LISTED);
   return (
     <div className={`callout ${most ? "warn" : "info"}`} role="status" style={{ marginBottom: 12 }}>
       <TriangleAlert className="ico" aria-hidden />
@@ -323,6 +347,23 @@ function SyncNotice({ lines, frozen }: { lines: Line[]; frozen: boolean }) {
         ) : (
           t("lyrics.unsure", { count: unsure.size })
         )}
+        <div className="unsure-list">
+          {shown.map((k) => (
+            <button
+              key={k}
+              type="button"
+              className="unsure-go"
+              aria-label={t("lyrics.goTo", { time: fmtTime(lines[k]!.start), line: lines[k]!.text })}
+              onClick={() => onGo(k)}
+            >
+              <span className="tnum">≈ {fmtTime(lines[k]!.start)}</span>
+              <span className="unsure-text">«{lines[k]!.text}»</span>
+            </button>
+          ))}
+          {unsure.size > shown.length && (
+            <span className="muted">{t("lyrics.unsureMore", { count: unsure.size - shown.length })}</span>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -378,7 +419,7 @@ function SyncedLyrics({
               const l = p.lines[k]!;
               const sh = shots.get(k) ?? [];
               return (
-                <div key={k} className="ln">
+                <div key={k} id={`ln-${k}`} tabIndex={-1} className={`ln${unsure.has(k) ? " approx" : ""}`}>
                   <span className="t" title={unsure.has(k) ? t("lyrics.approx") : undefined}>
                     {unsure.has(k) && (
                       <>
