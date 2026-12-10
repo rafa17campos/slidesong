@@ -68,6 +68,8 @@ export interface Slot {
   clip_start?: number;
   /** joined with the shot before: that photo lasts through this one's time too (it has no photo of its own) */
   join?: boolean;
+  /** its start or end was moved by hand (lost when the pace changes or the song is analysed again) */
+  cut?: boolean;
 }
 
 export interface Face {

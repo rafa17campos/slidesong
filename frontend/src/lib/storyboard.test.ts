@@ -1,6 +1,14 @@
 import type { Plan, Project, Slot } from "@/api/types";
 
-import { groupBySection, joinedHead, matches, moveState, shownAsset, warningsFor } from "./storyboard";
+import {
+  groupBySection,
+  joinedHead,
+  matches,
+  moveState,
+  runEnd,
+  shownAsset,
+  warningsFor,
+} from "./storyboard";
 
 const slot = (i: number, extra: Partial<Slot> = {}): Slot => ({
   start: i * 4,
@@ -132,6 +140,9 @@ describe("shots joined with the one before", () => {
     expect([0, 1, 2, 3].map((i) => joinedHead(p, i))).toEqual([0, 0, 0, 3]);
     expect(shownAsset(p, 2)).toBe("a0");
     expect(shownAsset(p, 3)).toBe("a3");
+  });
+  it("end where the next shot starts", () => {
+    expect([0, 3].map((i) => runEnd(p, i))).toEqual([2, 3]);
   });
   it("are not shots without a photo", () => {
     expect(warningsFor(p, undefined, 1)).toEqual([]);

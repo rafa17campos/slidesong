@@ -104,6 +104,9 @@ editor (un panel lateral en el ordenador, la pantalla entera en el móvil).
 - **Unir con la anterior**: este plano deja su foto y la del anterior dura hasta aquí, como un solo plano (🔗 en la
   tarjeta). Une tantos seguidos como quieras; **Separar** en cualquiera de ellos le devuelve su foto, y los que van
   unidos después siguen con él.
+- **Duración**: − y + mueven el corte con el plano siguiente un tiempo de la música (el siguiente se alarga o se
+  acorta lo mismo); un plano de vídeo no dura más que su vídeo. **Partir en dos** lo corta en el tiempo más cercano a
+  la mitad, y la segunda mitad lleva otra foto. Cambiar el ritmo vuelve a hacer los planos (y te avisa).
 - **Por qué esta foto**: los motivos (la frase nombra un lugar o un mes, sonriendo, favorita, del álbum…) y sus
   avisos.
 - **Misma ráfaga**: otras fotos del mismo momento; un toque para usar otra.

@@ -80,6 +80,7 @@
     "confirm": {
       "title": "Change the pace?",
       "body": "This redoes the shots. Photos (pinned ones too) move to the new shot at the same moment; if two pinned photos land on the same shot, one of them stays. Empty shots get filled when you suggest again. You can undo it.",
+      "byHand": "The lengths you set by hand (shots made longer, shorter or cut in two) are made again too.",
       "confirm": "Change the pace"
     },
     "parts": "By parts",

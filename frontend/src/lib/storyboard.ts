@@ -59,6 +59,12 @@ export function joinedHead(p: Project, i: number): number {
   return i;
 }
 
+/** The last slot of the shot that starts at slot i (the slots joined after it are part of it). */
+export function runEnd(p: Project, i: number): number {
+  while (i + 1 < p.slots.length && p.slots[i + 1]?.join) i++;
+  return i;
+}
+
 /** The photo a slot shows: its own, or the one it lengthens when it is joined with the one before. */
 export const shownAsset = (p: Project, i: number): string | null =>
   p.slots[i]?.asset ?? (p.slots[i]?.join ? (p.slots[joinedHead(p, i)]?.asset ?? null) : null);

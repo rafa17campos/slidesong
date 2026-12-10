@@ -34,6 +34,7 @@ import { ShotFrame } from "./ShotFrame";
 
 import { BurstStrip } from "./BurstStrip";
 import { CameraSection } from "./CameraSection";
+import { LengthSection } from "./LengthSection";
 import { TransitionSection } from "./TransitionSection";
 import { WarningCallout } from "./WarningCallout";
 
@@ -381,6 +382,7 @@ export function ShotEditor(props: EditorProps) {
         {shot && joinedTo == null && (
           <CameraSection project={p} shot={shot} i={i} group={group} onInfo={onInfo} />
         )}
+        {joinedTo == null && <LengthSection project={p} i={i} mobile={mobile} />}
         <TransitionSection project={p} plan={plan} shot={shot} i={i} mobile={mobile} />
       </fieldset>
 
