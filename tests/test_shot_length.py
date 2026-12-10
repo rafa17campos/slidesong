@@ -71,7 +71,7 @@ def test_split_halves_the_shot_on_a_beat_and_gives_the_new_half_an_alternative(t
     p = store.load(pid)
     assert p["shot_overrides"] == {"0": "zoom_in", "1": "pan", "3": "zoom_out"} and p["move"] == {"3": 0.5}
     assert p["transition_overrides"] == {"0": "fade", "2": "cut", "3": "flash"}  # the cut after shot 2 is now after 3
-    assert client.get(f"/api/projects/{pid}").json()["history"]["undo"] == "split shot 2 in two"
+    assert client.get(f"/api/projects/{pid}").json()["history"]["undo"] == "cut shot 2 in two"
     client.post(f"/api/projects/{pid}/undo")
     assert len(store.load(pid)["slots"]) == 3 and store.load(pid)["transition_overrides"]["1"] == "cut"
 
@@ -93,3 +93,52 @@ def test_split_refuses_joined_and_too_short_shots(tmp_path, client):  # noqa: F8
     assert client.post(f"/api/projects/{pid}/slots/0/split").status_code == 409
     assert client.post(f"/api/projects/{pid}/slots/1/split").status_code == 409
     assert client.post(f"/api/projects/{pid}/slots/2/split").status_code == 409
+
+
+def test_a_joined_shot_shortens_past_its_last_slot(tmp_path, client):  # noqa: F811
+    s = _slots(4)
+    s[1].update(join=True, asset=None, end=4.5)
+    s[2]["start"] = 4.5
+    pid = _project(tmp_path, slots=s, song=SONG, lines=LINES)  # shot 1: 0-4.5 s, its joined part 3-4.5 s
+    r = _cut(client, pid, 0, -2).json()  # ends at 3.5: the cut inside it moves so its parts keep 1 s
+    assert [(x["start"], x["end"]) for x in r["slots"][:3]] == [(0, 2.5), (2.5, 3.5), (3.5, 9)]
+    assert _cut(client, pid, 0, -3).status_code == 200  # 2 s: two parts of 1 s
+    assert _cut(client, pid, 0, -1).status_code == 409
+
+
+def test_the_next_shot_can_be_a_joined_one_too(tmp_path, client):  # noqa: F811
+    s = _slots(4)
+    s[2].update(join=True, asset=None)  # shot 2: slots 1-2, 3-9 s
+    pid = _project(tmp_path, slots=s, song=SONG, lines=LINES)
+    r = _cut(client, pid, 0, 7).json()  # shot 1 ends at 6.5: the cut inside shot 2 moves to 7.5
+    assert [(x["start"], x["end"]) for x in r["slots"][:3]] == [(0, 6.5), (6.5, 7.5), (7.5, 9)]
+
+
+def test_a_longer_video_shot_moves_its_chosen_part_earlier_if_needed(tmp_path, client):  # noqa: F811
+    s = _slots(4)
+    s[0]["clip_start"] = 2.0
+    pid = _project(tmp_path, slots=s, song=SONG, lines=LINES, assets={P[0]: {"video": True, "duration": 6.0}})
+    r = _cut(client, pid, 0, 1).json()  # 3.5 s from 2.0 would end at 5.5: still fits
+    assert r["slots"][0]["clip_start"] == 2.0
+    r = _cut(client, pid, 0, 3).json()  # 5 s: from 1.0
+    assert r["slots"][0]["clip_start"] == 1.0
+
+
+def test_no_song_no_cut(tmp_path, client):  # noqa: F811
+    pid = _project(tmp_path, slots=_slots(4), lines=LINES)
+    assert _cut(client, pid, 0, -1).json()["detail"] == "Analyze the song first"
+
+
+def test_split_drops_the_diptych_with_the_shot_that_was_next(tmp_path, client):  # noqa: F811
+    pid = _project(tmp_path, slots=_slots(3), song=SONG, lines=LINES, shot_overrides={"1": "diptych_next"})
+    client.post(f"/api/projects/{pid}/slots/1/split")
+    assert not store.load(pid).get("shot_overrides")
+
+
+def test_split_takes_no_burst_photo_the_project_avoids(tmp_path, client, monkeypatch):  # noqa: F811
+    from slidesong import scores
+    monkeypatch.setattr(scores, "get", lambda ids: {P[6]: {"tags": ["swimwear"]}})
+    s = _slots(3)
+    s[1]["burst"] = [P[1], P[6], P[7]]
+    pid = _project(tmp_path, slots=s, song=SONG, lines=LINES, shirtless="avoid")
+    assert client.post(f"/api/projects/{pid}/slots/1/split").json()["slots"][2]["asset"] == P[7]

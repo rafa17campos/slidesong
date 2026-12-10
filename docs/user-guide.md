@@ -99,7 +99,7 @@ Every shot as a card, grouped by the parts of the song, with its line. Click (or
   (🔗 on the tile). Join as many in a row as you like; **Split** on any of them gives it its own photo again, and
   the ones joined after it stay with it.
 - **Length**: − and + move the cut to the next shot by one beat of the music (the next one gets as much longer or
-  shorter); a video shot lasts no longer than its video. **Cut in two** splits it on the beat nearest the middle,
+  shorter); a video shot lasts no longer than its video (if the chosen part no longer fits, it starts earlier and says so). **Cut in two** splits it on the beat nearest the middle,
   and the second half gets another photo. Changing the pace makes the shots again (it warns you).
 - **Why this photo**: the reasons (the line names a place or a month, smiling, favorite, from the album…) and its
   warnings.

@@ -105,7 +105,7 @@ editor (un panel lateral en el ordenador, la pantalla entera en el móvil).
   tarjeta). Une tantos seguidos como quieras; **Separar** en cualquiera de ellos le devuelve su foto, y los que van
   unidos después siguen con él.
 - **Duración**: − y + mueven el corte con el plano siguiente un tiempo de la música (el siguiente se alarga o se
-  acorta lo mismo); un plano de vídeo no dura más que su vídeo. **Partir en dos** lo corta en el tiempo más cercano a
+  acorta lo mismo); un plano de vídeo no dura más que su vídeo (si el trozo elegido ya no cabe, empieza antes y te lo dice). **Partir en dos** lo corta en el tiempo más cercano a
   la mitad, y la segunda mitad lleva otra foto. Cambiar el ritmo vuelve a hacer los planos (y te avisa).
 - **Por qué esta foto**: los motivos (la frase nombra un lugar o un mes, sonriendo, favorita, del álbum…) y sus
   avisos.

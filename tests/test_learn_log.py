@@ -62,3 +62,14 @@ def test_a_new_version_does_not_teach_the_same_thing_twice(log):
     log.log_accepted({**_p("orig"), "slots": [{"asset": "a"}, {"asset": "b"}]})
     log.log_accepted({**version, "slots": [{"asset": "a"}, {"asset": "b"}]})
     assert sum(1 for e in log.events() if e["action"] == "accept") == 1  # shot 0 was corrected (pinned import)
+
+
+def test_a_correction_follows_its_shot_when_an_earlier_one_is_split(log):
+    def proj(n):
+        return {"id": "p1", "slots": [{"asset": f"a{k}", "start": 3.0 * k, "end": 3.0 * k + 3} for k in range(n)]}
+    log.log(proj(3), 2, "reject", old="gone")  # shot 3 (6-9 s) got another photo after «don't use»
+    later = proj(3)
+    later["slots"].insert(1, {"asset": "new", "start": 1.5, "end": 3.0})  # shot 1 cut in two: shot 3 is now 4th
+    later["slots"][0]["end"] = 1.5
+    log.log_accepted(later)
+    assert sorted(e["new"] for e in log.events() if e["action"] == "accept") == ["a0", "a1", "new"]

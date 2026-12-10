@@ -125,7 +125,7 @@ TEXTS: dict[str, str] = {
     "The shot before has no photo": "El plano anterior no tiene foto",
     "That shot continues the photo of the one before": "Ese plano sigue con la foto del anterior",
     "The last shot ends with the song": "El último plano acaba con la canción",
-    "The shot can't be that long": "El plano no puede durar tanto",
+    "The cut can't move any further": "El corte no puede moverse más",
     "The shot can't be shorter": "El plano no puede ser más corto",
     "The next shot can't be shorter": "El plano siguiente no puede ser más corto",
     "The video isn't longer than that": "El vídeo no dura más",

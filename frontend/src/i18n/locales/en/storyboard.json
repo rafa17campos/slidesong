@@ -155,7 +155,8 @@
     "cutInTwoTitle": "Two shots on the beat nearest the middle: this photo, then another",
     "hint": "A beat at a time. Changing the pace makes the shots again.",
     "lastShot": "The last shot ends with the song: change the one before.",
-    "video": "The video lasts {{s}} s: the shot can't be longer."
+    "video": "The video lasts {{s}} s: the shot can't be longer.",
+    "clipMoved": "Shot {{n}}: its video part now starts at {{s}} s"
   },
   "transition": {
     "title": "Transition into shot {{n}}",

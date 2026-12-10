@@ -155,7 +155,8 @@
     "cutInTwoTitle": "Dos planos en el tiempo más cercano a la mitad: esta foto y luego otra",
     "hint": "De tiempo en tiempo. Cambiar el ritmo vuelve a hacer los planos.",
     "lastShot": "El último plano acaba con la canción: cambia el anterior.",
-    "video": "El vídeo dura {{s}} s: el plano no puede ser más largo."
+    "video": "El vídeo dura {{s}} s: el plano no puede ser más largo.",
+    "clipMoved": "Plano {{n}}: su trozo del vídeo empieza ahora en {{s}} s"
   },
   "transition": {
     "title": "Paso al plano {{n}}",

@@ -223,6 +223,15 @@ def _spare_photo(p, i, extra=()):
     return a
 
 
+def _not_sensitive(p, ids):
+    """The photos among `ids` the project doesn't ask to avoid (swimwear, shirtless…): alternatives were already
+    chosen with that in mind, a burst was not."""
+    if (p.get("shirtless") or "show") == "show" or not ids:
+        return list(ids)
+    have = scores.get(list(ids))
+    return [a for a in ids if not suggest.sensitive((have.get(a) or {}).get("tags"))]
+
+
 CUT_MIN = 1.0  # seconds a shot keeps at least when the cut after it moves or it is split
 
 
@@ -234,6 +243,20 @@ def _run(slots, i):
     while j + 1 < len(slots) and slots[j + 1].get("join"):
         j += 1
     return h, j
+
+
+def _spread(bounds):
+    """The cuts of one shot, first start to last end, after one end moved: the cuts inside it (slots joined with
+    the one before, the same photo on both sides, so not seen) move so each slot keeps CUT_MIN. None if the shot
+    is too short for that."""
+    b, n = list(bounds), len(bounds) - 1
+    if b[-1] - b[0] < n * CUT_MIN - 1e-6:
+        return None
+    for k in range(1, n):
+        b[k] = max(b[k], b[k - 1] + CUT_MIN)
+    for k in range(n - 1, 0, -1):
+        b[k] = min(b[k], b[k + 1] - CUT_MIN)
+    return b
 
 
 def _beats(p):
@@ -265,33 +288,44 @@ class CutMove(BaseModel):
 @router.post("/api/projects/{pid}/slots/{i}/cut")
 def api_slot_cut(pid: str, i: int, c: CutMove):
     """Lengthen or shorten a shot by moving the cut to the next one a number of beats: the next shot gets shorter
-    or longer as much. Both keep at least CUT_MIN, and a video shot lasts no longer than its video. Shots cut by
-    hand are made again when the pace changes or the song is analysed again."""
+    or longer as much. Every slot keeps at least CUT_MIN, and a video shot lasts no longer than its video (the part
+    chosen with «Start here» moves earlier if it no longer fits). Shots cut by hand are made again when the pace
+    changes or the song is analysed again."""
     def f(p):
         slots = p.get("slots") or []
         if not 0 <= i < len(slots):
             raise HTTPException(404, tr("That shot doesn't exist"))
+        if not (p.get("song") or {}).get("duration"):
+            raise HTTPException(409, tr("Analyze the song first"))
         h, j = _run(slots, i)
         if j + 1 >= len(slots):
             raise HTTPException(409, tr("The last shot ends with the song"))
         if not c.beats:
             return
-        a, b = slots[j], slots[j + 1]
-        bt, t = _beats(p), a["end"]
+        e = _run(slots, j + 1)[1]
+        t = slots[j]["end"]
+        bt = _beats(p)
         steps = [x for x in bt if x > t + 0.05] if c.beats > 0 else [x for x in reversed(bt) if x < t - 0.05]
         if len(steps) < abs(c.beats):
-            raise HTTPException(409, tr("The shot can't be that long"))
+            raise HTTPException(409, tr("The cut can't move any further"))
         t = round(steps[abs(c.beats) - 1], 3)
-        nxt_end = slots[_run(slots, j + 1)[1]]["end"]
-        if t - a["start"] < CUT_MIN or b["end"] - t < CUT_MIN:
-            raise HTTPException(409, tr("The shot can't be shorter") if c.beats < 0
+        mine = _spread([slots[k]["start"] for k in range(h, j + 1)] + [t])
+        nxt = _spread([t] + [slots[k]["end"] for k in range(j + 1, e + 1)])
+        if mine is None or nxt is None:
+            raise HTTPException(409, tr("The shot can't be shorter") if mine is None
                                 else tr("The next shot can't be shorter"))
-        grows, length = (slots[h], t - slots[h]["start"]) if c.beats > 0 else (b, nxt_end - t)
+        grows, length = (slots[h], t - slots[h]["start"]) if c.beats > 0 else (slots[j + 1], slots[e]["end"] - t)
         d = _clip_len(p, grows)
         if d is not None and length > d + 0.05:
             raise HTTPException(409, tr("The video isn't longer than that"))
-        a["end"], b["start"] = t, t
-        a["cut"] = b["cut"] = True
+        if d is not None and grows.get("clip_start") is not None and grows["clip_start"] + length > d:
+            grows["clip_start"] = round(max(0.0, d - length), 2)  # the chosen part, as late as still fits
+        for k, x in zip(range(h, e + 2), mine + nxt[1:]):
+            if k > h:
+                slots[k - 1]["end"] = round(x, 3)
+            if k <= e:
+                slots[k]["start"] = round(x, 3)
+        slots[j]["cut"] = slots[j + 1]["cut"] = True
         analyze.assign_lines(slots, p.get("lines") or [])
     return views.reply(store.update(pid, f, undo=f"change the length of shot {i + 1}", key=f"cut:{i}"))
 
@@ -299,8 +333,8 @@ def api_slot_cut(pid: str, i: int, c: CutMove):
 @router.post("/api/projects/{pid}/slots/{i}/split")
 def api_slot_split(pid: str, i: int):
     """Split a shot in two at the beat nearest its middle (on a line that starts near there, if any): the first
-    half keeps the photo, the second gets one of its alternatives (or of its burst), or none until the next
-    suggestion. A shot of several joined ones is split with «Split» on them instead."""
+    half keeps the photo, the second gets one of its alternatives (or of its burst, unless the project avoids it),
+    or none until the next suggestion. A shot of several joined ones is split with «Split» on them instead."""
     def f(p):
         slots = p.get("slots") or []
         if not 0 <= i < len(slots):
@@ -321,9 +355,13 @@ def api_slot_split(pid: str, i: int):
         s.update(end=t, cut=True)
         slots.insert(i + 1, new)
         _shift(p, i)
-        new["asset"] = _spare_photo(p, i + 1, extra=s.get("burst") or [])
+        so = p.get("shot_overrides") or {}
+        if so.get(str(i)) == "diptych_next":  # it was with the shot after it, which is no longer next to it
+            so.pop(str(i))
+        burst = [x for x in s.get("burst") or [] if x != s.get("asset")]
+        new["asset"] = _spare_photo(p, i + 1, extra=_not_sensitive(p, burst))
         analyze.assign_lines(slots, p.get("lines") or [])
-    return views.reply(store.update(pid, f, undo=f"split shot {i + 1} in two"))
+    return views.reply(store.update(pid, f, undo=f"cut shot {i + 1} in two"))
 
 
 @router.get("/api/projects/{pid}/slots/{i}/burst")

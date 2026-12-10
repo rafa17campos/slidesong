@@ -4,12 +4,10 @@ import { useTranslation } from "react-i18next";
 import type { Project } from "@/api/types";
 import { useToast } from "@/components/ui/Toast";
 import { useUndoToast } from "@/hooks/useUndoToast";
-import { runEnd } from "@/lib/storyboard";
+import { cutLimits, runEnd } from "@/lib/storyboard";
 
 import { useShotActions } from "./actions";
 import { Section } from "./Section";
-
-const MIN = 1; // seconds a shot keeps at least (the server says so too)
 
 /** How long the shot lasts: the cut to the next one moves a beat at a time, or the shot is cut in two.
  *  `i` is the shot's first slot (not one joined with the one before). */
@@ -26,7 +24,25 @@ export function LengthSection({ project: p, i, mobile }: { project: Project; i: 
   const busy = act.cut.isPending || act.split.isPending;
   const fail = (e: Error) => toast({ text: e.message, tone: "error" });
   const secs = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-  const cut = (beats: number) => !busy && act.cut.mutate({ i, beats }, { onError: fail });
+  const can = cutLimits(p, i);
+  const cut = (beats: number) => {
+    if (busy) return;
+    // a longer video shot may move the part chosen with «Start here» earlier: say so
+    const videos = [i, last + 1].filter((k) => p.slots[k]?.clip_start != null);
+    act.cut.mutate(
+      { i, beats },
+      {
+        onError: fail,
+        onSuccess: (r) => {
+          const moved = videos.find((k) => r.slots[k]?.clip_start !== p.slots[k]?.clip_start);
+          if (moved != null)
+            toast({
+              text: t("length.clipMoved", { n: moved + 1, s: secs.format(r.slots[moved]!.clip_start ?? 0) }),
+            });
+        },
+      },
+    );
+  };
   const split = () =>
     !busy &&
     act.split.mutate(i, {
@@ -49,7 +65,7 @@ export function LengthSection({ project: p, i, mobile }: { project: Project; i: 
           aria-label={t("length.shorter")}
           title={t("length.shorterTitle")}
           onClick={() => cut(-1)}
-          disabled={isLast || busy || len < MIN + 0.2}
+          disabled={busy || !can.shorter}
         >
           <Minus className="ico" />
         </button>
@@ -62,7 +78,7 @@ export function LengthSection({ project: p, i, mobile }: { project: Project; i: 
           aria-label={t("length.longer")}
           title={t("length.longerTitle")}
           onClick={() => cut(1)}
-          disabled={isLast || busy || (clip != null && len >= clip - 0.2)}
+          disabled={busy || !can.longer}
         >
           <Plus className="ico" />
         </button>
@@ -73,7 +89,7 @@ export function LengthSection({ project: p, i, mobile }: { project: Project; i: 
             className="btn sm ghost"
             title={t("length.cutInTwoTitle")}
             onClick={split}
-            disabled={busy || len < 2 * MIN}
+            disabled={busy || !can.split}
           >
             <Scissors className="ico ico-sm" aria-hidden /> {t("length.cutInTwo")}
           </button>
