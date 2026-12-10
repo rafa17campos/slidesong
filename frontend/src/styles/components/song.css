@@ -103,6 +103,71 @@
   .pg-song .ln:hover {
     background: var(--color-sunken);
   }
+  .pg-song .ln:focus {
+    outline: none;
+  }
+  /* a line whose time is a guess: told apart at a glance, not only by its ≈ */
+  .pg-song .ln.approx {
+    background: var(--color-warn-subtle);
+  }
+  .pg-song .ln.approx .t {
+    color: var(--color-warn);
+    font-weight: 600;
+  }
+  /* the line the notice took you to */
+  .pg-song .ln.flash {
+    animation: ln-flash 1.6s ease-out;
+  }
+  @keyframes ln-flash {
+    0%,
+    40% {
+      box-shadow: 0 0 0 2px var(--color-warn);
+    }
+    100% {
+      box-shadow: 0 0 0 2px transparent;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pg-song .ln.flash {
+      animation: none;
+      box-shadow: 0 0 0 2px var(--color-warn);
+    }
+  }
+  .pg-song .unsure-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .pg-song .unsure-go {
+    display: inline-flex;
+    gap: 6px;
+    max-width: 100%;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--color-warn-line);
+    background: var(--color-warn-subtle);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .pg-song .unsure-go:hover {
+    border-color: var(--color-warn);
+  }
+  .pg-song .unsure-go:focus-visible {
+    outline: 2px solid var(--color-warn);
+    outline-offset: 1px;
+  }
+  .pg-song .unsure-go .tnum {
+    color: var(--color-warn);
+    font-weight: 600;
+  }
+  .pg-song .unsure-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .pg-song .ln .t {
     font-size: 12px;
     color: var(--color-muted);
