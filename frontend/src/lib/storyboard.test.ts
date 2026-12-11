@@ -1,6 +1,15 @@
 import type { Plan, Project, Slot } from "@/api/types";
 
-import { groupBySection, joinedHead, matches, moveState, shownAsset, warningsFor } from "./storyboard";
+import {
+  cutLimits,
+  groupBySection,
+  joinedHead,
+  matches,
+  moveState,
+  runEnd,
+  shownAsset,
+  warningsFor,
+} from "./storyboard";
 
 const slot = (i: number, extra: Partial<Slot> = {}): Slot => ({
   start: i * 4,
@@ -133,7 +142,41 @@ describe("shots joined with the one before", () => {
     expect(shownAsset(p, 2)).toBe("a0");
     expect(shownAsset(p, 3)).toBe("a3");
   });
+  it("end where the next shot starts", () => {
+    expect([0, 3].map((i) => runEnd(p, i))).toEqual([2, 3]);
+  });
   it("are not shots without a photo", () => {
     expect(warningsFor(p, undefined, 1)).toEqual([]);
+  });
+});
+
+describe("cut limits", () => {
+  const song = {
+    file: "s.mp3",
+    name: "s",
+    duration: 16,
+    beats: Array.from({ length: 33 }, (_, k) => k * 0.5),
+  };
+  it("keep every slot of both shots at least a second, and a video no longer than it is", () => {
+    const p = project(
+      [
+        slot(0, { start: 0, end: 3 }),
+        slot(1, { start: 3, end: 4.5, asset: null, join: true }),
+        slot(2, { start: 4.5, end: 5.5 }),
+        slot(3, { start: 5.5, end: 16 }),
+      ],
+      { song },
+    );
+    expect(cutLimits(p, 0)).toEqual({ shorter: true, longer: false, split: false });
+    expect(cutLimits(p, 2)).toEqual({ shorter: false, longer: true, split: false });
+    expect(cutLimits(p, 3)).toEqual({ shorter: false, longer: false, split: true });
+    const v = project([slot(0, { start: 0, end: 3 }), slot(1, { start: 3, end: 8 })], {
+      song,
+      assets: { a0: { video: true, duration: 3.2 } as Project["assets"][string] },
+    });
+    expect(cutLimits(v, 0)).toMatchObject({ shorter: true, longer: false });
+  });
+  it("move nothing without a song", () => {
+    expect(cutLimits(project([slot(0), slot(1)]), 0)).toMatchObject({ shorter: false, longer: false });
   });
 });

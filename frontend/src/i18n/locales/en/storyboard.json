@@ -47,7 +47,8 @@
     "undone": "Undone: {{what}}",
     "redone": "Redone: {{what}}",
     "joined": "Shot {{n}} joined with the one before",
-    "split": "Shot {{n}} split from the one before"
+    "split": "Shot {{n}} split from the one before",
+    "cutInTwo": "Shot {{n}} cut in two"
   },
   "shot": {
     "title": "Shot {{n}}",
@@ -141,6 +142,21 @@
     "yellow": "Some quality loss shows",
     "autoMax": "Auto: as much as possible without losing quality",
     "ok": "No quality loss"
+  },
+  "length": {
+    "title": "Length",
+    "seconds": "{{s}} s",
+    "byHand": "set by hand",
+    "shorter": "Shorter",
+    "longer": "Longer",
+    "shorterTitle": "End this shot a beat earlier (the next one starts earlier)",
+    "longerTitle": "End this shot a beat later (the next one gets shorter)",
+    "cutInTwo": "Cut in two",
+    "cutInTwoTitle": "Two shots on the beat nearest the middle: this photo, then another",
+    "hint": "A beat at a time. Changing the pace makes the shots again.",
+    "lastShot": "The last shot ends with the song: change the one before.",
+    "video": "The video lasts {{s}} s: the shot can't be longer.",
+    "clipMoved": "Shot {{n}}: its video part now starts at {{s}} s"
   },
   "transition": {
     "title": "Transition into shot {{n}}",

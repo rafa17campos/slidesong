@@ -47,7 +47,8 @@
     "undone": "Deshecho: {{what}}",
     "redone": "Rehecho: {{what}}",
     "joined": "Plano {{n}} unido con el anterior",
-    "split": "Plano {{n}} separado del anterior"
+    "split": "Plano {{n}} separado del anterior",
+    "cutInTwo": "Plano {{n}} partido en dos"
   },
   "shot": {
     "title": "Plano {{n}}",
@@ -141,6 +142,21 @@
     "yellow": "Se nota algo de pérdida",
     "autoMax": "Auto: lo máximo sin perder calidad",
     "ok": "Sin pérdida"
+  },
+  "length": {
+    "title": "Duración",
+    "seconds": "{{s}} s",
+    "byHand": "a mano",
+    "shorter": "Más corto",
+    "longer": "Más largo",
+    "shorterTitle": "Termina este plano un tiempo antes (el siguiente empieza antes)",
+    "longerTitle": "Termina este plano un tiempo después (el siguiente se acorta)",
+    "cutInTwo": "Partir en dos",
+    "cutInTwoTitle": "Dos planos en el tiempo más cercano a la mitad: esta foto y luego otra",
+    "hint": "De tiempo en tiempo. Cambiar el ritmo vuelve a hacer los planos.",
+    "lastShot": "El último plano acaba con la canción: cambia el anterior.",
+    "video": "El vídeo dura {{s}} s: el plano no puede ser más largo.",
+    "clipMoved": "Plano {{n}}: su trozo del vídeo empieza ahora en {{s}} s"
   },
   "transition": {
     "title": "Paso al plano {{n}}",

@@ -59,6 +59,52 @@ export function joinedHead(p: Project, i: number): number {
   return i;
 }
 
+/** The last slot of the shot that starts at slot i (the slots joined after it are part of it). */
+export function runEnd(p: Project, i: number): number {
+  while (i + 1 < p.slots.length && p.slots[i + 1]?.join) i++;
+  return i;
+}
+
+/** Seconds every slot keeps at least when a cut moves or a shot is cut in two (as the server). */
+export const CUT_MIN = 1;
+
+/** Whether the shot starting at slot i can end a beat earlier / later and be cut in two: the same checks as the
+ *  server (every slot of both shots keeps CUT_MIN, a video shot no longer than its video). */
+export function cutLimits(p: Project, i: number): { shorter: boolean; longer: boolean; split: boolean } {
+  const j = runEnd(p, i);
+  const len = p.slots[j]!.end - p.slots[i]!.start;
+  const split = j === i && len >= 2 * CUT_MIN;
+  const dur = p.song?.duration;
+  if (!dur || j + 1 >= p.slots.length) return { shorter: false, longer: false, split };
+  const e = runEnd(p, j + 1);
+  const beats = p.song?.beats?.length
+    ? [...p.song.beats].sort((a, b) => a - b)
+    : Array.from({ length: Math.floor(dur * 2) + 1 }, (_, k) => k * 0.5);
+  const end = p.slots[j]!.end;
+  const clip = (k: number) => {
+    const a = p.slots[k]!.asset ? p.assets[p.slots[k]!.asset!] : undefined;
+    return a?.video && a.duration ? a.duration : null;
+  };
+  const fits = (k: number, length: number) => {
+    const c = clip(k);
+    return c == null || length <= c + 0.05;
+  };
+  const earlier = [...beats].reverse().find((x) => x < end - 0.05);
+  const later = beats.find((x) => x > end + 0.05);
+  const eps = 1e-6;
+  return {
+    shorter:
+      earlier != null &&
+      earlier - p.slots[i]!.start >= (j - i + 1) * CUT_MIN - eps &&
+      fits(j + 1, p.slots[e]!.end - earlier),
+    longer:
+      later != null &&
+      p.slots[e]!.end - later >= (e - j) * CUT_MIN - eps &&
+      fits(i, later - p.slots[i]!.start),
+    split,
+  };
+}
+
 /** The photo a slot shows: its own, or the one it lengthens when it is joined with the one before. */
 export const shownAsset = (p: Project, i: number): string | null =>
   p.slots[i]?.asset ?? (p.slots[i]?.join ? (p.slots[joinedHead(p, i)]?.asset ?? null) : null);

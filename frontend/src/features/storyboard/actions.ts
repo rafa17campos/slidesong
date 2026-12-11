@@ -28,6 +28,10 @@ export function useShotActions(pid: string) {
     join: useProjectMutation(pid, ({ i, on }: { i: number; on: boolean }) =>
       api.post<Project>(`${base}/slots/${i}/join`, { on }),
     ),
+    cut: useProjectMutation(pid, ({ i, beats }: { i: number; beats: number }) =>
+      api.post<Project>(`${base}/slots/${i}/cut`, { beats }),
+    ),
+    split: useProjectMutation(pid, (i: number) => api.post<Project>(`${base}/slots/${i}/split`)),
     subs: useProjectMutation(pid, ({ i, on }: { i: number; on: boolean }) =>
       api.post<Project>(`${base}/slots/${i}/subs`, { on }),
     ),

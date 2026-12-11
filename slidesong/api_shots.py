@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import Form, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from . import immich, insight, learn, plan, render, scores, suggest
+from . import analyze, immich, insight, learn, plan, render, scores, suggest
 from .i18n import tr
 from fastapi import APIRouter
 from . import planning, store, views
@@ -197,23 +197,171 @@ def api_slot_join(pid: str, i: int, t: JoinToggle):
         else:
             if not s.pop("join", None):
                 return
-            used = {x.get("asset") for x in slots}
-            bad = set(p.get("excluded") or [])
-            if p.get("source") == "own":  # the project's own images may repeat, only not next to each other
-                h, j = i - 1, i + 1  # the photos on screen just before and just after this run
-                while h > 0 and slots[h].get("join"):
-                    h -= 1
-                while j < len(slots) and slots[j].get("join"):
-                    j += 1
-                near = {slots[h].get("asset")} | ({slots[j].get("asset")} if j < len(slots) else set())
-                pool = [a for a in s.get("alts", []) + (p.get("images") or []) if a not in near]
-            else:
-                pool = [a for a in s.get("alts", []) if a not in used and a not in bad]
-            a = pool[0] if pool else None
-            s["alts"] = [x for x in s.get("alts", []) if x != a]
-            s.update(asset=a, locked=False)
+            s.update(asset=_spare_photo(p, i), locked=False)
     label = "join shot {n} with the one before" if t.on else "split shot {n} from the one before"
     return views.reply(store.update(pid, f, undo=label.format(n=i + 1)))
+
+
+def _spare_photo(p, i, extra=()):
+    """A photo for shot i, which has none of its own (split from the one before): its first alternative not used
+    elsewhere (then `extra`), taken out of its alternatives. Own images may repeat, only not next to each other."""
+    slots, s = p["slots"], p["slots"][i]
+    if p.get("source") == "own":
+        h, j = i - 1, i + 1  # the photos on screen just before and just after this run
+        while h > 0 and slots[h].get("join"):
+            h -= 1
+        while j < len(slots) and slots[j].get("join"):
+            j += 1
+        near = {slots[h].get("asset")} | ({slots[j].get("asset")} if j < len(slots) else set())
+        pool = [a for a in s.get("alts", []) + (p.get("images") or []) if a not in near]
+    else:
+        used = {x.get("asset") for x in slots}
+        bad = set(p.get("excluded") or [])
+        pool = [a for a in [*s.get("alts", []), *extra] if a and a not in used and a not in bad]
+    a = pool[0] if pool else None
+    s["alts"] = [x for x in s.get("alts", []) if x != a]
+    return a
+
+
+def _not_sensitive(p, ids):
+    """The photos among `ids` the project doesn't ask to avoid (swimwear, shirtless…): alternatives were already
+    chosen with that in mind, a burst was not."""
+    if (p.get("shirtless") or "show") == "show" or not ids:
+        return list(ids)
+    have = scores.get(list(ids))
+    return [a for a in ids if not suggest.sensitive((have.get(a) or {}).get("tags"))]
+
+
+CUT_MIN = 1.0  # seconds a shot keeps at least when the cut after it moves or it is split
+
+
+def _run(slots, i):
+    """First and last slot of the shot slot i belongs to (slots joined with the one before make one shot)."""
+    h, j = i, i
+    while h > 0 and slots[h].get("join"):
+        h -= 1
+    while j + 1 < len(slots) and slots[j + 1].get("join"):
+        j += 1
+    return h, j
+
+
+def _spread(bounds):
+    """The cuts of one shot, first start to last end, after one end moved: the cuts inside it (slots joined with
+    the one before, the same photo on both sides, so not seen) move so each slot keeps CUT_MIN. None if the shot
+    is too short for that."""
+    b, n = list(bounds), len(bounds) - 1
+    if b[-1] - b[0] < n * CUT_MIN - 1e-6:
+        return None
+    for k in range(1, n):
+        b[k] = max(b[k], b[k - 1] + CUT_MIN)
+    for k in range(n - 1, 0, -1):
+        b[k] = min(b[k], b[k + 1] - CUT_MIN)
+    return b
+
+
+def _beats(p):
+    song = p.get("song") or {}
+    bt = sorted(float(b) for b in song.get("beats") or [])
+    return bt or [k * 0.5 for k in range(int((song.get("duration") or 0) * 2) + 1)]
+
+
+def _clip_len(p, s):
+    """How long the video of a slot is (None: a photo, or not known)."""
+    m = (p.get("assets") or {}).get(s.get("asset")) or {}
+    return float(m["duration"]) if m.get("video") and m.get("duration") else None
+
+
+def _shift(p, i):
+    """A slot was inserted after slot i: per-shot choices of the later shots move with them. The transition after
+    slot i is now after the new one (the end of the shot that was split)."""
+    for key, first in (("shot_overrides", i + 1), ("pair_overrides", i + 1), ("move", i + 1),
+                       ("transition_overrides", i)):
+        d = p.get(key)
+        if d:
+            p[key] = {str(int(k) + 1) if int(k) >= first else k: v for k, v in d.items()}
+
+
+class CutMove(BaseModel):
+    beats: int = Field(ge=-8, le=8)  # > 0: the shot ends later (the next one starts later), < 0: earlier
+
+
+@router.post("/api/projects/{pid}/slots/{i}/cut")
+def api_slot_cut(pid: str, i: int, c: CutMove):
+    """Lengthen or shorten a shot by moving the cut to the next one a number of beats: the next shot gets shorter
+    or longer as much. Every slot keeps at least CUT_MIN, and a video shot lasts no longer than its video (the part
+    chosen with «Start here» moves earlier if it no longer fits). Shots cut by hand are made again when the pace
+    changes or the song is analysed again."""
+    def f(p):
+        slots = p.get("slots") or []
+        if not 0 <= i < len(slots):
+            raise HTTPException(404, tr("That shot doesn't exist"))
+        if not (p.get("song") or {}).get("duration"):
+            raise HTTPException(409, tr("Analyze the song first"))
+        h, j = _run(slots, i)
+        if j + 1 >= len(slots):
+            raise HTTPException(409, tr("The last shot ends with the song"))
+        if not c.beats:
+            return
+        e = _run(slots, j + 1)[1]
+        t = slots[j]["end"]
+        bt = _beats(p)
+        steps = [x for x in bt if x > t + 0.05] if c.beats > 0 else [x for x in reversed(bt) if x < t - 0.05]
+        if len(steps) < abs(c.beats):
+            raise HTTPException(409, tr("The cut can't move any further"))
+        t = round(steps[abs(c.beats) - 1], 3)
+        mine = _spread([slots[k]["start"] for k in range(h, j + 1)] + [t])
+        nxt = _spread([t] + [slots[k]["end"] for k in range(j + 1, e + 1)])
+        if mine is None or nxt is None:
+            raise HTTPException(409, tr("The shot can't be shorter") if mine is None
+                                else tr("The next shot can't be shorter"))
+        grows, length = (slots[h], t - slots[h]["start"]) if c.beats > 0 else (slots[j + 1], slots[e]["end"] - t)
+        d = _clip_len(p, grows)
+        if d is not None and length > d + 0.05:
+            raise HTTPException(409, tr("The video isn't longer than that"))
+        if d is not None and grows.get("clip_start") is not None and grows["clip_start"] + length > d:
+            grows["clip_start"] = round(max(0.0, d - length), 2)  # the chosen part, as late as still fits
+        for k, x in zip(range(h, e + 2), mine + nxt[1:]):
+            if k > h:
+                slots[k - 1]["end"] = round(x, 3)
+            if k <= e:
+                slots[k]["start"] = round(x, 3)
+        slots[j]["cut"] = slots[j + 1]["cut"] = True
+        analyze.assign_lines(slots, p.get("lines") or [])
+    return views.reply(store.update(pid, f, undo=f"change the length of shot {i + 1}", key=f"cut:{i}"))
+
+
+@router.post("/api/projects/{pid}/slots/{i}/split")
+def api_slot_split(pid: str, i: int):
+    """Split a shot in two at the beat nearest its middle (on a line that starts near there, if any): the first
+    half keeps the photo, the second gets one of its alternatives (or of its burst, unless the project avoids it),
+    or none until the next suggestion. A shot of several joined ones is split with «Split» on them instead."""
+    def f(p):
+        slots = p.get("slots") or []
+        if not 0 <= i < len(slots):
+            raise HTTPException(404, tr("That shot doesn't exist"))
+        if _run(slots, i) != (i, i):
+            raise HTTPException(409, tr("Separate the joined shots first"))
+        s = slots[i]
+        a, b = s["start"], s["end"]
+        lo, hi, mid = a + CUT_MIN, b - CUT_MIN, (a + b) / 2
+        if hi < lo:
+            raise HTTPException(409, tr("The shot is too short to split"))
+        bt = [x for x in _beats(p) if lo <= x <= hi]
+        snap = analyze.make_snap(bt, b) if bt else (lambda x: x)
+        starts = [snap(l["start"]) for l in p.get("lines") or []
+                  if l.get("start") is not None and lo <= snap(l["start"]) <= hi]
+        t = round(min(starts or bt or [mid], key=lambda x: abs(x - mid)), 3)
+        new = {"start": t, "end": b, "cut": True, "locked": False, "alts": list(s.get("alts") or [])}
+        s.update(end=t, cut=True)
+        slots.insert(i + 1, new)
+        _shift(p, i)
+        so = p.get("shot_overrides") or {}
+        if so.get(str(i)) == "diptych_next":  # it was with the shot after it, which is no longer next to it
+            so.pop(str(i))
+        burst = [x for x in s.get("burst") or [] if x != s.get("asset")]
+        new["asset"] = _spare_photo(p, i + 1, extra=_not_sensitive(p, burst))
+        analyze.assign_lines(slots, p.get("lines") or [])
+    return views.reply(store.update(pid, f, undo=f"cut shot {i + 1} in two"))
 
 
 @router.get("/api/projects/{pid}/slots/{i}/burst")

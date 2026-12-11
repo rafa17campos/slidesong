@@ -69,9 +69,16 @@ def log_accepted(project):
     evs = events()
     fam = project.get("lineage") or project["id"]  # a version and its original count as one project here
     dismissed = _dismissed()
-    corrected = {(_fam(e), e["slot"]) for e in evs if e["action"] in ("set", "reject")}
+    slots = project.get("slots", [])
+
+    def where(e):  # the shot an event was about, now: shots can be split or re-made after it was logged
+        at = e.get("at")
+        if at is None or _fam(e) != fam:
+            return e["slot"]
+        return next((k for k, s in enumerate(slots) if s.get("start", 0) <= at < s.get("end", 0)), e["slot"])
+    corrected = {(_fam(e), where(e)) for e in evs if e["action"] in ("set", "reject")}
     accepted = {(_fam(e), e["slot"], e.get("new")) for e in evs if e["action"] == "accept"}
-    for i, s in enumerate(project.get("slots", [])):
+    for i, s in enumerate(slots):
         if (s.get("asset") and not s.get("locked") and (fam, i) not in corrected
                 and (fam, i, s["asset"]) not in accepted and (fam, i, s["asset"]) not in dismissed):
             log(project, i, "accept", new=s["asset"], shown=[a for a in s.get("alts", [])[:3] if a != s["asset"]],
@@ -82,7 +89,9 @@ def log(project, i, action, new=None, old=None, shown=(), source=None):
     """Append one correction (with the context needed to rebuild the shot later)."""
     if project.get("teaches") is False or project.get("source") == "own":  # taken out, or nothing to learn from
         return
+    s = project["slots"][i] if 0 <= i < len(project.get("slots") or []) else {}
     ev = {"ts": now(), "project": project["id"], "lineage": project.get("lineage") or project["id"], "slot": i,
+          **({"at": round((s["start"] + s["end"]) / 2, 2)} if "start" in s and "end" in s else {}),
           "action": action, "new": new, "old": old, "shown": [a for a in shown if a][:12], "source": source,
           "cue": _cue_snapshot(project, i), "ctx": _context(project)}
     with _lock:

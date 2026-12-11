@@ -83,10 +83,11 @@ export function PhotosStep() {
 
   const setPace = async (pace: Pace) => {
     if (pace === p.pace) return;
-    if (photos) {
+    const byHand = p.slots.some((s) => s.cut);
+    if (photos || byHand) {
       const ok = await ask({
         title: t("pace.confirm.title"),
-        body: t("pace.confirm.body"),
+        body: t("pace.confirm.body") + (byHand ? " " + t("pace.confirm.byHand") : ""),
         confirm: t("pace.confirm.confirm"),
         tone: "warning",
       });

@@ -80,6 +80,7 @@
     "confirm": {
       "title": "¿Cambiar el ritmo?",
       "body": "Rehace los planos. Las fotos (y las fijadas) pasan al plano nuevo que cae en el mismo momento; si dos fijadas caen en el mismo, se queda una. Los planos vacíos se rellenan al volver a sugerir. Se puede deshacer.",
+      "byHand": "También se rehacen las duraciones que cambiaste a mano (planos alargados, acortados o partidos en dos).",
       "confirm": "Cambiar el ritmo"
     },
     "parts": "Por partes",
