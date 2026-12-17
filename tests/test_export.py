@@ -30,6 +30,20 @@ def test_timeline_places_clips_and_dissolves_only_fades():
         assert otio.adapters.write_to_string(tl, adapter)
 
 
+def test_timeline_does_not_drift_over_many_shots():
+    n, d = 60, 2.0172  # 60.5 frames each: rounded one by one, the track would end 30 frames off
+    slots = [{"lyric": "", "asset": f"a{k}", "start": d * k, "end": d * (k + 1)} for k in range(n)]
+    clips = [{"file": f"shot_{k + 1:03d}.mp4", "start": d * k, "end": d * (k + 1), "head": 0.5, "tail": 0.5,
+              "frames": int(round((d + 1) * 30)), "kind": "in", "slots": [k]} for k in range(n)]
+    clips[0]["start"] = slots[0]["start"] = 0.3  # a gap before the first shot
+    song = d * n
+    tl = export.timeline({"slots": slots, "plan": {"boundaries": []}}, clips, "song.mp3", song, "Prueba")
+    v, a = tl.tracks
+    assert v.duration().value == round(song * 30) == a.duration().value
+    starts = [v.range_of_child(c).start_time.value for c in v if isinstance(c, otio.schema.Clip)]
+    assert starts == [round(c["start"] * 30) for c in clips]
+
+
 def test_transitions_table_lists_every_cut():
     t = export.transitions_table(_project(), _clips())
     assert "Fade" in t and "Whip pan" in t
