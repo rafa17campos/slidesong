@@ -46,6 +46,25 @@ export const useWorker = () =>
     refetchInterval: 30_000,
   });
 
+/**
+ * What reads Immich (photos, people, albums, candidate lists): asked again when Immich is back. Not what makes
+ * something each time it runs (a snippet is a video cut by ffmpeg, «choose-alts» ranks on the server).
+ */
+const FROM_IMMICH = new Set([
+  "project",
+  "projects",
+  "people",
+  "albums",
+  "coverage",
+  "burst",
+  "partners",
+  "choose-options",
+  "choose-search",
+  "analysis",
+  "learning-events",
+]);
+export const readsImmich = (key: readonly unknown[]) => FROM_IMMICH.has(String(key[0]));
+
 export const useImmich = () =>
   useQuery({
     queryKey: ["immich"],
