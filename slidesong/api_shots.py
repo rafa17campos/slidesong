@@ -24,9 +24,15 @@ class SlotChange(BaseModel):
     expect: str | None = None  # the photo the user saw in the shot: refuse if it changed meanwhile (double tap)
 
 
+class Shown(BaseModel):
+    a: str | None = None
+    b: str | None = None
+
+
 class Exchange(BaseModel):
     a: int
     b: int
+    expect: Shown | None = None  # the photos the user saw in both shots: refuse if they changed (a double tap)
 
 
 PHOTO_KEYS = ("asset", "clip_start", "burst", "burst_best", "why", "alts")  # travel with the photo
@@ -39,16 +45,18 @@ def api_exchange(pid: str, x: Exchange):
     second photo, video segment); the lyric, timing and transitions stay with the shot. Both end up pinned."""
     if x.a == x.b:
         raise HTTPException(400, tr("It's the same shot"))
-    before = store.load(pid)
-    n = len(before.get("slots", []))
-    if not (0 <= x.a < n and 0 <= x.b < n):
-        raise HTTPException(404)
-    if before["slots"][x.a].get("join") or before["slots"][x.b].get("join"):
-        raise HTTPException(409, tr("That shot continues the photo of the one before"))
-    pa, pb = before["slots"][x.a].get("asset"), before["slots"][x.b].get("asset")
+    was = {}
 
     def f(p):
-        sa, sb = p["slots"][x.a], p["slots"][x.b]
+        slots = p.get("slots") or []
+        if not (0 <= x.a < len(slots) and 0 <= x.b < len(slots)):
+            raise HTTPException(404, tr("That shot doesn't exist"))
+        sa, sb = slots[x.a], slots[x.b]
+        if sa.get("join") or sb.get("join"):
+            raise HTTPException(409, tr("That shot continues the photo of the one before"))
+        if x.expect and (sa.get("asset"), sb.get("asset")) != (x.expect.a, x.expect.b):
+            raise HTTPException(409, tr("The photos of those shots had already changed"))
+        was.update(a=sa.get("asset"), b=sb.get("asset"))
         for k in PHOTO_KEYS:
             va, vb = sa.pop(k, None), sb.pop(k, None)
             if vb is not None:
@@ -66,6 +74,7 @@ def api_exchange(pid: str, x: Exchange):
             if d:
                 p[key] = d
     result = store.update(pid, f, undo=f"swap shots {x.a + 1} and {x.b + 1}")
+    pa, pb = was["a"], was["b"]
     try:  # each shot: the user preferred the other photo over the one it had
         if pa and pb:
             learn.log(result, x.a, "set", new=pb, old=pa, source="exchange")
@@ -374,7 +383,10 @@ def api_burst(pid: str, i: int):
     if s.get("asset") and not s.get("burst"):  # older picks: look the burst up now and remember it
         b = suggest.burst_for(p, s["asset"])
         if b:
-            store.update(pid, lambda q: q["slots"][i].update(burst=b) if q["slots"][i].get("asset") == s["asset"] else None)
+            def keep(q):  # only if that shot still shows that photo (the shots may have changed meanwhile)
+                if i < len(q.get("slots") or []) and q["slots"][i].get("asset") == s["asset"]:
+                    q["slots"][i]["burst"] = b
+            store.update(pid, keep)
             s["burst"] = b
     ids = [a for a in s.get("burst", []) if a not in set(p.get("excluded", [])) or a == s.get("asset")]
     have = scores.get(ids)
@@ -404,8 +416,15 @@ def api_plan(pid: str):
     if store.running.get(pid) in store.JOB_BLOCKS_EDITS:  # the shots are being rewritten: the stored plan until it ends
         p = store.load(pid)
         return views._plan_out(p.get("plan")) or {"shots": [], "boundaries": []}
+    return views._plan_out(planning.ensure_plan(pid)["plan"])
+
+
+def edit_with_plan(pid, f, undo, key=None):
+    """An edit that changes the plan, answered with the new plan; one lock for both, so the reply's edit_rev is
+    this edit's (another edit landing in between would make «Undo» on its toast undo that one)."""
     with store.lock(pid):
-        return views._plan_out(planning.ensure_plan(pid)["plan"])
+        store.update(pid, f, undo=undo, key=key)
+        return planning.plan_reply(pid)
 
 
 class TransitionChange(BaseModel):
@@ -425,9 +444,7 @@ def api_transition(pid: str, after_slot: int, c: TransitionChange):
             o.pop(str(after_slot), None)
         else:
             o[str(after_slot)] = c.kind
-    store.update(pid, f, undo=f"change the transition after shot {after_slot + 1}")
-    with store.lock(pid):
-        return planning.plan_reply(pid)
+    return edit_with_plan(pid, f, f"change the transition after shot {after_slot + 1}")
 
 
 DAY = r"^\d{4}-\d{2}-\d{2}$"
@@ -472,20 +489,28 @@ def api_move(pid: str, slot: int, c: MoveChange):
             o.pop(str(slot), None)
         else:
             o[str(slot)] = c.kind
-    store.update(pid, f, undo=f"change the framing of shot {slot + 1}")
-    with store.lock(pid):
-        return planning.plan_reply(pid)
+    return edit_with_plan(pid, f, f"change the framing of shot {slot + 1}")
 
 
 SNIP_MAX = 10  # seconds of a shot's preview at most
 SNIPS_KEEP = 3600  # snippet previews are throwaway: removed after an hour
 
 
+def prune_snippets(keep=SNIPS_KEEP):
+    """Remove the snippet previews older than `keep` seconds, of every project (also at start: app.py). Only
+    snippets: the videos and exports made are the user's."""
+    for old in store.PROJECTS.glob("*/snips/*.mp4"):
+        try:
+            if time.time() - old.stat().st_mtime > keep:
+                old.unlink(missing_ok=True)
+        except OSError:  # removed meanwhile
+            pass
+
+
 @router.post("/api/projects/{pid}/slots/{i}/snippet")
 def api_snippet(pid: str, i: int):
     """~6 s of video around one shot (its look, the transitions in and out, the music), 540p, made here."""
-    with store.lock(pid):
-        p = planning.ensure_plan(pid)
+    p = planning.ensure_plan(pid)
     shots = (p.get("plan") or {}).get("shots") or []
     sh = next((s for s in shots if i in s["slots"]), None)
     if not sh:
@@ -498,9 +523,7 @@ def api_snippet(pid: str, i: int):
     b = min(b, a + SNIP_MAX)  # a long shot (one image per part): its beginning, not half a minute of render
     d = store.PROJECTS / pid / "snips"
     d.mkdir(exist_ok=True)
-    for old in d.glob("*.mp4"):
-        if time.time() - old.stat().st_mtime > SNIPS_KEEP:
-            old.unlink(missing_ok=True)
+    prune_snippets()
     missing = [s["asset"] for s in p["slots"] if s.get("asset") and "faces" not in p.get("assets", {}).get(s["asset"], {})]
     if missing:
         p.setdefault("assets", {}).update(immich.asset_meta(missing, p.get("people")))
@@ -549,9 +572,7 @@ def api_pair(pid: str, i: int, c: PairChange):
                 so[str(i)] = "diptych_other"  # picking a second photo means: show it
         else:
             po.pop(str(i), None)
-    store.update(pid, f, undo=f"change the second photo of shot {i + 1}")
-    with store.lock(pid):
-        return planning.plan_reply(pid)
+    return edit_with_plan(pid, f, f"change the second photo of shot {i + 1}")
 
 
 class MoveAmount(BaseModel):
@@ -572,9 +593,7 @@ def api_move_amount(pid: str, slot: int, c: MoveAmount):
             m.pop(str(slot), None)
         else:
             m[str(slot)] = round(c.factor, 2)
-    store.update(pid, f, undo=f"change the movement of shot {slot + 1}", key=f"move:{slot}")
-    with store.lock(pid):
-        return planning.plan_reply(pid)
+    return edit_with_plan(pid, f, f"change the movement of shot {slot + 1}", key=f"move:{slot}")
 
 
 class CaptionChange(BaseModel):
@@ -594,9 +613,7 @@ def api_caption(pid: str, c: CaptionChange):
             caps.pop(c.asset, None)
         else:
             caps[c.asset] = c.text.strip()[:40]
-    store.update(pid, f, undo="change the photo's caption", key=f"caption:{c.asset}")
-    with store.lock(pid):
-        return planning.plan_reply(pid)
+    return edit_with_plan(pid, f, "change the photo's caption", key=f"caption:{c.asset}")
 
 
 class SubToggle(BaseModel):

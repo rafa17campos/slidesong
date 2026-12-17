@@ -31,7 +31,8 @@ async def lifespan(_app):
 
 def cleanup_after_restart():
     """Jobs live in this process only: after a restart, the ones still marked running were interrupted.
-    Mark them so, and remove what they left half-written; keep the preview-clip cache to a month. Older projects
+    Mark them so, and remove what they left half-written; keep the preview-clip cache to a month and the snippet
+    previews to an hour. Older projects
     are stored up to date (schema.py)."""
     for d in store.PROJECTS.iterdir() if store.PROJECTS.exists() else ():
         f = d / "project.json"
@@ -55,6 +56,7 @@ def cleanup_after_restart():
                      *d.glob("upload*.part")]:
             shutil.rmtree(part, ignore_errors=True) if part.is_dir() else part.unlink(missing_ok=True)
     shutil.rmtree(api_system.BACKUP_TMP, ignore_errors=True)  # a backup being downloaded when it stopped
+    api_shots.prune_snippets()  # of projects no snippet is made of any more too
     clips = store.DATA / "cache" / "clips"
     if clips.exists():
         month = time.time() - 30 * 86400
