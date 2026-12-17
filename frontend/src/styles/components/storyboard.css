@@ -225,8 +225,10 @@
   }
   .lay > .half {
     flex: 1;
-    background-size: cover;
-    background-position: center;
+    min-width: 0;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
   }
   .lay > .half + .half {
     border-left: 2px solid var(--color-stage);
@@ -237,10 +239,16 @@
     gap: 4%;
     background: #3a332d;
   }
-  .lay.prints .bgblur {
+  .lay .bgblur {
     position: absolute;
     inset: -10%;
-    background-size: cover;
+    width: 120%;
+    max-width: none;
+    height: 120%;
+    object-fit: cover;
+    object-position: 0 0;
+  }
+  .lay.prints .bgblur {
     filter: blur(14px) brightness(0.55);
   }
   .print {
@@ -254,8 +262,8 @@
   .print .pimg {
     width: 100%;
     height: 100%;
-    background-size: cover;
-    background-position: center;
+    object-fit: cover;
+    object-position: center;
   }
   .print .cap {
     position: absolute;
@@ -285,16 +293,17 @@
     justify-content: center;
   }
   .lay.portrait .bgblur {
-    position: absolute;
-    inset: -10%;
-    background-size: cover;
     filter: blur(16px) brightness(0.5);
   }
   .lay.portrait .pp {
     position: relative;
+    flex: none;
+    width: auto;
+    max-width: none;
     height: 100%;
     aspect-ratio: 3/4;
-    background-size: cover;
+    object-fit: cover;
+    object-position: 0 0;
   }
 
   /* inspector */
