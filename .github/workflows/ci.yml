@@ -19,6 +19,7 @@ jobs:
       - run: uvx ruff@0.14 check .
       - run: uv run pytest -q
       - run: uv lock --check --project scorer
+      - run: uv lock --check --project tagger
 
   interface:
     runs-on: ubuntu-latest

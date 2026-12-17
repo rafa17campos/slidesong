@@ -293,7 +293,6 @@ def test_a_scorer_without_manifest_is_the_reference_one(worker, tmp_path, monkey
 
 def test_the_shipped_manifests_match_their_scripts():
     import json as js
-    import re
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
     sc = js.loads((root / "scorer" / "analyser.json").read_text())

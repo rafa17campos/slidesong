@@ -5,7 +5,6 @@ import os
 import re
 import subprocess
 import unicodedata
-from pathlib import Path
 
 import numpy as np
 from . import config

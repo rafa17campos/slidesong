@@ -14,7 +14,7 @@ import time
 import numpy as np
 
 from . import analyze, immich, scores
-from . import i18n, lexicon, suggest
+from . import lexicon, suggest
 from .i18n import tr
 
 KINDS = ["cut", "fade", "push", "dipwhite", "dipblack", "flash", "zoom", "slide", "wipe", "whip", "iris", "blur", "light"]

@@ -5,14 +5,12 @@ so lyrics that name a town (or a province) can match photos taken in nearby vill
 Nothing about the photos leaves the machine: the gazetteer is a public dump queried locally.
 """
 import io
-import os
 import re
 import threading
 import time
 import unicodedata
 import urllib.request
 import zipfile
-from pathlib import Path
 
 import numpy as np
 from . import config

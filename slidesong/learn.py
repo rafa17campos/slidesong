@@ -13,7 +13,6 @@ so a handful of corrections cannot send them far. New weights are only saved if,
 the fit, they agree with the user more often than the defaults (k-fold cross-validation).
 """
 import json
-import os
 import threading
 import time
 from datetime import datetime

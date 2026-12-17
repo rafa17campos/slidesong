@@ -9,11 +9,9 @@ Bursts of near-identical photos are collapsed to their best shot before aligning
 Without vectors (no smart_search access) only quality, cues and the prior are used.
 """
 import json
-import os
 import re
 import unicodedata
 from datetime import date, timedelta
-from pathlib import Path
 
 import numpy as np
 

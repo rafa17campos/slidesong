@@ -33,7 +33,6 @@ def test_annotate_falls_back_without_api(monkeypatch):
 
 
 def test_common_tags_are_ignored():
-    import numpy as np
     pool = suggest.Pool.__new__(suggest.Pool)
     pool.tags = [{"boy", "puddle"}] + [{"boy"}] * 99
     pool.tag_df = {"boy": 1.0, "puddle": 0.01}
