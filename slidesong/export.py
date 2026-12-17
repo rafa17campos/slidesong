@@ -50,16 +50,23 @@ def timeline(project, clips, song_name, song_duration, title):
         ref = otio.schema.ExternalReference(target_url=f"media/{c['file']}",
                                             available_range=otio.opentime.TimeRange(_t(0), otio.opentime.RationalTime(c["frames"], FPS)))
         lyric = " / ".join(dict.fromkeys(project["slots"][i].get("lyric") or "" for i in c["slots"])).strip(" /")
+        # the clip holds frames round(start) - head .. round(end) + tail of the song (render.render_clips); never
+        # past the frames it has, should one come out a frame short
+        head = min(_f(c["head"]), c["frames"])
+        n_f = max(0, min(_f(c["end"]) - _f(c["start"]), c["frames"] - head))
         clip = otio.schema.Clip(name=f"{tr('Shot')} {c['slots'][0] + 1}" + (f" · {lyric}" if lyric else ""), media_reference=ref,
-                                source_range=_frames(_f(c["head"]), _f(c["end"]) - _f(c["start"])))
+                                source_range=_frames(head, n_f))
         video.append(clip)
-        pos = _f(c["end"])
+        pos = _f(c["start"]) + n_f
         b = bounds.get(c["slots"][-1])
         if b and n + 1 < len(clips) and b["kind"] in DISSOLVES and b.get("dur"):
-            half = min(b["dur"] / 2, c["tail"], clips[n + 1]["head"])
-            if _f(half) >= 1:
+            # frames on each side of the cut: no more than this clip has left after it, nor the next one before it
+            nxt = clips[n + 1]
+            half = min(_f(b["dur"] / 2), c["frames"] - head - n_f, _f(nxt["head"]), nxt["frames"])
+            if half >= 1:
+                off = otio.opentime.RationalTime(half, FPS)
                 video.append(otio.schema.Transition(transition_type=otio.schema.TransitionTypes.SMPTE_Dissolve,
-                                                    in_offset=_t(half), out_offset=_t(half), name=b["kind"]))
+                                                    in_offset=off, out_offset=off, name=b["kind"]))
     song_ref = otio.schema.ExternalReference(target_url=f"media/{song_name}", available_range=_range(0, song_duration))
     audio.append(otio.schema.Clip(name=tr("Song"), media_reference=song_ref, source_range=_range(0, song_duration)))
     tl.tracks.append(video)

@@ -954,7 +954,8 @@ def render(project, assets, song_path, out_path, size=(1920, 1080), progress=Non
 def render_clips(project, assets, out_dir, size=(1920, 1080), progress=None, use_original=True, handle=0.5):
     """One video file per shot of the plan, with its camera move and `handle` extra seconds before and after
     (so an editor can lay its own transitions over the cut). No audio, no title. Returns
-    [{"file", "start", "end", "head", "tail", "kind", "slots"}]: head/tail = seconds of handle actually present."""
+    [{"file", "start", "end", "head", "tail", "frames", "kind", "slots"}]: head/tail = seconds of handle actually
+    present, whole frames; the clip's frames are those of the song from round(start) - head to round(end) + tail."""
     W, H = size
     plan = project.get("plan")
     if not plan or not plan.get("shots"):
@@ -971,14 +972,17 @@ def render_clips(project, assets, out_dir, size=(1920, 1080), progress=None, use
     total = sum(sh.end - sh.start for sh in shots) + 2 * handle * len(shots)
     done, info = 0.0, []
     for n, (sh, sp) in enumerate(zip(shots, plan["shots"])):
-        head, tail = min(handle, sh.start), min(handle, dur - sh.end)
-        sh.pre, sh.post, sh.obj = head, tail, None  # the move spans the clip including its handles
+        # on whole frames of the song, as the export cuts them: the shot is frames round(start)..round(end), and
+        # its handles round(head) and round(tail) frames around them
+        hf, tf = round(min(handle, sh.start) * FPS), round(min(handle, dur - sh.end) * FPS)
+        fa, fb = round(sh.start * FPS) - hf, round(sh.end * FPS) + tf
+        a, b = fa / FPS, fb / FPS
+        sh.pre, sh.post, sh.obj = sh.start - a, b - sh.end, None  # the move spans the clip including its handles
         name = f"shot_{n + 1:03d}.mp4"
         cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS),
                "-i", "-", *video_codec_args(W), "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out_dir / name)]
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
-        a, b = sh.start - head, sh.end + tail
-        nf = int(round((b - a) * FPS))
+        nf = fb - fa
         try:
             for f in range(nf):
                 proc.stdin.write(np.ascontiguousarray(sh.frame(a + f / FPS)).tobytes())
@@ -996,7 +1000,7 @@ def render_clips(project, assets, out_dir, size=(1920, 1080), progress=None, use
             for ph in sh.photos:
                 ph._img = None
         done += b - a
-        info.append({"file": name, "start": sh.start, "end": sh.end, "head": head, "tail": tail, "frames": nf,
+        info.append({"file": name, "start": sh.start, "end": sh.end, "head": hf / FPS, "tail": tf / FPS, "frames": nf,
                      "kind": sh.kind, "slots": sp["slots"]})
     return info
 
