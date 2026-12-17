@@ -174,6 +174,9 @@ TEXTS: dict[str, str] = {
     "{script} failed: {detail}": "{script} falló: {detail}",
     "scorer not installed on this worker": "scorer no instalado en este worker",
     "tagger not installed on this worker": "tagger no instalado en este worker",
+    "stopped after {n} min, the most this job may take": "parado a los {n} min, lo máximo que puede durar este trabajo",
+    "{worker}: stopped after {n} min, the most this job may take":
+        "{worker}: parado a los {n} min, lo máximo que puede durar este trabajo",
     # undo labels
     "suggest the photos": "sugerir las fotos",
     "change {what}": "cambiar {what}",

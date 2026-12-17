@@ -136,12 +136,48 @@ def _immich_faces(items) -> set[str]:
     return failed
 
 
+def _forget(jid):
+    """Drop an ended job and its folder. The folder of a job given up on whose thread still runs is removed by that
+    thread when it ends: it may still be writing there."""
+    j = _jobs.pop(jid, None)
+    if j is None:
+        return
+    j["_forget"] = True
+    if j["_finished"].is_set():
+        shutil.rmtree(WORK / jid, ignore_errors=True)
+
+
 def _cleanup():
     for jid, j in list(_jobs.items()):
         if time.time() - j["created"] > 6 * 3600 and j["state"] != "running":
-            shutil.rmtree(WORK / jid, ignore_errors=True)
-            _jobs.pop(jid, None)
+            _forget(jid)
     videoframes.clean_cache(FRAMES, max_bytes=FRAME_CACHE_BYTES)
+
+
+_local = threading.local()  # in a job's thread: the processes it started
+
+
+def _spawned(proc):
+    """A process started by the job of this thread (render.spawned, the analysers): killed if the job hangs."""
+    procs = getattr(_local, "procs", None)
+    if procs is not None:
+        procs.append(proc)
+
+
+render.spawned = _spawned
+
+
+def _kill(procs):
+    for p in list(procs):
+        try:
+            if p.poll() is None:
+                p.kill()
+        except OSError:
+            pass
+
+
+def _stopped(limit):
+    return f"stopped after {limit / 60:.0f} min, the most this job may take"
 
 
 class Cancelled(Exception):
@@ -152,10 +188,14 @@ class TimedOut(Exception):
     pass
 
 
+KILL_WAIT = 10  # s a job given up on has to end once its processes are killed, before the worker takes others
+
+
 def _start(kind, fn, client, limit):
     """Run fn(folder, prog) as the worker's one job, in a thread of its own; its id. prog(x) reports progress and
     prog.check() stops the job when it is cancelled or runs past `limit` s. A job stuck where it never reports is
-    given up on GRACE s later: marked an error, and the worker takes other jobs."""
+    given up on GRACE s later: marked an error, the processes it started killed (a hung ffmpeg would keep the GPU
+    from the next job), and the worker takes other jobs."""
     if not _busy.acquire(blocking=False):
         raise HTTPException(409, "the worker is busy with another job")
     try:
@@ -166,11 +206,12 @@ def _start(kind, fn, client, limit):
     except BaseException:
         _busy.release()
         raise
+    finished = threading.Event()  # the job's thread is done with its folder
+    procs = []
     job = {"kind": kind, "client": client, "state": "running", "progress": 0.0, "error": None,
-           "created": time.time()}
+           "created": time.time(), "_finished": finished}
     _jobs[jid] = job
     deadline = time.monotonic() + limit
-    finished = threading.Event()
     released = threading.Lock()  # _busy is let go once: by the job, or by the watchdog when it hangs
 
     def release():
@@ -181,7 +222,7 @@ def _start(kind, fn, client, limit):
         if job.get("cancel"):
             raise Cancelled()
         if time.monotonic() > deadline:
-            raise TimedOut(f"stopped after {limit / 60:.0f} min, the most this job may take")
+            raise TimedOut(_stopped(limit))
 
     def prog(x):
         check()
@@ -193,6 +234,7 @@ def _start(kind, fn, client, limit):
             job.update(state)
 
     def target():
+        _local.procs = procs
         try:
             fn(d, prog)
             end(state="done", progress=1.0)
@@ -203,19 +245,24 @@ def _start(kind, fn, client, limit):
             traceback.print_exc()
             end(state="error", error=str(e))
         finally:
-            finished.set()
             release()
+            finished.set()
+            if job.get("_forget"):  # forgotten while it still ran
+                shutil.rmtree(d, ignore_errors=True)
 
     def watchdog():
         if not finished.wait(max(0.0, deadline - time.monotonic()) + GRACE):
-            print(f"job {jid} ({kind}) did not stop {GRACE} s after its limit: given up on, the worker takes "
-                  "other jobs", flush=True)
+            print(f"job {jid} ({kind}) did not stop {GRACE} s after its limit: given up on, its processes killed, "
+                  "the worker takes other jobs", flush=True)
             job["cancel"] = True
-            end(state="error", error=f"stopped after {limit / 60:.0f} min, the most this job may take")
+            end(state="error", error=_stopped(limit))
+            _kill(procs)
+            finished.wait(KILL_WAIT)  # without them it usually ends right away
             release()
 
     try:
-        threading.Thread(target=target, daemon=True).start()
+        job["_thread"] = threading.Thread(target=target, daemon=True)
+        job["_thread"].start()
         threading.Thread(target=watchdog, daemon=True).start()
     except BaseException:
         _jobs.pop(jid, None)
@@ -378,6 +425,7 @@ def _run_script(folder, script, data, d, prog, result_name, fold=None):
     with open(err, "wb") as ef:
         proc = subprocess.Popen([py, "-X", "utf8", str(folder / script), str(inp), str(out)], cwd=str(folder),
                                 env=env, stdout=subprocess.DEVNULL, stderr=ef)
+    _spawned(proc)
     while proc.poll() is None:
         time.sleep(1.0)
         try:
@@ -548,7 +596,7 @@ async def post_tag(items: str = Form(...), video_mode: str = Form(""), client: s
 
 @app.get("/jobs/{jid}")
 def job(jid: str, client: str = Depends(auth)):
-    return {k: v for k, v in _own_job(jid, client).items() if k not in ("created", "client")}
+    return {k: v for k, v in _own_job(jid, client).items() if k not in ("created", "client") and k[0] != "_"}
 
 
 @app.get("/jobs/{jid}/result")
@@ -572,8 +620,6 @@ def cancel(jid: str, client: str = Depends(auth)):
 @app.delete("/jobs/{jid}")
 def delete(jid: str, client: str = Depends(auth)):
     """Forget a job that has ended, and its files (a cancelled one leaves none once it stops)."""
-    j = _own_job(jid, client)
-    if j["state"] != "running":
-        shutil.rmtree(WORK / jid, ignore_errors=True)
-        _jobs.pop(jid, None)
+    if _own_job(jid, client)["state"] != "running":
+        _forget(jid)
     return {"ok": True}

@@ -30,6 +30,16 @@ FONT_DIR = next((d for d in (Path(__file__).resolve().parent / "fonts",
                 Path(__file__).resolve().parent / "fonts")
 
 
+spawned = None  # the GPU worker's hook, told of every process started here (it kills those of a job that hangs)
+
+
+def _popen(cmd, **kw):
+    p = subprocess.Popen(cmd, **kw)
+    if spawned:
+        spawned(p)
+    return p
+
+
 def _open(data):
     return Image.open(io.BytesIO(data))
 
@@ -561,7 +571,7 @@ class VideoClip:
             graph = (f"[0:v]split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
                      f"boxblur={blur}:3,eq=brightness=-0.18[bg];[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];"
                      f"[bg][fg]overlay=(W-w)/2:(H-h)/2,fps={fps}[o]")
-        self.proc = subprocess.Popen(
+        self.proc = _popen(
             ["ffmpeg", "-v", "error", "-ss", f"{self.t0:.3f}", "-t", f"{length + pre + 1.0:.3f}", "-i", self.tmp.name,
              "-filter_complex", graph, "-map", "[o]", "-an", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -881,7 +891,7 @@ def render(project, assets, song_path, out_path, size=(1920, 1080), progress=Non
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS),
            "-i", "-", *audio_cut, "-i", str(song_path), "-map", "0:v", "-map", "1:a", *video_codec_args(W, fps), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
            "-shortest", "-movflags", "+faststart", str(tmp)]
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    proc = _popen(cmd, stdin=subprocess.PIPE)
     k = 0
     try:
         for f in range(f0, f1):
@@ -976,7 +986,7 @@ def render_clips(project, assets, out_dir, size=(1920, 1080), progress=None, use
         name = f"shot_{n + 1:03d}.mp4"
         cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS),
                "-i", "-", *video_codec_args(W), "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out_dir / name)]
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+        proc = _popen(cmd, stdin=subprocess.PIPE)
         a, b = sh.start - head, sh.end + tail
         nf = int(round((b - a) * FPS))
         try:

@@ -226,17 +226,65 @@ def test_a_job_past_its_time_is_stopped_with_its_script(worker, monkeypatch, tmp
 def test_a_job_stuck_past_its_time_is_given_up_on(worker, monkeypatch):
     import threading
     monkeypatch.setattr(worker, "GRACE", 0.05)
+    monkeypatch.setattr(worker, "KILL_WAIT", 0.05)
     release = threading.Event()
     jid = worker._start("render", lambda d, prog: release.wait(5), "slidesong", 0)  # never reports progress
+    job = worker._jobs[jid]
     try:
-        _wait_for(lambda: worker._jobs[jid]["state"] != "running")
-        assert worker._jobs[jid]["state"] == "error" and worker._jobs[jid]["cancel"]
-        _wait_for(lambda: not worker._busy.locked())  # other jobs can run
+        _wait_for(lambda: job["state"] != "running")
+        assert job["state"] == "error" and job["cancel"] and "stopped after" in job["error"]
+        _wait_for(lambda: worker._busy.acquire(blocking=False))  # other jobs can run: the next one takes it
     finally:
         release.set()
-    _wait_for(lambda: worker._busy.acquire(blocking=False))  # the stuck job ending does not let go twice
-    worker._busy.release()
-    assert worker._jobs[jid]["state"] == "error"
+    try:
+        job["_thread"].join(5)
+        assert not job["_thread"].is_alive()
+        assert worker._busy.locked()  # the stuck job ending did not let go of the next job's hold
+    finally:
+        if worker._busy.locked():
+            worker._busy.release()
+    assert job["state"] == "error"
+
+
+def test_a_job_given_up_on_has_its_processes_killed_first(worker, monkeypatch):
+    import subprocess
+    import sys
+    import threading
+    monkeypatch.setattr(worker, "GRACE", 0.05)
+    started = threading.Event()
+    procs = []
+
+    def fn(d, prog):  # a render writing to an ffmpeg that no longer reads: stuck, never reporting
+        p = worker.render._popen([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.PIPE)
+        procs.append(p)
+        started.set()
+        p.wait()
+    jid = worker._start("render", fn, "slidesong", 0.2)
+    assert started.wait(5)
+    job = worker._jobs[jid]
+    _wait_for(lambda: not worker._busy.locked())
+    assert procs[0].poll() is not None and job["state"] == "error"
+    job["_thread"].join(5)
+    assert not job["_thread"].is_alive()
+
+
+def test_the_folder_of_a_job_still_running_is_removed_when_it_ends(worker, monkeypatch):
+    import threading
+    monkeypatch.setattr(worker, "GRACE", 0.05)
+    monkeypatch.setattr(worker, "KILL_WAIT", 0.05)
+    release = threading.Event()
+
+    def fn(d, prog):
+        release.wait(5)
+        (d / "out.mp4").write_bytes(b"late")  # still writing there after it was given up on
+    jid = worker._start("render", fn, "slidesong", 0)
+    job = worker._jobs[jid]
+    _wait_for(lambda: job["state"] != "running" and not worker._busy.locked())
+    worker.delete(jid, "slidesong")
+    assert jid not in worker._jobs and (worker.WORK / jid).exists()  # not under the running thread
+    release.set()
+    job["_thread"].join(5)
+    assert not (worker.WORK / jid).exists()
 
 
 def test_a_cancelled_job_leaves_no_files(worker):
@@ -566,3 +614,14 @@ def test_a_render_with_an_odd_song_duration_gets_the_default_limit(worker, monke
         asyncio.run(worker.post_render('{"song": {"duration": %s}, "assets": {}}' % dur, "preview", song, [],
                                        "slidesong"))
         assert started["limit"] == worker.job_limit("render", seconds=600)
+
+
+def test_a_job_stopped_for_its_time_says_so_in_the_users_language(worker):
+    from slidesong import i18n
+    tok = i18n.LANG.set("es")
+    try:
+        assert i18n.localize(f"GPU computer: {worker._stopped(1800)}") == \
+            "el PC de la GPU: parado a los 30 min, lo máximo que puede durar este trabajo"
+        assert i18n.localize(worker._stopped(600)) == "parado a los 10 min, lo máximo que puede durar este trabajo"
+    finally:
+        i18n.LANG.reset(tok)
