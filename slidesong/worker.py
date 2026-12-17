@@ -108,13 +108,15 @@ def _can_fetch(client: str):
 
 def _immich_faces(items) -> set[str]:
     """Face boxes (relative), person names and person ids from Immich for the items that came without them. Returns
-    the ids Immich gave no faces for (an error, or it did not answer): those items stay without "faces" (unknown),
-    never with none."""
+    the ids Immich gave no faces for (an error, or it did not answer; all of them when the worker has no Immich key
+    of its own): those items stay without "faces" (unknown), never with none."""
     import httpx
     from concurrent.futures import ThreadPoolExecutor
     todo = [it for it in items if "faces" not in it]
-    if not todo or not (IMMICH and IMMICH_KEY):
+    if not todo:
         return set()
+    if not (IMMICH and IMMICH_KEY):
+        return {it["id"] for it in todo}
     failed = set()
 
     def one(client, it):
@@ -304,6 +306,8 @@ def health():
             # video_mode=deep can be honoured (with analysers whose manifest says local_images)
             "video_modes": list(VIDEO_MODES),
             "own_images": True,  # takes the project's own images with a render
+            # its own Immich key: it looks up the faces of photos sent without them (else it leaves those out)
+            "own_immich": bool(IMMICH and IMMICH_KEY),
             "video_deep": bool(IMMICH and IMMICH_KEY and sh.which("ffmpeg") and sh.which("ffprobe")),
             # which analysers these are (docs/analysers.md): clients keep each record with its scorer's identity
             "scorer_version": sc.get("version"), "scorer_name": sc.get("name"), "scorer_info": sc,
@@ -573,7 +577,8 @@ def _analyse(folder, kind, default_script, data, d, prog, video_mode):
 @app.post("/score")
 async def post_score(items: str = Form(...), video_mode: str = Form(""), client: str = Depends(auth)):
     """Quality scores for a list of photos ({id, faces?}) with scorer/score.py in its own venv. Faces left out
-    are looked up in Immich (when the worker has its own key). video_mode: fast (default) or deep."""
+    are looked up in Immich when the worker has its own key; without it, such photos are left out of the job.
+    video_mode: fast (default) or deep."""
     py = _scorer_python()
     if not py:
         raise HTTPException(503, "scorer not installed on this worker")
@@ -584,7 +589,9 @@ async def post_score(items: str = Form(...), video_mode: str = Form(""), client:
     def fn(d, prog):
         unknown = _immich_faces(data)
         if unknown:  # a record would say they have no faces: left out, the client asks for them again
-            print(f"Immich gave no faces for {len(unknown)} of {len(data)} photos: left out of this job", flush=True)
+            why = "Immich gave none" if IMMICH and IMMICH_KEY else "the worker has no Immich key of its own"
+            print(f"faces not known for {len(unknown)} of {len(data)} photos ({why}): left out of this job",
+                  flush=True)
         todo = [it for it in data if it["id"] not in unknown]
         if todo:
             _analyse(SCORER_DIR, "score", "score.py", todo, d, prog, mode)

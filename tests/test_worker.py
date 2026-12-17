@@ -383,24 +383,48 @@ def test_slidesong_sends_the_person_ids_and_leaves_unknown_faces_to_the_worker(m
         if id not in faces:
             raise immich.httpx.ConnectError("down")
         return faces[id]
-    sent = []
+    sent, stored, health = [], [], {"scorer": True, "own_immich": True}
     monkeypatch.setattr(immich, "_get", get)
-    for a in ("a", "b"):
-        immich._faces_cache.pop(a, None)
     monkeypatch.setattr(insights, "pull", lambda ids: None)
-    monkeypatch.setattr(remote, "available", lambda: {"scorer": True})
-    monkeypatch.setattr(remote, "score", lambda items, progress=None: sent.extend(items) or [])
+    monkeypatch.setattr(remote, "available", lambda: health)
+
+    def score(items, progress=None):  # a worker that scores what it is sent, faces or not
+        sent.extend(items)
+        return [{"id": it["id"], "aesthetic": 5.0, **({"faces": []} if "faces" in it or it["id"] in looked_up else {})}
+                for it in items]
+    monkeypatch.setattr(remote, "score", score)
     monkeypatch.setattr(scores, "use_scorer", lambda info: None)
     monkeypatch.setattr(scores, "missing", lambda ids: list(ids))
-    monkeypatch.setattr(scores, "put", lambda recs: None)
+    monkeypatch.setattr(scores, "put", lambda recs: stored.extend(recs))
     monkeypatch.setattr(jobs, "tag_missing", lambda *a, **k: 0)
-    try:
-        jobs.score_missing(["a", "b"])
-    finally:
+
+    def run():
+        sent.clear()
+        stored.clear()
         for a in ("a", "b"):
             immich._faces_cache.pop(a, None)
+        try:
+            jobs.score_missing(["a", "b"])
+        finally:
+            for a in ("a", "b"):
+                immich._faces_cache.pop(a, None)
+    looked_up = {"b"}
+    run()
     assert [f["person_id"] for f in sent[0]["faces"]] == [pid, None]
     assert sent[1] == {"id": "b"}  # Immich did not answer: the worker looks its faces up
+    assert [r["id"] for r in stored] == ["a", "b"]
+    looked_up = set()  # it did not (an older worker): a record without faces is not kept
+    run()
+    assert [r["id"] for r in stored] == ["a"]
+    del health["own_immich"]  # a worker that cannot look faces up, or too old to say: b is asked again next time
+    run()
+    assert [it["id"] for it in sent] == ["a"] and [r["id"] for r in stored] == ["a"]
+
+
+def test_a_worker_without_an_immich_key_leaves_out_photos_of_unknown_faces(worker):
+    items = [{"id": "a"}, {"id": "b", "faces": []}]
+    assert worker._immich_faces(items) == {"a"} and "faces" not in items[0]
+    assert worker.health()["own_immich"] is False
 
 
 def _fake_script(monkeypatch, worker, lines_for, seen):

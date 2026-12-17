@@ -50,7 +50,10 @@ photo, with the person's name (empty when unknown) and `person_id` (the Immich p
 has none); the tagger gets no faces. An item without `faces` has faces that are not known (`[]` means it has none):
 the scorer then writes no `faces` in its record. The worker looks the faces up in Immich for the items a client sent
 without them; a photo Immich gives no faces for (it is down, or answers an error) is left out of the job, so the
-client asks for it again later, rather than stored as a photo without faces.
+client asks for it again later, rather than stored as a photo without faces. A worker without an Immich key of its
+own (`GET /health`: `own_immich` false) cannot look them up and leaves out every item sent without `faces`;
+Slidesong does not even send those to it (nor to a worker too old to say), and never stores a record without
+`faces` of a photo it sent without them.
 
 A client of the worker sends `id` (an Immich asset id: letters, digits, `-` and `_`); anything else is refused
 (`400`), and an `image` it sends is ignored.

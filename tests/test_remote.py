@@ -168,7 +168,7 @@ def test_an_analyser_that_fails_does_not_fail_the_suggestion(monkeypatch, capsys
     def fail(items, progress=None):
         raise remote.JobFailed("GPU computer: score.py failed")
     monkeypatch.setattr(insights, "pull", lambda ids: None)
-    monkeypatch.setattr(remote, "available", lambda: {"scorer": True, "tagger": True})
+    monkeypatch.setattr(remote, "available", lambda: {"scorer": True, "tagger": True, "own_immich": True})
     monkeypatch.setattr(remote, "score", fail)
     monkeypatch.setattr(remote, "tag", fail)
     monkeypatch.setattr(scores, "use_scorer", lambda info: None)

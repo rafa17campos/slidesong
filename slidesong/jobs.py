@@ -137,6 +137,8 @@ def score_missing(asset_ids, progress=None):
     items = [{"id": a, **({"faces": [{"box": f["box"], "name": f.get("person") or "", "person_id": f.get("person_id")}
                                      for f in immich._faces_cache[a]]} if a in immich._faces_cache else {})}
              for a in todo]
+    if not w.get("own_immich"):  # it cannot look them up (or is too old to say): asked again next time
+        items = [it for it in items if "faces" in it]
     done = 0
     for k in range(0, len(items), 500):
         chunk = items[k:k + 500]
@@ -145,6 +147,9 @@ def score_missing(asset_ids, progress=None):
         except (remote.WorkerGone, remote.JobFailed) as e:  # the suggestion goes on without these scores
             print("scorer:", e)
             break
+        # a record of a photo whose faces were not known would say it has none, and be kept for good
+        sent = {it["id"] for it in chunk if "faces" in it}
+        recs = [r for r in recs if isinstance(r, dict) and ("faces" in r or r.get("id") in sent)]
         scores.put(recs)
         done += len(recs)
     tag_missing(asset_ids, progress)
