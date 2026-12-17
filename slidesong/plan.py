@@ -9,6 +9,7 @@ gets exactly what the review screen shows. Transitions are chosen from:
   5. Camera direction: pushes follow the outgoing shot's movement.
 User overrides (per boundary) always win.
 """
+import threading
 import time
 
 import numpy as np
@@ -166,6 +167,7 @@ def partner_candidates(project, i):
 
 
 _vec_cache: dict = {}  # asset -> (time, unit vector or None): the plan is rebuilt on every view and edit
+_vec_lock = threading.Lock()
 VEC_TTL, VEC_KEEP = 600, 4000
 
 
@@ -173,16 +175,22 @@ def _vectors(ids):
     """immich.vectors(ids) (same result) remembering each photo's vector for a while, so rebuilding an unchanged
     plan does not ask the database again."""
     now = time.time()
-    need = list(dict.fromkeys(a for a in ids if a not in _vec_cache or now - _vec_cache[a][0] >= VEC_TTL))
+    with _vec_lock:  # plans of several projects may be built at once
+        need = list(dict.fromkeys(a for a in ids if a not in _vec_cache or now - _vec_cache[a][0] >= VEC_TTL))
+    got = {}
     if need:
-        emb = immich.vectors(need)
+        emb = immich.vectors(need)  # outside the lock: it may take a while
         if emb is not None:  # none (no database, none processed yet): ask again next time
-            for a, v in zip(need, emb):
-                _vec_cache[a] = (now, v if float(v @ v) > 0.5 else None)
-            if len(_vec_cache) > VEC_KEEP:
-                for a in sorted(_vec_cache, key=lambda a: _vec_cache[a][0])[:len(_vec_cache) - VEC_KEEP]:
-                    _vec_cache.pop(a, None)
-    rows = [(_vec_cache.get(a) or (0, None))[1] for a in ids]
+            # copies: a row would keep the whole array it came from alive
+            got = {a: (now, v.copy() if float(v @ v) > 0.5 else None) for a, v in zip(need, emb)}
+    with _vec_lock:
+        _vec_cache.update(got)
+        rows = [(got.get(a) or _vec_cache.get(a) or (0, None))[1] for a in ids]
+        if len(_vec_cache) > VEC_KEEP:  # the oldest go, never those just asked for
+            asked = set(ids)
+            old = sorted((a for a in _vec_cache if a not in asked), key=lambda a: _vec_cache[a][0])
+            for a in old[:len(_vec_cache) - VEC_KEEP]:
+                del _vec_cache[a]
     dim = next((len(v) for v in rows if v is not None), None)
     if dim is None:
         return None
