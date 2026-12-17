@@ -136,6 +136,21 @@ def test_a_choice_whose_photo_is_dropped_goes_too():
     assert p["slots"][0]["asset"] == "a" and p["move"] == {"0": 0.2}
 
 
+def test_with_the_next_one_is_kept_across_a_shot_without_photo():
+    """The plan pairs a shot with the next one that has a photo: an empty shot between them does not part them."""
+    old = [{"asset": "a", "start": 0, "end": 3}, {"start": 3, "end": 4}, {"asset": "b", "start": 4, "end": 7}]
+    new = [{"start": 0, "end": 3}, {"start": 3, "end": 4}, {"start": 4, "end": 7}]
+    p = {"slots": old, "shot_overrides": {"0": "diptych_next"}}
+    planning.reslot(p, old, [dict(x) for x in new])
+    assert p["shot_overrides"] == {"0": "diptych_next"}
+    # one more shot, with no photo, now between them: still the next one with a photo
+    p = {"slots": old, "shot_overrides": {"0": "diptych_next"}}
+    planning.reslot(p, old, [{"start": 0, "end": 3}, {"start": 3, "end": 3.5}, {"start": 3.5, "end": 4},
+                             {"start": 4, "end": 7}])
+    assert [s.get("asset") for s in p["slots"]] == ["a", None, None, "b"]
+    assert p["shot_overrides"] == {"0": "diptych_next"}
+
+
 def test_a_job_started_while_a_song_uploads_keeps_the_old_song(env, client, monkeypatch):
     d = _project(env)
 

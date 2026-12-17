@@ -36,7 +36,6 @@ class Exchange(BaseModel):
 
 
 PHOTO_KEYS = ("asset", "clip_start", "burst", "burst_best", "why", "alts")  # travel with the photo
-SHOT_SETTINGS = ("shot_overrides", "move", "pair_overrides")                 # per-shot choices tied to the photo
 
 
 @router.post("/api/projects/{pid}/exchange")
@@ -64,7 +63,7 @@ def api_exchange(pid: str, x: Exchange):
             if va is not None:
                 sb[k] = va
         sa["locked"], sb["locked"] = bool(sa.get("asset")), bool(sb.get("asset"))
-        for key in SHOT_SETTINGS:
+        for key in planning.SHOT_KEYS:  # the photo's own choices
             d = p.get(key) or {}
             va, vb = d.pop(str(x.a), None), d.pop(str(x.b), None)
             if vb is not None:

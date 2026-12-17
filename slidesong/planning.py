@@ -44,12 +44,15 @@ def plan_reply(pid, rev=None):
             "video_hash": video_hash(p)}
 
 
-SHOT_KEYS = ("shot_overrides", "pair_overrides", "move")  # per-shot choices, keyed by the slot a shot starts at
+# per-shot choices, keyed by the slot a shot starts at; tied to its photo (a swap, a new pace take them along)
+SHOT_KEYS = ("shot_overrides", "pair_overrides", "move")
 
 
 def _next_shot(slots, i):
+    """The slot of the shot after the one at slot i, as the plan pairs them (plan.joined_groups): slots joined to
+    the one before and slots without photo are not shots."""
     j = i + 1
-    while j < len(slots) and slots[j].get("join"):
+    while j < len(slots) and (slots[j].get("join") or not slots[j].get("asset")):
         j += 1
     return j
 
