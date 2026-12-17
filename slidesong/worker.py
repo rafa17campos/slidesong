@@ -579,6 +579,7 @@ def _video_frames(data, prog):
                           "says), analysed on its preview only", flush=True)
             prog((k + 1) / len(videos))
     finally:
+        ex.close()
         videoframes.clean_cache(FRAMES, keep=ex.used, max_bytes=FRAME_CACHE_BYTES)
     return {i for i, _ in videos}, frames
 

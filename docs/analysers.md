@@ -134,9 +134,9 @@ Frames come from the video stream with the most frames, never a cover picture: a
 hidden video half of a live photo) also carries its still as a one-frame video stream with more pixels, which ffmpeg
 would pick on its own. Frames are JPEGs about the size of Immich's preview (1440 px on the longer side), HDR videos (PQ, HLG) tone-mapped
 to SDR when the worker's ffmpeg has the `zscale` filter (a warning in the log otherwise). The worker's Immich key
-also needs `asset.view` for the playback stream (already in the list of the README). The key reaches ffmpeg as a
-command-line argument, so other processes on the GPU machine can see it: run the worker under its own user, or on a
-machine of its own.
+also needs `asset.view` for the playback stream (already in the list of the README). ffmpeg reads the stream
+through the worker itself, on `127.0.0.1` at a random path and only for the running job's videos, which adds the key
+on its way to Immich: the key is never on a command line, which other processes on the GPU machine can read.
 
 **Frames are shared by jobs.** They are kept in `WORKER_DIR/slidesong-worker/frames/`, one folder per video and
 version of it (Immich's checksum), so a client's `/tag` job and its `/score` job of the same videos extract them
