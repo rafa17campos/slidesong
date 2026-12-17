@@ -143,6 +143,12 @@ TEXTS: dict[str, str] = {
     "waiting for {worker}": "esperando a {worker}",
     "{worker} stopped responding": "{worker} dejó de responder",
     "{worker} refused the job: {detail}": "{worker} rechazó el trabajo: {detail}",
+    "{worker} took too long": "{worker} tardó demasiado",
+    "{worker} lost the job: {detail}": "{worker} perdió el trabajo: {detail}",
+    "{worker} answered something that is not a job: {detail}":
+        "{worker} respondió algo que no es un trabajo: {detail}",
+    "{worker} did not give the result: {detail}": "{worker} no entregó el resultado: {detail}",
+    "{worker} did not answer: {detail}": "{worker} no respondió: {detail}",
     "{worker}: {detail}": "{worker}: {detail}",
     "this server": "este servidor",
     "GPU computer": "el PC de la GPU",

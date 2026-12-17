@@ -136,8 +136,15 @@ first jobs download several gigabytes of models.
    jobs run locally; if it is busy, they wait for it (up to 15 minutes). The photo analysis waits for it. One job at
    a time. Firewall its port (8097) so only its clients reach it.
 
+Every job has a generous time limit (30 minutes plus a share per photo or per second of song): past it the worker
+stops the job, which ends in an error, and a job the worker does not stop is given up on by Slidesong 10 minutes
+later (it then does the work itself, as when the worker is off). A job
+is only seen by the client that started it, its files are deleted once its result is downloaded, and those left
+behind when the worker stops are deleted when it starts again.
+
 The scorer and the tagger are replaceable: any program that keeps the contract in
-[docs/analysers.md](docs/analysers.md) works (`SCORER_DIR`, `TAGGER_DIR`). The worker can serve other apps too,
+[docs/analysers.md](docs/analysers.md) works (`SCORER_DIR`, `TAGGER_DIR`); it gets the Immich key or the token in
+its environment (`ANALYSER_IMMICH_KEY`, `ANALYSER_TOKEN`), never in its input file. The worker can serve other apps too,
 each with its own token (`WORKER_TOKENS`): with its own Immich key, a client
 only sends asset ids to `/score` and `/tag` and polls `/jobs/{id}`. A client that can wait may ask for
 `video_mode=deep`: videos are then analysed on frames of their own, not only on Immich's preview (see

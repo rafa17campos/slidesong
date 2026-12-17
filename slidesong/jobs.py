@@ -138,7 +138,7 @@ def score_missing(asset_ids, progress=None):
         chunk = items[k:k + 500]
         try:
             recs = remote.score(chunk, lambda x: progress and progress((k + x * len(chunk)) / len(items)))
-        except remote.WorkerGone as e:
+        except (remote.WorkerGone, remote.JobFailed) as e:  # the suggestion goes on without these scores
             print("scorer:", e)
             break
         scores.put(recs)
@@ -156,7 +156,7 @@ def tag_missing(asset_ids, progress=None):
         chunk = [{"id": a} for a in todo[k:k + 500]]
         try:
             scores.add_tags(remote.tag(chunk, lambda x: progress and progress((k + x * len(chunk)) / len(todo))))
-        except remote.WorkerGone as e:
+        except (remote.WorkerGone, remote.JobFailed) as e:
             print("tagger:", e)
             break
     return len(todo)

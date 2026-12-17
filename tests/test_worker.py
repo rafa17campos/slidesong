@@ -48,38 +48,96 @@ def test_scripts_get_immich_as_the_source_when_the_worker_has_a_key(worker, monk
         def poll(self):
             return 0
 
-    def popen(cmd, **kw):
+    def popen(cmd, env=None, **kw):
         calls["input"] = json.loads(open(cmd[-2], encoding="utf-8").read())
+        calls["env"] = env
         open(cmd[-1], "w").write("")
         return Proc()
     import subprocess
     monkeypatch.setattr(subprocess, "Popen", popen)
     worker._run_script(tmp_path, "tag.py", [{"id": "a"}], tmp_path, lambda x: None, "r.json")
-    assert calls["input"]["immich_url"] == "http://immich:2283" and "images_url" not in calls["input"]
+    assert calls["input"] == {"immich_url": "http://immich:2283", "items": [{"id": "a"}]}
+    # the key in the environment, never in a file; other clients' tokens not at all
+    assert calls["env"]["ANALYSER_IMMICH_KEY"] == "k" and "ANALYSER_TOKEN" not in calls["env"]
+    assert not {"WORKER_TOKEN", "WORKER_TOKENS", "IMMICH_API_KEY"} & set(calls["env"])
+    assert "k" not in (tmp_path / "in.json").read_text()
+
+
+def test_scripts_get_the_token_through_slidesong_without_a_key(worker, monkeypatch, tmp_path):
+    monkeypatch.setenv("SLIDESONG_IMAGES_URL", "http://app:8096")
+    source, env = worker._script_source()
+    assert source == {"images_url": "http://app:8096"}
+    assert env["ANALYSER_TOKEN"] == "slide-tok" and "ANALYSER_IMMICH_KEY" not in env and "WORKER_TOKEN" not in env
+
+
+class FakeClient:
+    """httpx.Client standing in for Immich: get(path, params) -> answer(path, params)."""
+    answer = None
+
+    def __init__(self, **kw):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
+
+    def get(self, path, params=None):
+        return type(self).answer(path, params)
 
 
 def test_faces_are_looked_up_when_missing(worker, monkeypatch):
     import httpx
     monkeypatch.setattr(worker, "IMMICH", "http://immich:2283")
     monkeypatch.setattr(worker, "IMMICH_KEY", "k")
-
-    class Resp:
-        def json(self):
-            return [{"boundingBoxX1": 10, "boundingBoxY1": 20, "boundingBoxX2": 30, "boundingBoxY2": 40,
-                     "imageWidth": 100, "imageHeight": 200,
-                     "person": {"name": "Nico", "id": "1c0d9a7e-5b8f-4a2e-9d3c-7f6e5d4c3b2a"}}]
-
-    class Client:
-        def __init__(self, **kw):
-            pass
-
-        def get(self, path, params=None):
-            return Resp()
-    monkeypatch.setattr(httpx, "Client", Client)
+    faces = [{"boundingBoxX1": 10, "boundingBoxY1": 20, "boundingBoxX2": 30, "boundingBoxY2": 40,
+              "imageWidth": 100, "imageHeight": 200,
+              "person": {"name": "Nico", "id": "1c0d9a7e-5b8f-4a2e-9d3c-7f6e5d4c3b2a"}}]
+    monkeypatch.setattr(httpx, "Client", type("C", (FakeClient,), {
+        "answer": staticmethod(lambda path, params: httpx.Response(200, json=faces))}))
     items = [{"id": "a"}, {"id": "b", "faces": []}]
-    worker._immich_faces(items)
+    assert worker._immich_faces(items) == set()
     assert items[0]["faces"] == [{"box": [0.1, 0.1, 0.3, 0.2], "name": "Nico",
                                   "person_id": "1c0d9a7e-5b8f-4a2e-9d3c-7f6e5d4c3b2a"}] and items[1]["faces"] == []
+
+
+def test_faces_immich_did_not_give_stay_unknown(worker, monkeypatch):
+    import httpx
+    monkeypatch.setattr(worker, "IMMICH", "http://immich:2283")
+    monkeypatch.setattr(worker, "IMMICH_KEY", "k")
+
+    def answer(path, params):
+        i = params["id"]
+        if i == "down":
+            raise httpx.ConnectError("down")
+        if i == "denied":
+            return httpx.Response(403, json={"message": "Missing permission"})
+        if i == "odd":
+            return httpx.Response(200, text="<html>")
+        return httpx.Response(200, json=[])
+    monkeypatch.setattr(httpx, "Client", type("C", (FakeClient,), {"answer": staticmethod(answer)}))
+    items = [{"id": i} for i in ("down", "denied", "odd", "none")]
+    assert worker._immich_faces(items) == {"down", "denied", "odd"}
+    assert [it.get("faces") for it in items] == [None, None, None, []]  # unknown, not "no faces"
+
+
+def test_photos_without_known_faces_are_left_out_of_the_scores(worker, monkeypatch, tmp_path):
+    monkeypatch.setattr(worker, "_scorer_python", lambda: "python")
+    monkeypatch.setattr(worker, "_can_fetch", lambda client: None)
+    monkeypatch.setattr(worker, "_immich_faces", lambda data: {"b"})
+    sent = []
+    monkeypatch.setattr(worker, "_analyse", lambda folder, kind, script, data, d, prog, mode: sent.extend(data))
+    started = {}
+    monkeypatch.setattr(worker, "_start", lambda kind, fn, client, limit: started.update(fn=fn, limit=limit) or "j")
+    import asyncio
+    asyncio.run(worker.post_score(json.dumps([{"id": "a"}, {"id": "b"}]), "", "slidesong"))
+    started["fn"](tmp_path, _prog())
+    assert sent == [{"id": "a"}] and started["limit"] == worker.job_limit("score", 2)
+    monkeypatch.setattr(worker, "_immich_faces", lambda data: {"a", "b"})
+    sent.clear()
+    started["fn"](tmp_path, _prog())
+    assert sent == [] and json.loads((tmp_path / "result.json").read_text()) == []
 
 
 def test_health_tells_the_scorer_version_and_tagger_model(worker):
@@ -91,19 +149,126 @@ def test_health_tells_the_scorer_version_and_tagger_model(worker):
 def test_unknown_jobs_are_404(worker):
     for fn in (worker.job, worker.result, worker.cancel, worker.delete):
         with pytest.raises(Exception) as e:
-            fn("gone")
+            fn("gone", "slidesong")
         assert getattr(e.value, "status_code", None) == 404
+
+
+def test_a_token_with_other_characters_is_refused_not_an_error(worker):
+    for header in ("Bearer slide-tök", "Bearer ☃"):
+        with pytest.raises(Exception) as e:
+            worker.auth(header)
+        assert e.value.status_code == 401
+
+
+def _wait_for(cond, seconds=5):
+    import time
+    end = time.monotonic() + seconds
+    while not cond():
+        assert time.monotonic() < end, "timed out"
+        time.sleep(0.01)
+
+
+def test_a_job_is_only_seen_by_the_client_that_started_it(worker):
+    jid = worker._start("tag", lambda d, prog: (d / "result.json").write_text("[]"), "photo-library", 60)
+    _wait_for(lambda: worker._jobs[jid]["state"] == "done")
+    for fn in (worker.job, worker.result, worker.cancel, worker.delete):
+        with pytest.raises(Exception) as e:
+            fn(jid, "slidesong")
+        assert e.value.status_code == 404
+    assert worker.job(jid, "photo-library")["state"] == "done" and "client" not in worker.job(jid, "photo-library")
+    worker.delete(jid, "photo-library")
+    assert jid not in worker._jobs and not (worker.WORK / jid).exists()
 
 
 def test_busy_worker_refuses_a_second_job(worker):
     worker._busy.acquire()
     try:
         with pytest.raises(Exception) as e:
-            worker._start("tag", lambda d, prog: None)
+            worker._start("tag", lambda d, prog: None, "slidesong", 60)
         assert e.value.status_code == 409
     finally:
         worker._busy.release()
 
+
+def test_a_job_that_cannot_start_leaves_the_worker_free(worker, monkeypatch):
+    monkeypatch.setattr(worker, "WORK", worker.WORK / "missing" / "deeper")  # mkdir fails
+    with pytest.raises(FileNotFoundError):
+        worker._start("tag", lambda d, prog: None, "slidesong", 60)
+    assert not worker._busy.locked()
+
+
+def test_a_job_past_its_time_is_stopped_with_its_script(worker, monkeypatch, tmp_path):
+    import subprocess
+    killed = []
+
+    class Proc:
+        returncode = None
+
+        def poll(self):
+            return self.returncode
+
+        def kill(self):
+            killed.append(True)
+            self.returncode = -9
+
+        def wait(self):
+            return self.returncode
+    monkeypatch.setattr(worker, "_venv_python", lambda folder: None)
+    monkeypatch.setattr(subprocess, "Popen", lambda cmd, **kw: Proc())
+    monkeypatch.setattr(worker.time, "sleep", lambda s: None)
+    jid = worker._start("tag", lambda d, prog: worker._run_script(tmp_path, "tag.py", [{"id": "a"}], d, prog,
+                                                                    "result.json"), "slidesong", 0)
+    _wait_for(lambda: worker._jobs[jid]["state"] != "running")
+    assert worker._jobs[jid]["state"] == "error" and "stopped after" in worker._jobs[jid]["error"]
+    assert killed and not worker._busy.locked()
+
+
+def test_a_job_stuck_past_its_time_is_given_up_on(worker, monkeypatch):
+    import threading
+    monkeypatch.setattr(worker, "GRACE", 0.05)
+    release = threading.Event()
+    jid = worker._start("render", lambda d, prog: release.wait(5), "slidesong", 0)  # never reports progress
+    try:
+        _wait_for(lambda: worker._jobs[jid]["state"] != "running")
+        assert worker._jobs[jid]["state"] == "error" and worker._jobs[jid]["cancel"]
+        _wait_for(lambda: not worker._busy.locked())  # other jobs can run
+    finally:
+        release.set()
+    _wait_for(lambda: worker._busy.acquire(blocking=False))  # the stuck job ending does not let go twice
+    worker._busy.release()
+    assert worker._jobs[jid]["state"] == "error"
+
+
+def test_a_cancelled_job_leaves_no_files(worker):
+    import threading
+    import time
+    started = threading.Event()
+
+    def fn(d, prog):
+        (d / "song.mp3").write_bytes(b"x")
+        started.set()
+        for _ in range(500):
+            prog(0.5)
+            time.sleep(0.01)
+    jid = worker._start("render", fn, "slidesong", 60)
+    assert started.wait(5)
+    worker.cancel(jid, "slidesong")
+    _wait_for(lambda: worker._jobs[jid]["state"] == "cancelled")
+    assert not (worker.WORK / jid).exists()
+    _wait_for(lambda: not worker._busy.locked())
+
+
+def test_job_folders_of_an_earlier_run_are_removed_at_start(worker):
+    from fastapi.testclient import TestClient
+    old = worker.WORK / "0123456789abcdef"
+    old.mkdir()
+    (old / "in.json").write_text("{}")
+    (worker.FRAMES / "v-c1").mkdir(parents=True)
+    other = worker.WORK / "not-a-job"
+    other.mkdir()
+    with TestClient(worker.app):
+        pass
+    assert not old.exists() and (worker.FRAMES / "v-c1").exists() and other.exists()
 
 def test_analysers_announce_who_they_are(worker, tmp_path, monkeypatch):
     import json as js
@@ -370,15 +535,11 @@ def test_failed_asset_lookups_are_logged_once(worker, monkeypatch, capsys):
         def json(self):
             return {"type": "VIDEO"}
 
-    class Client:
-        def __init__(self, **kw):
-            pass
-
-        def get(self, path):
-            if path.endswith("/x"):
-                raise httpx.ConnectError("down")
-            return Resp(200 if path.endswith("/ok") else 403)
-    monkeypatch.setattr(httpx, "Client", Client)
+    def answer(path, params):
+        if path.endswith("/x"):
+            raise httpx.ConnectError("down")
+        return Resp(200 if path.endswith("/ok") else 403)
+    monkeypatch.setattr(httpx, "Client", type("C", (FakeClient,), {"answer": staticmethod(answer)}))
     out = worker._immich_assets(["ok", "a", "b", "x"])
     assert out["ok"] == {"type": "VIDEO"} and out["a"] is None and out["x"] is None
     log = capsys.readouterr().out

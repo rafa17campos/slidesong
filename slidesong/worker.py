@@ -6,7 +6,8 @@ Shared by several apps (Slidesong, a photo library service…), each with its ow
 Env: WORKER_TOKEN (Slidesong's), WORKER_TOKENS ("name:token,…", other clients), IMMICH_URL + IMMICH_API_KEY
 (read-only: the worker fetches photos and faces itself), else SLIDESONG_IMAGES_URL (photos through Slidesong),
 SLIDESONG_VCODEC=h264_nvenc, WHISPER_DEVICE=cuda.
-One job at a time. Results are deleted once downloaded (or after 6 h).
+One job at a time. Results are deleted once downloaded (or after 6 h); a job is only seen by the client that started
+it, and one that runs longer than remote.job_limit is stopped.
 /score and /tag take video_mode: "fast" (default) analyses a video on Immich's preview only, "deep" on frames sampled
 from the video too (videoframes.py; docs/analysers.md, "Videos"). WORKER_FRAME_CACHE_MB caps the frames kept between
 jobs (2048).
@@ -22,7 +23,7 @@ import tempfile
 import threading
 import time
 import traceback
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 
 # Windows: CUDA DLLs installed with pip (nvidia-cublas-cu12; cuDNN ships with ctranslate2)
@@ -38,6 +39,7 @@ from fastapi.responses import FileResponse
 
 from . import analyze, render, videoframes, own
 from . import config
+from .remote import job_limit
 
 TOKEN = os.environ.get("WORKER_TOKEN", "")  # Slidesong's (it also lets the worker fetch photos through Slidesong)
 
@@ -63,18 +65,41 @@ WORK.mkdir(parents=True, exist_ok=True)
 FRAMES = WORK / "frames"  # video frames (deep video mode), shared by jobs: a video's tag and score jobs extract once
 FRAME_CACHE_BYTES = int(float(os.environ.get("WORKER_FRAME_CACHE_MB") or 2048) * 2 ** 20)
 VIDEO_MODES = ("fast", "deep")
+JOB_DIR = re.compile(r"[0-9a-f]{16}")  # secrets.token_hex(8): a job's folder in WORK
+GRACE = 120  # s a job past its limit has to stop before the worker gives up on it and takes other jobs
 
-app = FastAPI(title="Slidesong worker")
+
+def _clean_work():
+    """Job folders of an earlier run (its jobs are forgotten on restart): renders, songs, inputs. Not the frames."""
+    for p in WORK.iterdir():
+        if p.is_dir() and JOB_DIR.fullmatch(p.name):
+            shutil.rmtree(p, ignore_errors=True)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    _clean_work()
+    yield
+
+
+app = FastAPI(title="Slidesong worker", lifespan=lifespan)
 _jobs: dict[str, dict] = {}
 _busy = threading.Lock()
 
 
 def auth(authorization: str = Header("")) -> str:
     """The calling client's name."""
+    given = authorization.encode()  # bytes: compare_digest refuses str with anything but ASCII
     for name, tok in TOKENS.items():
-        if hmac.compare_digest(authorization, f"Bearer {tok}"):
+        if hmac.compare_digest(given, f"Bearer {tok}".encode()):
             return name
     raise HTTPException(401)
+
+
+def _immich_client():
+    import httpx
+    return httpx.Client(base_url=IMMICH + "/api", headers={"x-api-key": IMMICH_KEY}, timeout=60,
+                        transport=httpx.HTTPTransport(retries=2))  # retries: connection failures only
 
 
 def _can_fetch(client: str):
@@ -82,32 +107,39 @@ def _can_fetch(client: str):
         raise HTTPException(503, "this worker cannot fetch photos for this client (no IMMICH_URL / IMMICH_API_KEY)")
 
 
-def _immich_faces(items):
-    """Face boxes (relative), person names and person ids from Immich for the items that came without them."""
+def _immich_faces(items) -> set[str]:
+    """Face boxes (relative), person names and person ids from Immich for the items that came without them. Returns
+    the ids Immich gave no faces for (an error, or it did not answer): those items stay without "faces" (unknown),
+    never with none."""
     import httpx
     from concurrent.futures import ThreadPoolExecutor
     todo = [it for it in items if "faces" not in it]
     if not todo or not (IMMICH and IMMICH_KEY):
-        return
-    client = httpx.Client(base_url=IMMICH + "/api", headers={"x-api-key": IMMICH_KEY}, timeout=60)
+        return set()
+    failed = set()
 
-    def one(it):
+    def one(client, it):
         try:
-            fl = client.get("/faces", params={"id": it["id"]}).json()
-        except Exception:
-            fl = []
+            r = client.get("/faces", params={"id": it["id"]})
+            fl = r.json() if r.status_code == 200 else None
+        except (httpx.HTTPError, ValueError):
+            fl = None
+        if not isinstance(fl, list):
+            failed.add(it["id"])
+            return
         it["faces"] = [{"box": [f["boundingBoxX1"] / f["imageWidth"], f["boundingBoxY1"] / f["imageHeight"],
                                 f["boundingBoxX2"] / f["imageWidth"], f["boundingBoxY2"] / f["imageHeight"]],
                         "name": (f.get("person") or {}).get("name") or "",
                         "person_id": (f.get("person") or {}).get("id")}
                        for f in fl if isinstance(f, dict) and f.get("imageWidth") and f.get("imageHeight")]
-    with ThreadPoolExecutor(8) as pool:
-        list(pool.map(one, todo))
+    with _immich_client() as client, ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda it: one(client, it), todo))
+    return failed
 
 
 def _cleanup():
     for jid, j in list(_jobs.items()):
-        if time.time() - j["created"] > 6 * 3600:
+        if time.time() - j["created"] > 6 * 3600 and j["state"] != "running":
             shutil.rmtree(WORK / jid, ignore_errors=True)
             _jobs.pop(jid, None)
     videoframes.clean_cache(FRAMES, max_bytes=FRAME_CACHE_BYTES)
@@ -117,37 +149,89 @@ class Cancelled(Exception):
     pass
 
 
-def _start(kind, fn):
+class TimedOut(Exception):
+    pass
+
+
+def _start(kind, fn, client, limit):
+    """Run fn(folder, prog) as the worker's one job, in a thread of its own; its id. prog(x) reports progress and
+    prog.check() stops the job when it is cancelled or runs past `limit` s. A job stuck where it never reports is
+    given up on GRACE s later: marked an error, and the worker takes other jobs."""
     if not _busy.acquire(blocking=False):
         raise HTTPException(409, "the worker is busy with another job")
-    _cleanup()
-    jid = secrets.token_hex(8)
-    d = WORK / jid
-    d.mkdir()
-    _jobs[jid] = {"kind": kind, "state": "running", "progress": 0.0, "error": None, "created": time.time()}
+    try:
+        _cleanup()
+        jid = secrets.token_hex(8)
+        d = WORK / jid
+        d.mkdir()
+    except BaseException:
+        _busy.release()
+        raise
+    job = {"kind": kind, "client": client, "state": "running", "progress": 0.0, "error": None,
+           "created": time.time()}
+    _jobs[jid] = job
+    deadline = time.monotonic() + limit
+    finished = threading.Event()
+    released = threading.Lock()  # _busy is let go once: by the job, or by the watchdog when it hangs
+
+    def release():
+        if released.acquire(blocking=False):
+            _busy.release()
 
     def check():
-        if _jobs[jid].get("cancel"):
+        if job.get("cancel"):
             raise Cancelled()
+        if time.monotonic() > deadline:
+            raise TimedOut(f"stopped after {limit / 60:.0f} min, the most this job may take")
 
     def prog(x):
         check()
-        _jobs[jid]["progress"] = round(float(x), 3)
+        job["progress"] = round(float(x), 3)
     prog.check = check
+
+    def end(**state):
+        if job["state"] == "running":  # not when the watchdog already gave up on it
+            job.update(state)
 
     def target():
         try:
             fn(d, prog)
-            _jobs[jid].update(state="done", progress=1.0)
+            end(state="done", progress=1.0)
         except Cancelled:
-            _jobs[jid].update(state="cancelled")
+            shutil.rmtree(d, ignore_errors=True)  # nothing of it will be asked for
+            end(state="cancelled")
         except Exception as e:
             traceback.print_exc()
-            _jobs[jid].update(state="error", error=str(e))
+            end(state="error", error=str(e))
         finally:
-            _busy.release()
+            finished.set()
+            release()
 
-    return jid, d, target
+    def watchdog():
+        if not finished.wait(max(0.0, deadline - time.monotonic()) + GRACE):
+            print(f"job {jid} ({kind}) did not stop {GRACE} s after its limit: given up on, the worker takes "
+                  "other jobs", flush=True)
+            job["cancel"] = True
+            end(state="error", error=f"stopped after {limit / 60:.0f} min, the most this job may take")
+            release()
+
+    try:
+        threading.Thread(target=target, daemon=True).start()
+        threading.Thread(target=watchdog, daemon=True).start()
+    except BaseException:
+        _jobs.pop(jid, None)
+        shutil.rmtree(d, ignore_errors=True)
+        release()
+        raise
+    return jid
+
+
+def _own_job(jid, client):
+    """The job, if it is this client's (another client's is as unknown as one that does not exist)."""
+    j = _jobs.get(jid)
+    if not j or j.get("client") != client:
+        raise HTTPException(404)
+    return j
 
 
 @app.get("/health")
@@ -184,6 +268,10 @@ def analyser(folder) -> dict:
         return {}
 
 
+def _song_seconds(project):
+    return (project.get("song") or {}).get("duration") or 600
+
+
 async def _read_images(images):
     """The project's own images sent with a job: {file name: bytes}, only names that are their ids."""
     return {f.filename: await f.read() for f in images
@@ -200,9 +288,9 @@ def _keep_images(d, sent):
     return own.root(d / "images")
 
 
-@app.post("/render", dependencies=[Depends(auth)])
+@app.post("/render")
 async def post_render(project: str = Form(...), quality: str = Form("preview"), song: UploadFile = File(...),
-                      images: list[UploadFile] = File([])):
+                      images: list[UploadFile] = File([]), client: str = Depends(auth)):
     p = json.loads(project)
     size = render.SIZES.get(quality, render.SIZES["preview"])
     data = await song.read()
@@ -216,13 +304,11 @@ async def post_render(project: str = Form(...), quality: str = Form("preview"), 
                           use_original=quality.startswith("final"),
                           fps=render.FINAL_FPS if quality.startswith("final") else render.FPS)
 
-    jid, d, target = _start("render", fn)
-    threading.Thread(target=target, daemon=True).start()
-    return {"id": jid}
+    return {"id": _start("render", fn, client, job_limit("render", seconds=_song_seconds(p)))}
 
 
-@app.post("/clips", dependencies=[Depends(auth)])
-async def post_clips(project: str = Form(...), images: list[UploadFile] = File([])):
+@app.post("/clips")
+async def post_clips(project: str = Form(...), images: list[UploadFile] = File([]), client: str = Depends(auth)):
     """One video file per shot (for editing in another app), returned as a zip with clips.json."""
     p = json.loads(project)
     sent = await _read_images(images)
@@ -236,13 +322,12 @@ async def post_clips(project: str = Form(...), images: list[UploadFile] = File([
             for c in info:
                 z.write(d / "clips" / c["file"], c["file"])
 
-    jid, d, target = _start("clips", fn)
-    threading.Thread(target=target, daemon=True).start()
-    return {"id": jid}
+    return {"id": _start("clips", fn, client, job_limit("clips", seconds=_song_seconds(p)))}
 
 
-@app.post("/transcribe", dependencies=[Depends(auth)])
-async def post_transcribe(lines: str = Form(...), song: UploadFile = File(...), language: str = Form("")):
+@app.post("/transcribe")
+async def post_transcribe(lines: str = Form(...), song: UploadFile = File(...), language: str = Form(""),
+                          client: str = Depends(auth)):
     lyrics = json.loads(lines)
     data = await song.read()
     ext = Path(song.filename or "song.mp3").suffix or ".mp3"
@@ -252,9 +337,8 @@ async def post_transcribe(lines: str = Form(...), song: UploadFile = File(...), 
         words = analyze.transcribe(d / f"song{ext}", lyrics, prog, language or None)
         (d / "words.json").write_text(json.dumps(words, ensure_ascii=False))
 
-    jid, d, target = _start("transcribe", fn)
-    threading.Thread(target=target, daemon=True).start()
-    return {"id": jid}
+    # what the file would last at 64 kbit/s: longer than the song really does (as the client reckons it)
+    return {"id": _start("transcribe", fn, client, job_limit("transcribe", seconds=len(data) / 8000))}
 
 
 SCORER_DIR = Path(os.environ.get("SCORER_DIR", Path(__file__).resolve().parent.parent / "scorer"))
@@ -274,27 +358,40 @@ def _scorer_python():
     return _venv_python(SCORER_DIR)
 
 
+SECRET_ENV = ("WORKER_TOKEN", "WORKER_TOKENS", "IMMICH_API_KEY")
+
+
+def _script_source():
+    """(where the analyser fetches photos, for input.json; its environment). The key or token goes in the
+    environment (ANALYSER_IMMICH_KEY / ANALYSER_TOKEN), never in a file; the worker's other secrets not at all."""
+    env = {k: v for k, v in os.environ.items() if k.upper() not in SECRET_ENV and not k.upper().startswith("ANALYSER_")}
+    env["PYTHONUTF8"] = "1"
+    if IMMICH and IMMICH_KEY:
+        return {"immich_url": IMMICH}, {**env, "ANALYSER_IMMICH_KEY": IMMICH_KEY}
+    return {"images_url": config.env("IMAGES_URL", "")}, {**env, "ANALYSER_TOKEN": TOKEN}
+
+
 def _run_script(folder, script, data, d, prog, result_name, fold=None):
     """Run `script` from `folder`'s venv on `data` (list of items), reporting progress by output lines. `fold` turns
     the output lines into the result's records (the frames of a video into one record)."""
     import subprocess
     py = _venv_python(folder)
     inp, out = d / "in.json", d / "out.jsonl"
-    source = ({"immich_url": IMMICH, "immich_key": IMMICH_KEY} if IMMICH and IMMICH_KEY
-              else {"images_url": config.env("IMAGES_URL", ""), "token": TOKEN})
+    source, env = _script_source()
     inp.write_text(json.dumps({**source, "items": data}, ensure_ascii=False), encoding="utf-8")
     err = d / "stderr.log"  # a file, not a pipe: MediaPipe logs a lot and a full pipe would stall the script
     with open(err, "wb") as ef:
         proc = subprocess.Popen([py, "-X", "utf8", str(folder / script), str(inp), str(out)], cwd=str(folder),
-                                env={**os.environ, "PYTHONUTF8": "1"}, stdout=subprocess.DEVNULL, stderr=ef)
+                                env=env, stdout=subprocess.DEVNULL, stderr=ef)
     while proc.poll() is None:
         time.sleep(1.0)
         try:
             prog.check()
             if out.exists():
                 prog(sum(1 for _ in open(out, encoding="utf-8")) / max(1, len(data)))
-        except Cancelled:
-            proc.kill()  # the GPU is freed right away
+        except BaseException:  # cancelled, or past its time: the GPU is freed right away
+            proc.kill()
+            proc.wait()
             raise
     log = err.read_text(encoding="utf-8", errors="replace")
     for line in log.splitlines():
@@ -356,11 +453,9 @@ def _immich_assets(ids):
     status or error) in the worker's log, once per job."""
     import httpx
     from concurrent.futures import ThreadPoolExecutor
-    client = httpx.Client(base_url=IMMICH + "/api", headers={"x-api-key": IMMICH_KEY}, timeout=60)
-
     failed = {}
 
-    def one(i):
+    def one(client, i):
         try:
             r = client.get(f"/assets/{i}")
             if r.status_code == 200:
@@ -370,8 +465,8 @@ def _immich_assets(ids):
             why = type(e).__name__
         failed[why] = failed.get(why, 0) + 1
         return i, None
-    with ThreadPoolExecutor(8) as pool:
-        out = dict(pool.map(one, ids))
+    with _immich_client() as client, ThreadPoolExecutor(8) as pool:
+        out = dict(pool.map(lambda i: one(client, i), ids))
     if failed:
         print(f"video_mode=deep: Immich did not describe {sum(failed.values())} of {len(ids)} assets "
               f"({', '.join(f'{k}: {n}' for k, n in failed.items())}); they are analysed as fast. The worker's "
@@ -428,12 +523,16 @@ async def post_score(items: str = Form(...), video_mode: str = Form(""), client:
     data = _items(items)
 
     def fn(d, prog):
-        _immich_faces(data)
-        _analyse(SCORER_DIR, "score", "score.py", data, d, prog, mode)
+        unknown = _immich_faces(data)
+        if unknown:  # a record would say they have no faces: left out, the client asks for them again
+            print(f"Immich gave no faces for {len(unknown)} of {len(data)} photos: left out of this job", flush=True)
+        todo = [it for it in data if it["id"] not in unknown]
+        if todo:
+            _analyse(SCORER_DIR, "score", "score.py", todo, d, prog, mode)
+        else:
+            (d / "result.json").write_text("[]", encoding="utf-8")
 
-    jid, d, target = _start("score", fn)
-    threading.Thread(target=target, daemon=True).start()
-    return {"id": jid}
+    return {"id": _start("score", fn, client, job_limit("score", len(data), deep=mode == "deep"))}
 
 
 @app.post("/tag")
@@ -449,43 +548,37 @@ async def post_tag(items: str = Form(...), video_mode: str = Form(""), client: s
     def fn(d, prog):
         _analyse(TAGGER_DIR, "tag", "tag.py", data, d, prog, mode)
 
-    jid, d, target = _start("tag", fn)
-    threading.Thread(target=target, daemon=True).start()
-    return {"id": jid}
+    return {"id": _start("tag", fn, client, job_limit("tag", len(data), deep=mode == "deep"))}
 
 
-@app.get("/jobs/{jid}", dependencies=[Depends(auth)])
-def job(jid: str):
-    j = _jobs.get(jid)
-    if not j:
-        raise HTTPException(404)
-    return {k: v for k, v in j.items() if k != "created"}
+@app.get("/jobs/{jid}")
+def job(jid: str, client: str = Depends(auth)):
+    return {k: v for k, v in _own_job(jid, client).items() if k not in ("created", "client")}
 
 
-@app.get("/jobs/{jid}/result", dependencies=[Depends(auth)])
-def result(jid: str):
-    j = _jobs.get(jid)
-    if not j or j["state"] != "done":
+@app.get("/jobs/{jid}/result")
+def result(jid: str, client: str = Depends(auth)):
+    j = _own_job(jid, client)
+    if j["state"] != "done":
         raise HTTPException(404)
     f = WORK / jid / {"render": "out.mp4", "transcribe": "words.json", "score": "result.json",
                       "tag": "result.json", "clips": "clips.zip"}[j["kind"]]
     return FileResponse(f)
 
 
-@app.post("/jobs/{jid}/cancel", dependencies=[Depends(auth)])
-def cancel(jid: str):
-    if jid not in _jobs:  # unknown (e.g. the worker restarted): the client queues the batch again
-        raise HTTPException(404)
-    if _jobs[jid]["state"] == "running":
-        _jobs[jid]["cancel"] = True
+@app.post("/jobs/{jid}/cancel")
+def cancel(jid: str, client: str = Depends(auth)):
+    j = _own_job(jid, client)  # unknown (e.g. the worker restarted): the client queues the batch again
+    if j["state"] == "running":
+        j["cancel"] = True
     return {"ok": True}
 
 
-@app.delete("/jobs/{jid}", dependencies=[Depends(auth)])
-def delete(jid: str):
-    if jid not in _jobs:
-        raise HTTPException(404)
-    if _jobs[jid]["state"] != "running":
+@app.delete("/jobs/{jid}")
+def delete(jid: str, client: str = Depends(auth)):
+    """Forget a job that has ended, and its files (a cancelled one leaves none once it stops)."""
+    j = _own_job(jid, client)
+    if j["state"] != "running":
         shutil.rmtree(WORK / jid, ignore_errors=True)
         _jobs.pop(jid, None)
     return {"ok": True}
