@@ -170,11 +170,13 @@ def _history_step(pid, direction, expect_rev=None):
         if expect_rev is not None and p.get("edit_rev", 0) != expect_rev:
             raise HTTPException(409, tr("You've made another change since: undo in order with ↶"))
         old_pool = [p.get(k) for k in jobs.POOL_KEYS]
-        entry = history.step(d, p, direction)
+
+        def save(q):
+            q["edit_rev"] = q.get("edit_rev", 0) + 1
+            store.save(q)
+        entry = history.step(d, p, direction, save)  # the project first: a failed save keeps the step
         if entry is None:
             raise HTTPException(409, tr("Nothing to undo") if direction == "undo" else tr("Nothing to redo"))
-        p["edit_rev"] = p.get("edit_rev", 0) + 1
-        store.save(p)
         if direction == "undo" and entry.get("feedback") is not None:
             try:  # what the undone edit taught the suggestion is forgotten too
                 learn.forget(pid, entry["feedback"])
