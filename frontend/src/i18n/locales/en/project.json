@@ -106,7 +106,8 @@
     "backup": "Backup…",
     "copyRef": "Copy reference for Claude",
     "delete": "Delete project",
-    "unlockToDelete": "Unlock it first to delete it"
+    "unlockToDelete": "Unlock it first to delete it",
+    "busy": "Not while a job is running"
   },
   "header": {
     "back": "Back to your videos",

@@ -3,6 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
+import { typing } from "@/hooks/useShortcuts";
+
 interface ToastData {
   id: number;
   text: string;
@@ -19,7 +21,8 @@ const isToastKey = (e: KeyboardEvent) => e.altKey && !e.ctrlKey && !e.metaKey &&
 
 /**
  * One toast at a time at the bottom ("Foto cambiada · Deshacer"); errors stay a bit longer. It waits while the
- * pointer is on it or the focus is in it; Alt+N takes the focus to its action, Esc there closes it.
+ * pointer is on it or the focus is in it; Alt+N takes the focus to its action (not while typing: ⌥N writes ñ on a
+ * Mac), Esc there closes it.
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
@@ -34,7 +37,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [hover, setHover] = useState(false);
   const [focused, setFocused] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  /** where the focus was before Alt+N: it goes back there when the toast closes */
+  /** where the focus was before it came into the toast (Alt+N or Tab): it goes back there when the toast closes */
   const returnTo = useRef<HTMLElement | null>(null);
   const pickHost = useCallback(() => {
     const open = document.querySelectorAll("dialog[open]");
@@ -46,6 +49,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       setPlaced(false);
       setHover(false);
       setFocused(false);
+      // a new toast replaces one being used: the focus does not fall to the page's <body>
+      if (box.current?.contains(document.activeElement)) focusBack(returnTo.current, box.current);
+      returnTo.current = null;
       setToast({ ...t, id: ++seq.current });
       requestAnimationFrame(pickHost);
     },
@@ -54,7 +60,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const dismiss = useCallback(() => {
     const back = returnTo.current;
     returnTo.current = null;
-    if (back?.isConnected && box.current?.contains(document.activeElement)) back.focus();
+    if (box.current?.contains(document.activeElement)) focusBack(back, box.current);
     setToast(null);
   }, []);
   useEffect(() => {
@@ -81,7 +87,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!toast) return;
     const onKey = (e: KeyboardEvent) => {
-      if (!isToastKey(e) || !box.current) return;
+      if (!isToastKey(e) || !box.current || !toast.action) return;
+      // in a field ⌥N is the dead key for ñ (and IME composition is someone else's): the text wins
+      if (e.isComposing || typing(e.target)) return;
       e.preventDefault();
       if (!box.current.contains(document.activeElement))
         returnTo.current = document.activeElement as HTMLElement | null;
@@ -117,8 +125,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             style={error ? { borderColor: "var(--color-danger-line)" } : undefined}
             onMouseEnter={() => setHover(true)}
             onMouseLeave={() => setHover(false)}
-            onFocus={() => setFocused(true)}
-            onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setFocused(false)}
+            onFocus={(e) => {
+              setFocused(true);
+              // reached by Tab or a click: remember where from, as Alt+N does
+              const from = e.relatedTarget as HTMLElement | null;
+              if (!returnTo.current && from && !e.currentTarget.contains(from)) returnTo.current = from;
+            }}
+            onBlur={(e) => {
+              if (e.currentTarget.contains(e.relatedTarget)) return;
+              setFocused(false);
+              returnTo.current = null; // gone elsewhere: that is where the focus is now
+            }}
             onKeyDown={(e) => {
               if (e.key !== "Escape") return;
               // only the toast closes: not the dialog it is in, nor the storyboard's swap or sheet
@@ -158,3 +175,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 export const useToast = () => useContext(Ctx);
+
+const FOCUSABLE =
+  "button:not(:disabled), [href], input:not(:disabled), select, textarea, [tabindex]:not([tabindex='-1'])";
+
+/** The focus leaves the closing toast: to where it came from, else to the dialog or the page's main content. */
+function focusBack(back: HTMLElement | null, box: HTMLElement) {
+  if (back?.isConnected && back !== document.body) {
+    back.focus({ preventScroll: true });
+    if (document.activeElement === back) return;
+  }
+  const dialog = box.closest("dialog");
+  if (dialog) {
+    const first = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].find((el) => !box.contains(el));
+    first?.focus({ preventScroll: true });
+    return;
+  }
+  const main = document.querySelector<HTMLElement>("main");
+  if (!main) return;
+  if (!main.hasAttribute("tabindex")) main.tabIndex = -1;
+  main.focus({ preventScroll: true });
+}

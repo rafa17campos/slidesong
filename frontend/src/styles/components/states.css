@@ -1,6 +1,6 @@
 /* Disabled and read-only states, the frozen-project bar, toasts on phones: after the pages, so they win over them. */
 @layer components {
-  .menu button[disabled] {
+  .menu button[aria-disabled="true"] {
     opacity: 0.45;
     cursor: default;
   }

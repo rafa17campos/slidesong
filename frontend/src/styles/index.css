@@ -37,3 +37,7 @@ body {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
+/* the page's main content takes the focus back from a closing notice: no ring around the whole page */
+main[tabindex="-1"]:focus {
+  outline: none;
+}

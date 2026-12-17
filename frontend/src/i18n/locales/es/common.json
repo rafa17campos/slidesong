@@ -58,7 +58,7 @@
     "play": "Ver el plano con música",
     "undo": "Deshacer",
     "redo": "Rehacer",
-    "toast": "Ir al Deshacer o Rehacer del aviso",
+    "toast": "Ir al Deshacer o Rehacer del aviso (no mientras escribes)",
     "help": "Ver estos atajos",
     "keyEnter": "Intro",
     "keyRedo": "Ctrl Mayús Z"

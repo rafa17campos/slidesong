@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 
-import { keys, planKey, readsImmich, useProject } from "./queries";
+import { keys, planKey, readsImmich, retryWhenImmichBack, useProject } from "./queries";
 import type { Project } from "./types";
 
 const view = (over: Partial<Project>) => ({ id: "p1", slots: [], running: null, edit_rev: 1, ...over });
@@ -63,5 +63,16 @@ describe("readsImmich", () => {
     expect(readsImmich(["snippet", "p1", 3, 0])).toBe(false); // a video cut by ffmpeg
     expect(readsImmich(["choose-alts", "p1", 3, []])).toBe(false); // a ranking POST
     expect(readsImmich(["config"])).toBe(false);
+  });
+});
+
+describe("retryWhenImmichBack", () => {
+  const q = (queryKey: readonly unknown[], status: string) => ({ queryKey, state: { status } });
+  it("asks again what reads Immich, and what failed, not a snippet that worked", () => {
+    expect(retryWhenImmichBack(q(keys.people, "success"))).toBe(true);
+    expect(retryWhenImmichBack(q(["choose-alts", "p1", 3, []], "error"))).toBe(true); // the ranking reads Immich
+    expect(retryWhenImmichBack(q(["snippet", "p1", 3, 0], "error"))).toBe(true);
+    expect(retryWhenImmichBack(q(["snippet", "p1", 3, 0], "success"))).toBe(false);
+    expect(retryWhenImmichBack(q(["choose-alts", "p1", 3, []], "success"))).toBe(false);
   });
 });

@@ -106,7 +106,8 @@
     "backup": "Copia de seguridad…",
     "copyRef": "Copiar referencia para Claude",
     "delete": "Borrar el proyecto",
-    "unlockToDelete": "Desbloquéalo antes para poder borrarlo"
+    "unlockToDelete": "Desbloquéalo antes para poder borrarlo",
+    "busy": "No mientras hay un trabajo en marcha"
   },
   "header": {
     "back": "Volver a tus vídeos",
