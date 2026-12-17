@@ -5,16 +5,21 @@ folded back into one record per video. Frames are sampled every EVERY seconds fr
 videos so there are never more than MAX_FRAMES; Immich's preview is always analysed too (its face boxes are relative
 to it). Frames are read with ffmpeg seeking straight into Immich's playback stream (HTTP Range), so a long video is
 not downloaded whole, and kept in a cache shared by jobs: the tagger's job and the scorer's job of the same videos
-extract them once.
+extract them once. ffmpeg reads the stream through Playback, on 127.0.0.1, which adds the Immich key: never on
+ffmpeg's command line, which other processes on the machine can read.
 """
 import hashlib
+import hmac
 import json
 import os
+import secrets
 import shutil
 import statistics
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 FIRST_AT = 1.0  # s: many videos open on black or a fade
@@ -164,19 +169,95 @@ def fold_scores(asset, lines):
     return {**rec, **_video_fields(lines)}
 
 
+PASSED_ON = ("content-type", "content-length", "content-range", "accept-ranges", "content-encoding")
+
+
+class Playback:
+    """Immich's playback stream of the videos `allow`ed, served on 127.0.0.1 with the Immich key added, HTTP Range
+    passed on (ffmpeg seeks by asking again from another byte). Only at a random path, and only those videos."""
+
+    def __init__(self, immich, key):
+        import httpx
+        self.immich, self.key = immich.rstrip("/"), key
+        self.secret = secrets.token_urlsafe(18)
+        self.allowed = set()
+        self.client = httpx.Client(timeout=FRAME_TIMEOUT)
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                outer._serve(self)
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def url(self, asset):
+        self.allowed.add(asset)
+        return f"http://127.0.0.1:{self.server.server_address[1]}/{self.secret}/{asset}"
+
+    def _serve(self, h):
+        import httpx
+        _, secret, asset = (h.path.split("/", 2) + ["", ""])[:3]
+        if not hmac.compare_digest(secret.encode(), self.secret.encode()) or asset not in self.allowed:
+            h.send_error(404)
+            return
+        headers = {"x-api-key": self.key, **({"range": h.headers["range"]} if h.headers.get("range") else {})}
+        answered = False
+        try:
+            with self.client.stream("GET", f"{self.immich}/api/assets/{asset}/video/playback", headers=headers) as r:
+                h.send_response(r.status_code)
+                answered = True
+                for k in PASSED_ON:
+                    if k in r.headers:
+                        h.send_header(k, r.headers[k])
+                h.send_header("connection", "close")
+                h.end_headers()
+                for chunk in r.iter_raw(65536):  # small: what ffmpeg leaves unread is not fetched far ahead
+                    h.wfile.write(chunk)
+        except httpx.HTTPError:  # Immich failed: ffmpeg sees an error or a short read, as when it read it itself
+            if not answered:
+                try:
+                    h.send_error(502)
+                except OSError:
+                    pass
+        except OSError:  # ffmpeg hung up (it has its frame, or seeks elsewhere)
+            pass
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.client.close()
+
+
 class Extractor:
-    """Frames of Immich videos, through ffmpeg, cached in `cache` (one folder per video and version of it)."""
+    """Frames of Immich videos, through ffmpeg, cached in `cache` (one folder per video and version of it). close()
+    when done with it."""
 
     def __init__(self, immich, key, cache, check=lambda: None, log=print):
         self.immich, self.key, self.cache = immich.rstrip("/"), key, Path(cache)
         self.check, self.log = check, log
         self._zscale = None
+        self._playback = None
         self.used = set()  # cache folders of this job's videos
         self.unreadable = set()  # videos ffmpeg failed on at every time asked
         self.empty = set()  # videos ffmpeg read but found no frame in at any time asked
 
-    def _input(self, url):
-        return ["-headers", f"x-api-key: {self.key}\r\n", "-recv_buffer_size", str(RECV_BUFFER), "-i", url]
+    def _url(self, asset):
+        if self._playback is None:
+            self._playback = Playback(self.immich, self.key)
+        return self._playback.url(asset)
+
+    def close(self):
+        if self._playback is not None:
+            self._playback.close()
+            self._playback = None
+
+    @staticmethod
+    def _input(url):
+        return ["-recv_buffer_size", str(RECV_BUFFER), "-i", url]
 
     def _run(self, cmd, timeout):
         """Run ffmpeg/ffprobe, killed when the job is cancelled or it takes too long. (returncode, stdout); -1 when
@@ -263,7 +344,7 @@ class Extractor:
             pass
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir(parents=True, exist_ok=True)
-        url = f"{self.immich}/api/assets/{asset}/video/playback"
+        url = self._url(asset)
         stream, vf = self._probe(url, asset)
 
         def one(t):

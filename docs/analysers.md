@@ -16,6 +16,7 @@ licence, your own heuristics).
   "version": 4,
   "script": "score.py",
   "local_images": true,
+  "credentials": "env",
   "face_focus": { "blurry": 1.6, "soft": 1.8 }
 }
 ```
@@ -27,6 +28,9 @@ licence, your own heuristics).
   Windows).
 - `local_images` (optional): the script reads an item's `image` (a local file) instead of fetching it (see
   [Videos](#videos)). Without it, the worker analyses videos on their preview only, even when `deep` is asked for.
+- `credentials`: `"env"`, the script reads the Immich key or token from its environment only (see below).
+  Without it the worker also writes them into `input.json` (`immich_key`, `token`), as it used to, and says so in
+  its log: deprecated, for this release only.
 - `face_focus` (scorer, optional): below `blurry` a face counts as blurry, below `soft` as a bit soft, in the scale
   of the scorer's own `focus`. Without it, face sharpness is not judged.
 
@@ -40,8 +44,11 @@ licence, your own heuristics).
 Either `immich_url`, with the key in the environment variable `ANALYSER_IMMICH_KEY` (fetch
 `GET {immich_url}/api/assets/{id}/thumbnail?size=preview` with the header `x-api-key`), or `images_url`, with the
 token in `ANALYSER_TOKEN` (fetch `GET {images_url}/api/assets/{id}/preview` with `Authorization: Bearer {token}`).
-The key or token is never written to a file; the script's environment is the worker's without its own secrets
-(`WORKER_TOKEN`, `WORKER_TOKENS`, `IMMICH_API_KEY`).
+The key or token is not written to a file (for an analyser whose manifest says `"credentials": "env"`; others still
+find it in `input.json` for one release, readable by the worker's user only and deleted once the script ends); the
+script's environment is the worker's without its own secrets (`WORKER_TOKEN`, `WORKER_TOKENS`, `IMMICH_API_KEY`).
+An analyser that gives no record at all for a batch (it could read no photo: Immich is down, or it looked for its
+key where there is none) is a `warning: ` in the worker's log.
 
 The reference scorer also fetches the photo's `original` (same paths, `original` instead of the preview) when a face is under 200 px wide in the preview, and measures those faces on it: only an
 image original (never a video's), keeping just a crop around each small face, and on the preview as before when the
@@ -50,7 +57,10 @@ photo, with the person's name (empty when unknown) and `person_id` (the Immich p
 has none); the tagger gets no faces. An item without `faces` has faces that are not known (`[]` means it has none):
 the scorer then writes no `faces` in its record. The worker looks the faces up in Immich for the items a client sent
 without them; a photo Immich gives no faces for (it is down, or answers an error) is left out of the job, so the
-client asks for it again later, rather than stored as a photo without faces.
+client asks for it again later, rather than stored as a photo without faces. A worker without an Immich key of its
+own (`GET /health`: `own_immich` false) cannot look them up and leaves out every item sent without `faces`;
+Slidesong does not even send those to it (nor to a worker too old to say), and never stores a record without
+`faces` of a photo it sent without them.
 
 A client of the worker sends `id` (an Immich asset id: letters, digits, `-` and `_`); anything else is refused
 (`400`), and an `image` it sends is ignored.
@@ -61,8 +71,12 @@ manifest says `local_images` get such items.
 
 Lines a script writes to stderr starting with `warning: ` show up in the worker's log.
 
-A job has a time limit, generous (30 min plus 10 s per item, 2 min per item with `video_mode` `deep`): past it the
-worker kills the script and the job ends in `error`.
+A job has a time limit, generous (30 min plus 10 s per item; `slidesong/limits.py`): past it the worker kills the
+script and the job ends in `error`. With `video_mode` `deep` it starts at 2 min per item and, once the worker knows
+which items are videos and how long, becomes 30 min plus 10 s per item plus, per video analysed deep, 1 min and
+30 s per frame (up to 30). No job gets more than 24 h. `GET /jobs/{id}` gives the job's current `limit` (seconds
+from its start): a client waits at least that long, plus a margin (Slidesong: 10 min) longer than the 2 min the
+worker gives a job past its limit before it gives up on it.
 
 ## Output: `output.jsonl`
 One JSON object per photo, written as soon as it is done (the worker counts lines for the progress). A photo that
@@ -120,9 +134,9 @@ Frames come from the video stream with the most frames, never a cover picture: a
 hidden video half of a live photo) also carries its still as a one-frame video stream with more pixels, which ffmpeg
 would pick on its own. Frames are JPEGs about the size of Immich's preview (1440 px on the longer side), HDR videos (PQ, HLG) tone-mapped
 to SDR when the worker's ffmpeg has the `zscale` filter (a warning in the log otherwise). The worker's Immich key
-also needs `asset.view` for the playback stream (already in the list of the README). The key reaches ffmpeg as a
-command-line argument, so other processes on the GPU machine can see it: run the worker under its own user, or on a
-machine of its own.
+also needs `asset.view` for the playback stream (already in the list of the README). ffmpeg reads the stream
+through the worker itself, on `127.0.0.1` at a random path and only for the running job's videos, which adds the key
+on its way to Immich: the key is never on a command line, which other processes on the GPU machine can read.
 
 **Frames are shared by jobs.** They are kept in `WORKER_DIR/slidesong-worker/frames/`, one folder per video and
 version of it (Immich's checksum), so a client's `/tag` job and its `/score` job of the same videos extract them

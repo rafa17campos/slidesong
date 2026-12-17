@@ -36,9 +36,8 @@ def test_photo_source_per_client(worker, monkeypatch):
     worker._can_fetch("photo-library")  # with its own Immich key, for anyone
 
 
-def test_scripts_get_immich_as_the_source_when_the_worker_has_a_key(worker, monkeypatch, tmp_path):
-    monkeypatch.setattr(worker, "IMMICH", "http://immich:2283")
-    monkeypatch.setattr(worker, "IMMICH_KEY", "k")
+def _recording_script(monkeypatch, worker, records=()):
+    """Popen standing in for an analyser: {"input": its input file, "env": its environment}."""
     monkeypatch.setattr(worker, "_venv_python", lambda folder: None)
     calls = {}
 
@@ -51,23 +50,55 @@ def test_scripts_get_immich_as_the_source_when_the_worker_has_a_key(worker, monk
     def popen(cmd, env=None, **kw):
         calls["input"] = json.loads(open(cmd[-2], encoding="utf-8").read())
         calls["env"] = env
-        open(cmd[-1], "w").write("")
+        open(cmd[-1], "w").write("".join(json.dumps(r) + "\n" for r in records))
         return Proc()
     import subprocess
     monkeypatch.setattr(subprocess, "Popen", popen)
+    return calls
+
+
+def test_scripts_get_immich_as_the_source_when_the_worker_has_a_key(worker, monkeypatch, tmp_path):
+    monkeypatch.setattr(worker, "IMMICH", "http://immich:2283")
+    monkeypatch.setattr(worker, "IMMICH_KEY", "k")
+    (tmp_path / "analyser.json").write_text(json.dumps({"kind": "tagger", "credentials": "env"}))
+    calls = _recording_script(monkeypatch, worker)
     worker._run_script(tmp_path, "tag.py", [{"id": "a"}], tmp_path, lambda x: None, "r.json")
     assert calls["input"] == {"immich_url": "http://immich:2283", "items": [{"id": "a"}]}
     # the key in the environment, never in a file; other clients' tokens not at all
     assert calls["env"]["ANALYSER_IMMICH_KEY"] == "k" and "ANALYSER_TOKEN" not in calls["env"]
     assert not {"WORKER_TOKEN", "WORKER_TOKENS", "IMMICH_API_KEY"} & set(calls["env"])
-    assert "k" not in (tmp_path / "in.json").read_text()
+    assert not (tmp_path / "in.json").exists()
 
 
 def test_scripts_get_the_token_through_slidesong_without_a_key(worker, monkeypatch, tmp_path):
     monkeypatch.setenv("SLIDESONG_IMAGES_URL", "http://app:8096")
-    source, env = worker._script_source()
+    source, env = worker._script_source({"credentials": "env"})
     assert source == {"images_url": "http://app:8096"}
     assert env["ANALYSER_TOKEN"] == "slide-tok" and "ANALYSER_IMMICH_KEY" not in env and "WORKER_TOKEN" not in env
+
+
+def test_an_older_analyser_still_finds_its_key_in_its_input_for_now(worker, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(worker, "IMMICH", "http://immich:2283")
+    monkeypatch.setattr(worker, "IMMICH_KEY", "k")
+    (tmp_path / "analyser.json").write_text(json.dumps({"kind": "tagger", "name": "mine", "script": "tag.py"}))
+    calls = _recording_script(monkeypatch, worker, [{"id": "a", "tags": []}])
+    worker._run_script(tmp_path, "tag.py", [{"id": "a"}], tmp_path, lambda x: None, "r.json")
+    assert calls["input"]["immich_key"] == "k" and calls["env"]["ANALYSER_IMMICH_KEY"] == "k"
+    assert not (tmp_path / "in.json").exists()  # not left behind
+    assert '"credentials": "env"' in capsys.readouterr().out
+    monkeypatch.setattr(worker, "IMMICH_KEY", "")
+    assert worker._script_source({})[0]["token"] == "slide-tok"
+    for folder in (worker.SCORER_DIR, worker.TAGGER_DIR):  # the shipped ones read the environment
+        assert worker.analyser(folder)["credentials"] == "env"
+
+
+def test_an_analyser_giving_no_record_at_all_is_logged(worker, monkeypatch, tmp_path, capsys):
+    (tmp_path / "analyser.json").write_text(json.dumps({"kind": "tagger", "credentials": "env"}))
+    _recording_script(monkeypatch, worker)
+    worker._run_script(tmp_path, "tag.py", [{"id": "a"}, {"id": "b"}], tmp_path, lambda x: None, "r.json")
+    assert "warning: tag.py gave no record for any of 2 items" in capsys.readouterr().out
+    worker._run_script(tmp_path, "tag.py", [], tmp_path, lambda x: None, "r.json")
+    assert "no record" not in capsys.readouterr().out
 
 
 class FakeClient:
@@ -226,17 +257,65 @@ def test_a_job_past_its_time_is_stopped_with_its_script(worker, monkeypatch, tmp
 def test_a_job_stuck_past_its_time_is_given_up_on(worker, monkeypatch):
     import threading
     monkeypatch.setattr(worker, "GRACE", 0.05)
+    monkeypatch.setattr(worker, "KILL_WAIT", 0.05)
     release = threading.Event()
     jid = worker._start("render", lambda d, prog: release.wait(5), "slidesong", 0)  # never reports progress
+    job = worker._jobs[jid]
     try:
-        _wait_for(lambda: worker._jobs[jid]["state"] != "running")
-        assert worker._jobs[jid]["state"] == "error" and worker._jobs[jid]["cancel"]
-        _wait_for(lambda: not worker._busy.locked())  # other jobs can run
+        _wait_for(lambda: job["state"] != "running")
+        assert job["state"] == "error" and job["cancel"] and "stopped after" in job["error"]
+        _wait_for(lambda: worker._busy.acquire(blocking=False))  # other jobs can run: the next one takes it
     finally:
         release.set()
-    _wait_for(lambda: worker._busy.acquire(blocking=False))  # the stuck job ending does not let go twice
-    worker._busy.release()
-    assert worker._jobs[jid]["state"] == "error"
+    try:
+        job["_thread"].join(5)
+        assert not job["_thread"].is_alive()
+        assert worker._busy.locked()  # the stuck job ending did not let go of the next job's hold
+    finally:
+        if worker._busy.locked():
+            worker._busy.release()
+    assert job["state"] == "error"
+
+
+def test_a_job_given_up_on_has_its_processes_killed_first(worker, monkeypatch):
+    import subprocess
+    import sys
+    import threading
+    monkeypatch.setattr(worker, "GRACE", 0.05)
+    started = threading.Event()
+    procs = []
+
+    def fn(d, prog):  # a render writing to an ffmpeg that no longer reads: stuck, never reporting
+        p = worker.render._popen([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.PIPE)
+        procs.append(p)
+        started.set()
+        p.wait()
+    jid = worker._start("render", fn, "slidesong", 0.2)
+    assert started.wait(5)
+    job = worker._jobs[jid]
+    _wait_for(lambda: not worker._busy.locked())
+    assert procs[0].poll() is not None and job["state"] == "error"
+    job["_thread"].join(5)
+    assert not job["_thread"].is_alive()
+
+
+def test_the_folder_of_a_job_still_running_is_removed_when_it_ends(worker, monkeypatch):
+    import threading
+    monkeypatch.setattr(worker, "GRACE", 0.05)
+    monkeypatch.setattr(worker, "KILL_WAIT", 0.05)
+    release = threading.Event()
+
+    def fn(d, prog):
+        release.wait(5)
+        (d / "out.mp4").write_bytes(b"late")  # still writing there after it was given up on
+    jid = worker._start("render", fn, "slidesong", 0)
+    job = worker._jobs[jid]
+    _wait_for(lambda: job["state"] != "running" and not worker._busy.locked())
+    worker.delete(jid, "slidesong")
+    assert jid not in worker._jobs and (worker.WORK / jid).exists()  # not under the running thread
+    release.set()
+    job["_thread"].join(5)
+    assert not (worker.WORK / jid).exists()
 
 
 def test_a_cancelled_job_leaves_no_files(worker):
@@ -274,7 +353,8 @@ def test_analysers_announce_who_they_are(worker, tmp_path, monkeypatch):
     import json as js
     h = worker.health()
     assert h["scorer_info"] == {"kind": "scorer", "name": "aesthetic-v2.5", "version": 4, "script": "score.py",
-                                "local_images": True, "face_focus": {"blurry": 1.6, "soft": 1.8}}
+                                "local_images": True, "credentials": "env",
+                                "face_focus": {"blurry": 1.6, "soft": 1.8}}
     assert h["tagger_info"]["local_images"] is True
     assert h["scorer_name"] == "aesthetic-v2.5" and h["tagger_info"]["name"] == h["tagger_model"]
     # another scorer: its own folder and manifest (SCORER_DIR)
@@ -335,24 +415,48 @@ def test_slidesong_sends_the_person_ids_and_leaves_unknown_faces_to_the_worker(m
         if id not in faces:
             raise immich.httpx.ConnectError("down")
         return faces[id]
-    sent = []
+    sent, stored, health = [], [], {"scorer": True, "own_immich": True}
     monkeypatch.setattr(immich, "_get", get)
-    for a in ("a", "b"):
-        immich._faces_cache.pop(a, None)
     monkeypatch.setattr(insights, "pull", lambda ids: None)
-    monkeypatch.setattr(remote, "available", lambda: {"scorer": True})
-    monkeypatch.setattr(remote, "score", lambda items, progress=None: sent.extend(items) or [])
+    monkeypatch.setattr(remote, "available", lambda: health)
+
+    def score(items, progress=None):  # a worker that scores what it is sent, faces or not
+        sent.extend(items)
+        return [{"id": it["id"], "aesthetic": 5.0, **({"faces": []} if "faces" in it or it["id"] in looked_up else {})}
+                for it in items]
+    monkeypatch.setattr(remote, "score", score)
     monkeypatch.setattr(scores, "use_scorer", lambda info: None)
     monkeypatch.setattr(scores, "missing", lambda ids: list(ids))
-    monkeypatch.setattr(scores, "put", lambda recs: None)
+    monkeypatch.setattr(scores, "put", lambda recs: stored.extend(recs))
     monkeypatch.setattr(jobs, "tag_missing", lambda *a, **k: 0)
-    try:
-        jobs.score_missing(["a", "b"])
-    finally:
+
+    def run():
+        sent.clear()
+        stored.clear()
         for a in ("a", "b"):
             immich._faces_cache.pop(a, None)
+        try:
+            jobs.score_missing(["a", "b"])
+        finally:
+            for a in ("a", "b"):
+                immich._faces_cache.pop(a, None)
+    looked_up = {"b"}
+    run()
     assert [f["person_id"] for f in sent[0]["faces"]] == [pid, None]
     assert sent[1] == {"id": "b"}  # Immich did not answer: the worker looks its faces up
+    assert [r["id"] for r in stored] == ["a", "b"]
+    looked_up = set()  # it did not (an older worker): a record without faces is not kept
+    run()
+    assert [r["id"] for r in stored] == ["a"]
+    del health["own_immich"]  # a worker that cannot look faces up, or too old to say: b is asked again next time
+    run()
+    assert [it["id"] for it in sent] == ["a"] and [r["id"] for r in stored] == ["a"]
+
+
+def test_a_worker_without_an_immich_key_leaves_out_photos_of_unknown_faces(worker):
+    items = [{"id": "a"}, {"id": "b", "faces": []}]
+    assert worker._immich_faces(items) == {"a"} and "faces" not in items[0]
+    assert worker.health()["own_immich"] is False
 
 
 def _fake_script(monkeypatch, worker, lines_for, seen):
@@ -553,3 +657,60 @@ def test_deep_a_video_with_no_frame_anywhere_says_so(worker, monkeypatch, tmp_pa
     worker._analyse(worker.TAGGER_DIR, "tag", "tag.py", [{"id": "v"}], tmp_path, _prog(), "deep")
     log = capsys.readouterr().out
     assert "warning: video v: no frame at the sampled times" in log and "could not read" not in log
+
+
+def test_a_render_with_an_odd_song_duration_gets_the_default_limit(worker, monkeypatch):
+    import asyncio
+    from starlette.datastructures import UploadFile
+    import io
+    started = {}
+    monkeypatch.setattr(worker, "_start", lambda kind, fn, client, limit: started.update(limit=limit) or "j")
+    for dur in ("NaN", "Infinity", "1e999"):
+        song = UploadFile(io.BytesIO(b"x"), filename="song.mp3")
+        asyncio.run(worker.post_render('{"song": {"duration": %s}, "assets": {}}' % dur, "preview", song, [],
+                                       "slidesong"))
+        assert started["limit"] == worker.job_limit("render", seconds=600)
+
+
+def test_a_job_stopped_for_its_time_says_so_in_the_users_language(worker):
+    from slidesong import i18n
+    tok = i18n.LANG.set("es")
+    try:
+        assert i18n.localize(f"GPU computer: {worker._stopped(1800)}") == \
+            "el PC de la GPU: parado a los 30 min, lo máximo que puede durar este trabajo"
+        assert i18n.localize(worker._stopped(600)) == "parado a los 10 min, lo máximo que puede durar este trabajo"
+    finally:
+        i18n.LANG.reset(tok)
+
+
+def test_deep_sets_the_jobs_time_by_its_videos_length(worker, monkeypatch, tmp_path):
+    _deep_worker(worker, monkeypatch, tmp_path, lambda asset, times: times)
+    prog = _prog()
+    limits = []
+    prog.set_limit = limits.append
+    worker._video_frames([{"id": "a"}, {"id": "v"}, {"id": "s"}, {"id": "x"}], worker._part(prog, 0, 0.3))
+    # v: 12 s, 3 frames; s: under a second, its preview only; a and x analysed as in fast
+    assert limits == [worker.deep_limit(4, [3, 0])]
+    assert worker.deep_limit(1, [30]) > worker.job_limit("tag", 1, deep=True)  # a long video gets more time
+    assert worker.deep_limit(500, []) < worker.job_limit("tag", 500, deep=True)  # photos only: as in fast
+
+
+def test_a_job_given_more_time_is_not_stopped_or_given_up_on(worker, monkeypatch):
+    import time
+    monkeypatch.setattr(worker, "GRACE", 0.05)
+
+    def fn(d, prog):
+        prog.set_limit(30)
+        time.sleep(0.3)  # past its first limit and GRACE
+        prog(0.5)
+        (d / "result.json").write_text("[]")
+    jid = worker._start("tag", fn, "photo-library", 0)
+    _wait_for(lambda: worker._jobs[jid]["state"] != "running")
+    j = worker.job(jid, "photo-library")
+    assert j["state"] == "done" and 30 <= j["limit"] <= 31
+    _wait_for(lambda: not worker._busy.locked())
+
+    jid = worker._start("tag", lambda d, prog: prog.set_limit(float("inf")) or prog.set_limit(1e12), "slidesong", 5)
+    _wait_for(lambda: worker._jobs[jid]["state"] != "running")
+    assert worker._jobs[jid]["limit"] == worker.MAX
+    _wait_for(lambda: not worker._busy.locked())
