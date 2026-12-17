@@ -43,8 +43,11 @@ def lock(pid):
         return _locks.setdefault(pid, threading.RLock())
 
 
+PID = re.compile(r"[a-z0-9-]{3,80}")  # what a project id looks like (slugify + a few hex digits)
+
+
 def pdir(pid) -> Path:
-    if not re.fullmatch(r"[a-z0-9-]{3,80}", pid or ""):
+    if not PID.fullmatch(pid or ""):
         raise HTTPException(404)
     d = PROJECTS / pid
     if not (d / "project.json").exists():

@@ -313,7 +313,7 @@ def worker_takes(health, images):
 
 def job_render(pid, quality):
     def fn(progress):
-        p = planning.ensure_plan(pid)  # the shots its plan was built from (made under the project's lock)
+        p = planning.ensure_plan(pid)  # the shots its plan was built from (stored only if they did not change)
         rev = p.get("edit_rev", 0)  # the edits this video includes
         vhash = planning.video_hash(p)
         d = store.PROJECTS / pid

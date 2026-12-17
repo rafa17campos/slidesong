@@ -123,6 +123,32 @@ def test_restart_marks_interrupted_jobs_and_removes_partial_files(tmp_path, monk
     assert not (tmp_path / pid / "renders" / "x.part.mp4").exists()
 
 
+def test_restart_removes_project_folders_left_without_project_json(tmp_path, monkeypatch):
+    """A deletion or a new version cut short leaves a folder with no project.json: it goes. Nothing else does: a
+    project being written, a link, a folder not named like a project, a file."""
+    from slidesong import app as A
+    projects, outside = tmp_path / "projects", tmp_path / "outside"
+    projects.mkdir()
+    outside.mkdir()
+    (outside / "keep.txt").write_text("x")
+    monkeypatch.setattr(store, "PROJECTS", projects)
+    monkeypatch.setattr(store, "DATA", tmp_path)
+    pid = _project(projects)
+    (projects / pid / "upload-0a1b2c.mp3.part").write_bytes(b"half")
+    (projects / "gone-1a2b" / "renders").mkdir(parents=True)
+    (projects / "gone-1a2b" / "renders" / "v.mp4").write_bytes(b"video")
+    (projects / "new-3c4d").mkdir()
+    (projects / "new-3c4d" / "project.json.tmp").write_text("{}")
+    (projects / "lost+found").mkdir()
+    (projects / "link-5e6f").symlink_to(outside, target_is_directory=True)
+    (projects / "stray-file").write_text("x")
+    A.cleanup_after_restart()
+    assert sorted(x.name for x in projects.iterdir()) == sorted([pid, "new-3c4d", "lost+found", "link-5e6f",
+                                                                 "stray-file"])
+    assert (outside / "keep.txt").exists() and store.load(pid)
+    assert not list((projects / pid).glob("upload*"))
+
+
 def test_video_hash_tells_whether_a_render_is_up_to_date(tmp_path, client):
     pid = _project(tmp_path)
     h0 = client.get(f"/api/projects/{pid}").json()["video_hash"]

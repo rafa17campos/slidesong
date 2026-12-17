@@ -6,12 +6,13 @@ import json
 import os
 import threading
 import time
+from contextlib import contextmanager
 
 import pytest
 from fastapi.testclient import TestClient
 
 from slidesong import analyze, api_images, api_projects, api_shots, immich, jobs, learn, plan, planning
-from slidesong import remote, scores, store, suggest
+from slidesong import remote, render, scores, store, suggest
 
 
 def _project(tmp_path, pid="proj1", **extra):
@@ -45,25 +46,69 @@ def client(env):
     return TestClient(A.app)
 
 
-def test_the_plan_is_built_and_stored_under_the_projects_lock(env, monkeypatch):
-    """A shot split while the plan is built waits: a render gets the shots its plan was made from."""
+def _shots(p):
+    return {"shots": [{"slots": list(range(len(p["slots"])))}], "boundaries": []}
+
+
+def test_an_edit_made_while_the_plan_is_built_is_not_held_up_and_the_plan_follows_it(env, monkeypatch):
+    """The plan is made without the project's lock (Immich may hang); one made from shots that changed meanwhile
+    is not stored: it is made again, and the project returned is the one its plan was built from."""
     _project(env)
-    edit, waited = [], []
+    lk, built = store.lock("proj1"), []
 
     def build(p):
-        t = threading.Thread(target=store.update, args=("proj1", lambda q: q["slots"].append(
-            {"asset": "c", "start": 6, "end": 7})), kwargs={"undo": "cut shot 2 in two"})
-        t.start()
-        t.join(0.3)
-        edit.append(t)
-        waited.append(t.is_alive())
-        return {"shots": [{"slots": list(range(len(p["slots"])))}], "boundaries": []}
+        built.append((len(p["slots"]), lk._is_owned()))
+        if len(built) == 1:  # a shot split meanwhile, from another request
+            t = threading.Thread(target=store.update, args=("proj1", lambda q: q["slots"].append(
+                {"asset": "c", "start": 6, "end": 7})), kwargs={"undo": "cut shot 2 in two"})
+            t.start()
+            t.join(10)
+            assert not t.is_alive()  # it went through while the plan was being made
+        return _shots(p)
     monkeypatch.setattr(plan, "build", build)
     p = planning.ensure_plan("proj1")
-    edit[0].join()
-    assert waited == [True]
-    assert len(p["slots"]) == 2 and p["plan"]["shots"][0]["slots"] == [0, 1]
-    assert len(store.load("proj1")["slots"]) == 3  # the edit went through after it
+    assert built == [(2, False), (3, False)]
+    assert len(p["slots"]) == 3 and p["plan"]["shots"][0]["slots"] == [0, 1, 2]
+    assert store.load("proj1")["plan"] == p["plan"] and store.load("proj1")["edit_rev"] == 1
+
+
+def test_edits_that_keep_landing_get_the_plan_made_under_the_lock(env, monkeypatch):
+    _project(env)
+    lk, owned = store.lock("proj1"), []
+
+    def build(p):
+        owned.append(lk._is_owned())
+        if not lk._is_owned():
+            store.update("proj1", lambda q: q.update(theme=f"t{len(owned)}"), undo="change the theme")
+        return _shots(p)
+    monkeypatch.setattr(plan, "build", build)
+    p = planning.ensure_plan("proj1")
+    assert owned == [False] * planning.PLAN_TRIES + [True]
+    assert p["theme"] == f"t{planning.PLAN_TRIES}" and store.load("proj1") == p
+
+
+def test_a_plan_made_while_the_project_was_blocked_is_not_stored(env, monkeypatch):
+    _project(env, plan={"shots": [{"slots": [0]}], "boundaries": []})
+
+    def build(p):
+        store.update("proj1", lambda q: q.update(frozen={"at": "x"}))
+        return _shots(p)
+    monkeypatch.setattr(plan, "build", build)
+    p = planning.ensure_plan("proj1")
+    assert p["frozen"] and p["plan"]["shots"][0]["slots"] == [0]  # the plan it was blocked with
+
+
+def test_job_progress_written_meanwhile_does_not_make_the_plan_again(env, monkeypatch):
+    _project(env)
+    n = []
+
+    def build(p):
+        n.append(1)
+        store.update("proj1", lambda q: q["jobs"].update(render={"progress": 0.5}))
+        return _shots(p)
+    monkeypatch.setattr(plan, "build", build)
+    p = planning.ensure_plan("proj1")
+    assert n == [1] and p["jobs"]["render"]["progress"] == 0.5 and p["plan"]["shots"]
 
 
 def test_a_new_pace_takes_each_shots_choices_along_with_its_photo(env, client, monkeypatch):
@@ -102,6 +147,24 @@ def test_a_job_started_while_a_song_uploads_keeps_the_old_song(env, client, monk
     assert r.status_code == 409
     assert (d / "song.mp3").read_bytes() == b"OLD SONG" and not list(d.glob("upload*"))
     assert store.load("proj1")["slots"]
+
+
+def test_two_uploads_at_once_do_not_mix(env, monkeypatch):
+    """Each upload is written to a file of its own: one landing while another is read does not take its file."""
+    from starlette.datastructures import UploadFile
+    d = _project(env)
+    seen = []
+
+    def duration(path):
+        seen.append(path.name)
+        if len(seen) == 1:  # while the first is checked, a second one comes and is stored
+            api_projects.api_song("proj1", UploadFile(io.BytesIO(b"SECOND"), filename="b.mp3"))
+        return 5.0
+    monkeypatch.setattr(analyze, "duration", duration)
+    r = api_projects.api_song("proj1", UploadFile(io.BytesIO(b"FIRST"), filename="a.mp3"))
+    assert r["song"]["name"] == "a.mp3" and (d / "song.mp3").read_bytes() == b"FIRST"
+    assert seen[0] != seen[1] and all(n.startswith("upload") and n.endswith(".part") for n in seen)
+    assert not list(d.glob("upload*"))
 
 
 def test_uploads_are_not_read_on_the_event_loop():
@@ -155,16 +218,107 @@ def test_a_burst_looked_up_while_the_shots_change_does_not_fail(env, client, mon
     assert r.status_code == 200 and len(store.load("proj1")["slots"]) == 1
 
 
-def test_deleting_waits_for_an_edit_in_flight(env, client):
+class _LockSpy:
+    """store.lock, telling when a request has got to it (and is waiting there while the test holds it)."""
+    def __init__(self, monkeypatch):
+        self.real, self.arrived = store.lock, threading.Semaphore(0)
+        self.before = None  # called by a request just before it takes the lock
+        main = threading.current_thread()
+
+        @contextmanager
+        def lock(pid):
+            if threading.current_thread() is not main:
+                if self.before:
+                    self.before()
+                self.arrived.release()
+            with self.real(pid):
+                yield
+        monkeypatch.setattr(store, "lock", lock)
+
+    def wait(self, n=1):
+        for _ in range(n):
+            assert self.arrived.acquire(timeout=10)
+
+
+def test_deleting_waits_for_an_edit_in_flight(env, client, monkeypatch):
     d = _project(env)
-    out = []
-    with store.lock("proj1"):  # an edit, or a job starting
+    spy, out = _LockSpy(monkeypatch), []
+    with spy.real("proj1"):  # an edit, or a job starting
         t = threading.Thread(target=lambda: out.append(client.delete("/api/projects/proj1").status_code))
         t.start()
-        t.join(0.3)
-        assert t.is_alive() and (d / "project.json").exists()
-    t.join()
+        spy.wait()  # the deletion is at the lock, held here
+        assert (d / "project.json").exists() and not out
+    t.join(10)
     assert out == [200] and not d.exists()
+
+
+def test_a_double_tap_on_delete_is_not_found_the_second_time(env, client, monkeypatch):
+    d = _project(env)
+    spy, out = _LockSpy(monkeypatch), []
+    with spy.real("proj1"):  # both taps are past the first check, at the lock
+        ts = [threading.Thread(target=lambda: out.append(client.delete("/api/projects/proj1",
+                                                                       headers={"accept-language": "es"})))
+              for _ in range(2)]
+        for t in ts:
+            t.start()
+        spy.wait(2)
+    for t in ts:
+        t.join(10)
+    assert sorted(r.status_code for r in out) == [200, 404] and not d.exists()
+    assert next(r for r in out if r.status_code == 404).json()["detail"] == "Proyecto no encontrado"
+
+
+def test_an_undo_checks_the_running_job_under_the_lock(env, client, monkeypatch):
+    """An analysis that starts while an undo waits for the lock: the undo is refused, not made under it."""
+    _project(env)
+    store.update("proj1", lambda q: q.update(theme="beach"), undo="change the theme")
+    spy = _LockSpy(monkeypatch)
+    spy.before = lambda: store.running.__setitem__("proj1", "analyze")
+    r = client.post("/api/projects/proj1/undo")
+    assert r.status_code == 409 and store.load("proj1")["theme"] == "beach"
+
+
+def test_a_job_waits_for_the_projects_lock(env):
+    """A job starts under the project's lock: a check made under it (deleting, a new song) holds until it is done."""
+    _project(env)
+    lk = store.lock("proj1")
+    held, free, calling, ran = (threading.Event() for _ in range(4))
+    owned = []
+
+    class Running(dict):  # whether run_job holds the project's lock when it marks the job
+        def __setitem__(self, k, v):
+            owned.append(lk._is_owned())
+            super().__setitem__(k, v)
+
+    def hold():
+        with lk:
+            held.set()
+            free.wait(10)
+    holder = threading.Thread(target=hold)
+    holder.start()
+    assert held.wait(10)
+    real_running = store.running
+    store.running = Running(real_running)
+    try:
+        def start():
+            calling.set()
+            jobs.run_job("proj1", "render", lambda progress: ran.set())
+        runner = threading.Thread(target=start)
+        runner.start()
+        assert calling.wait(10)
+        assert not ran.wait(0.3) and "proj1" not in store.running and runner.is_alive()
+        free.set()
+        assert ran.wait(10)
+        runner.join(10)
+        holder.join(10)
+        assert owned == [True]
+        for _ in range(500):  # the job's thread frees the project
+            if "proj1" not in store.running:
+                break
+            time.sleep(0.01)
+    finally:
+        store.running = real_running
+        free.set()
 
 
 def test_no_job_starts_on_a_project_being_deleted(env, client):
@@ -189,21 +343,34 @@ def test_old_snippets_go_from_every_project_and_videos_stay(env):
         assert (env / pid / "renders" / "old.mp4").exists()
 
 
-def test_the_plan_in_an_edits_reply_is_that_edits(env, client, monkeypatch):
-    """Another edit landing between an edit and its reply waits: «Undo» on the toast undoes the right one."""
+def test_a_snippet_prunes_only_its_projects(env, client, monkeypatch):
+    d = _project(env)
+    other = env / "p-two" / "snips"
+    other.mkdir(parents=True)
+    for f in (d / "snips" / "old.mp4", other / "old.mp4"):
+        f.parent.mkdir(exist_ok=True)
+        f.write_bytes(b"x")
+        os.utime(f, (time.time() - 7200, time.time() - 7200))
+    monkeypatch.setattr(plan, "build", lambda p: {"shots": [{"slots": [0], "start": 0, "end": 3}], "boundaries": []})
+    monkeypatch.setattr(immich, "asset_meta", lambda ids, people=None: {})
+    monkeypatch.setattr(render, "render", lambda *a, **k: None)
+    assert client.post("/api/projects/proj1/slots/0/snippet").status_code == 200
+    assert not (d / "snips" / "old.mp4").exists() and (other / "old.mp4").exists()  # at start, all go (app.py)
+
+
+def test_an_edits_reply_has_that_edits_rev(env, client, monkeypatch):
+    """Another edit landing between an edit and its reply: the reply's edit_rev is still that edit's, so «Undo» on
+    its toast is refused rather than undoing the other one. The plan is made without holding up edits."""
     _project(env)
-    real, other = store.update, []
+    real, lk, owned = store.update, store.lock("proj1"), []
 
     def update(pid, fn, **kw):
         p = real(pid, fn, **kw)
-        if not other:
-            t = threading.Thread(target=real, args=(pid, lambda q: q.update(theme="beach")),
-                                 kwargs={"undo": "change the theme"})
-            t.start()
-            t.join(0.3)
-            other.append(t)
+        if kw.get("undo") and p.get("edit_rev") == 1:
+            real(pid, lambda q: q.update(theme="beach"), undo="change the theme")
         return p
     monkeypatch.setattr(store, "update", update)
+    monkeypatch.setattr(plan, "build", lambda p: owned.append(lk._is_owned()) or _shots(p))
     r = client.post("/api/projects/proj1/shots/0/move", json={"factor": 0.5}).json()
-    other[0].join()
-    assert r["edit_rev"] == 1 and store.load("proj1")["edit_rev"] == 2
+    assert r["edit_rev"] == 1 and store.load("proj1")["edit_rev"] == 2 and owned and not any(owned)
+    assert client.post("/api/projects/proj1/undo?expect_rev=1").status_code == 409

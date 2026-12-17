@@ -33,10 +33,14 @@ def cleanup_after_restart():
     """Jobs live in this process only: after a restart, the ones still marked running were interrupted.
     Mark them so, and remove what they left half-written; keep the preview-clip cache to a month and the snippet
     previews to an hour. Older projects
-    are stored up to date (schema.py)."""
+    are stored up to date (schema.py). A project folder left without project.json (a deletion or a new version
+    cut short) goes."""
     for d in store.PROJECTS.iterdir() if store.PROJECTS.exists() else ():
         f = d / "project.json"
         if not f.exists():
+            if abandoned(d):
+                print(f"removing {d.name}: a project folder without project.json")
+                shutil.rmtree(d, ignore_errors=True)
             continue
         try:
             p = json.loads(f.read_text())
@@ -63,6 +67,13 @@ def cleanup_after_restart():
         for c in clips.iterdir():
             if c.suffix in (".src", ".tmp") or c.name.endswith(".tmp.mp4") or c.stat().st_mtime < month:
                 c.unlink(missing_ok=True)
+
+
+def abandoned(d):
+    """A folder of PROJECTS that is no project: no project.json, nor one being written. Only real folders named like
+    a project (not a link, not lost+found)."""
+    return (not d.is_symlink() and d.is_dir() and bool(store.PID.fullmatch(d.name))
+            and not any(x.exists() or x.is_symlink() for x in (d / "project.json", d / "project.json.tmp")))
 
 
 app = FastAPI(title="Slidesong", lifespan=lifespan)

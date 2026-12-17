@@ -36,11 +36,12 @@ def video_hash(p):
     return hashlib.sha1(json.dumps(state, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-def plan_reply(pid):
-    """An edit's answer when it changes the plan: the plan, with the project's edit_rev (so «Undo» on its
-    toast undoes that edit only) and video hash."""
+def plan_reply(pid, rev=None):
+    """An edit's answer when it changes the plan: the plan, with the edit's edit_rev `rev` (so «Undo» on its
+    toast undoes that edit only: refused if another one came after) and the video hash of that plan."""
     p = ensure_plan(pid)
-    return {**views._plan_out(p["plan"]), "edit_rev": p.get("edit_rev", 0), "video_hash": video_hash(p)}
+    return {**views._plan_out(p["plan"]), "edit_rev": p.get("edit_rev", 0) if rev is None else rev,
+            "video_hash": video_hash(p)}
 
 
 SHOT_KEYS = ("shot_overrides", "pair_overrides", "move")  # per-shot choices, keyed by the slot a shot starts at
@@ -77,38 +78,69 @@ def reslot(p, old, new):
             p[key] = out
 
 
+# what the plan is not made from: written by jobs and renders, the plan itself, and what it caches of the photos
+NOT_PLAN_INPUTS = ("plan", "assets", "jobs", "renders", "exports", "updated")
+PLAN_TRIES = 3
+
+
+def _inputs(p):
+    return json.dumps({k: v for k, v in p.items() if k not in NOT_PLAN_INPUTS}, sort_keys=True, default=str)
+
+
 def ensure_plan(pid):
     """Audio features (for older projects) + the edit plan, saved in the project. Returns the project.
     A blocked project keeps the plan it was blocked with: rebuilding it with newer code, or while Immich is
-    down, could change a finished video (a second photo, a camera move). Under the project's lock: the project
-    returned is exactly the one its plan was built from (a render uses both), and no edit is overwritten."""
-    with store.lock(pid):
-        return _ensure_plan(pid)
-
-
-def _ensure_plan(pid):
-    p = store.load(pid)
-    if p.get("frozen") and p.get("plan"):
-        return p
-    song = p.get("song") or {}
-    if song.get("beats") and not song.get("features"):
-        feats = analyze.audio_features(store.PROJECTS / pid / song["file"], song["beats"])
-        store.update(pid, lambda q: q["song"].update(features=feats))
+    down, could change a finished video (a second photo, a camera move).
+    The plan is built without the project's lock (it asks Immich, which may take its time) from what the project
+    was, and stored under it only if nothing it was made from changed meanwhile; else it is made again (the last
+    time under the lock). The project returned is exactly the one its plan was built from (a render uses both),
+    and no edit is overwritten."""
+    for _ in range(PLAN_TRIES):
         p = store.load(pid)
-    assets_before = json.dumps(p.get("assets"), sort_keys=True, default=str)
+        if p.get("frozen") and p.get("plan"):
+            return p
+        was = _inputs(p)
+        built = _build(pid, p)
+        with store.lock(pid):
+            if _inputs(store.load(pid)) == was:
+                return _store(pid, p, *built)
+    with store.lock(pid):  # edits kept landing while it was made
+        p = store.load(pid)
+        if p.get("frozen") and p.get("plan"):
+            return p
+        return _store(pid, p, *_build(pid, p))
+
+
+def _build(pid, p):
+    """(plan, audio features made now) for project `p`, which gets the photo facts the planner looked up."""
+    song = p.get("song") or {}
+    feats = None
+    if song.get("beats") and not song.get("features"):
+        feats = song["features"] = analyze.audio_features(store.PROJECTS / pid / song["file"], song["beats"])
     pl = plan.build(p)
     try:  # with a few images of one's own, repeating them is the idea
         pl["repeats"] = [] if p.get("source") == "own" else repeated_photos(p)
     except Exception as e:  # a warning must never break the plan
         print("repeats:", e)
-    same = lambda a, b: json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
-    if same(p.get("plan"), pl) and json.dumps(p.get("assets"), sort_keys=True, default=str) == assets_before:
-        return p  # nothing new: no write (looking at a project must not change it)
+    return pl, feats
 
-    def f(q):
-        q["plan"] = pl
-        for a, m in p.get("assets", {}).items():  # aspect / faces cached by the planner
-            q.setdefault("assets", {}).setdefault(a, {}).update(m)
+
+def _store(pid, p, pl, feats):
+    """Store what `_build` made (under the project's lock, with nothing it was made from changed)."""
+    q = store.load(pid)
+    same = lambda a, b: json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+    assets = json.loads(json.dumps(q.get("assets") or {}, default=str))
+    for a, m in (p.get("assets") or {}).items():  # aspect / faces cached by the planner
+        assets.setdefault(a, {}).update(m)
+    if not feats and same(q.get("plan"), pl) and same(q.get("assets") or {}, assets):
+        return q  # nothing new: no write (looking at a project must not change it)
+
+    def f(r):
+        r["plan"] = pl
+        if feats:
+            r["song"]["features"] = feats
+        for a, m in (p.get("assets") or {}).items():
+            r.setdefault("assets", {}).setdefault(a, {}).update(m)
     return store.update(pid, f, touch=False)
 
 
