@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/Toast";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { shortcutHelp, useShortcuts } from "@/hooks/useShortcuts";
 import { dayRange } from "@/lib/format";
+import { inertOutside } from "@/lib/inert";
 import { energy, SECTION_COLOR, sectionName } from "@/lib/names";
 import {
   fmtTime,
@@ -101,11 +102,11 @@ export function StoryboardStep({
   const sheetOpen = !wide && fromUrl != null;
   // phones: while the shot sheet is open, the page behind it is out of reach (focus and screen readers)
   useEffect(() => {
-    if (!sheetOpen) return;
-    const behind = [...document.querySelectorAll<HTMLElement>(".phead, .mj")];
-    behind.forEach((el) => (el.inert = true));
+    const sheet = sheetOpen && document.querySelector(".sheet");
+    if (!sheet) return;
+    const back = inertOutside(sheet); // the header, the bars above the shots, the shots
     document.querySelector<HTMLElement>(".sheet .insp-head h2")?.focus();
-    return () => behind.forEach((el) => (el.inert = false));
+    return back;
   }, [sheetOpen, current]);
   // the sheet closed: focus goes back to the shot it was about (not to the top of the page)
   const sheetFor = useRef<number | null>(null);
