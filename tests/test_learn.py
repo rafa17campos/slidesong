@@ -56,3 +56,15 @@ def test_stored_cue_comes_back_hashable():
     stored = json.loads(json.dumps({"lyric": "x", "words": ["a"], "concepts": [["a puddle", "charco"]]}))
     c = learn._cue_back(stored)
     assert c["words"] == {"a"} and hash(tuple(c["concepts"]))
+
+
+def test_fold_groups_keep_an_event_and_its_copies_together():
+    ev = lambda ts, action, **k: {"project": "p1", "ts": ts, "slot": 0, "action": action, **k}
+    reject = ev("t1", "reject", old="r", shown=["p", "q", "s"])
+    pin = ev("t2", "accept", new="p", shown=["u"], source="pin")  # same shot and winner as a reject pair
+    other = {**ev("t3", "set", new="n", old="o"), "slot": 1}
+    prs = learn.pairs_from([reject, pin, other])
+    g = learn.fold_groups(prs)
+    by = {(e["ts"], a, b): x for (e, a, b, _), x in zip(prs, g)}
+    assert by[("t1", "p", "r")] == by[("t1", "q", "r")] == by[("t2", "p", "u")]  # «don't use» pairs: one fold
+    assert by[("t3", "n", "o")] != by[("t1", "p", "r")]

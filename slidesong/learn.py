@@ -46,14 +46,19 @@ def _write(path: Path, text: str):
 
 
 # ---------------- logging ----------------
-def _cue_snapshot(project, i):
+def _cue_snapshots(project):
+    """Every shot's cues as logged (the cues of one shot depend on the lines before it: one pass for all)."""
     try:
         names = [p["name"] for p in immich.people(1000)]
     except Exception:  # Immich down: the correction is still worth keeping, with the project's people only
         names = list(project.get("people") or [])
-    cue = suggest.slot_cues(project["slots"], names, project.get("people") or [], project.get("lines"),
-                            suggest.lyrics_language(project))[i]
-    return {**cue, "words": sorted(cue["words"])}
+    cues = suggest.slot_cues(project["slots"], names, project.get("people") or [], project.get("lines"),
+                             suggest.lyrics_language(project))
+    return [{**c, "words": sorted(c["words"])} for c in cues]
+
+
+def _cue_snapshot(project, i):
+    return _cue_snapshots(project)[i]
 
 
 def _context(project):
@@ -78,22 +83,25 @@ def log_accepted(project):
         return next((k for k, s in enumerate(slots) if s.get("start", 0) <= at < s.get("end", 0)), e["slot"])
     corrected = {(_fam(e), where(e)) for e in evs if e["action"] in ("set", "reject")}
     accepted = {(_fam(e), e["slot"], e.get("new")) for e in evs if e["action"] == "accept"}
+    cues = None
     for i, s in enumerate(slots):
         if (s.get("asset") and not s.get("locked") and (fam, i) not in corrected
                 and (fam, i, s["asset"]) not in accepted and (fam, i, s["asset"]) not in dismissed):
+            cues = cues or _cue_snapshots(project)
             log(project, i, "accept", new=s["asset"], shown=[a for a in s.get("alts", [])[:3] if a != s["asset"]],
-                source="final")
+                source="final", cue=cues[i])
 
 
-def log(project, i, action, new=None, old=None, shown=(), source=None):
-    """Append one correction (with the context needed to rebuild the shot later)."""
+def log(project, i, action, new=None, old=None, shown=(), source=None, cue=None):
+    """Append one correction (with the context needed to rebuild the shot later; `cue`: the shot's cues when
+    already worked out)."""
     if project.get("teaches") is False or project.get("source") == "own":  # taken out, or nothing to learn from
         return
     s = project["slots"][i] if 0 <= i < len(project.get("slots") or []) else {}
     ev = {"ts": now(), "project": project["id"], "lineage": project.get("lineage") or project["id"], "slot": i,
           **({"at": round((s["start"] + s["end"]) / 2, 2)} if "start" in s and "end" in s else {}),
           "action": action, "new": new, "old": old, "shown": [a for a in shown if a][:12], "source": source,
-          "cue": _cue_snapshot(project, i), "ctx": _context(project)}
+          "cue": _cue_snapshot(project, i) if cue is None else cue, "ctx": _context(project)}
     with _lock:
         DATA.mkdir(parents=True, exist_ok=True)
         with open(EVENTS, "a", encoding="utf-8") as f:
@@ -195,8 +203,10 @@ def forget(project_id, since):
 
 def bootstrap(projects):
     """Pinned photos of existing projects become corrections (once per project/shot/photo). A photo the user
-    put by hand is pinned too and was already logged when it was put: it is not logged again."""
-    seen = {(_fam(e), e["slot"], e.get("new")) for e in events() if e["action"] == "set"} | _dismissed()
+    put by hand is pinned too and was already logged when it was put, and pinning a suggested photo with 📌 was
+    logged as an agreement: neither is logged again."""
+    seen = {(_fam(e), e["slot"], e.get("new")) for e in events()
+            if e["action"] == "set" or (e["action"] == "accept" and e.get("source") == "pin")} | _dismissed()
     added = 0
     for p in projects:
         if p.get("teaches") is False:
@@ -240,6 +250,8 @@ def featurize(pairs, progress=None):
     for pr in pairs:
         key = json.dumps(pr[0]["ctx"], sort_keys=True)
         groups.setdefault(key, []).append(pr)
+    fold = fold_groups(pairs)
+    pos = {id(pr): k for k, pr in enumerate(pairs)}
     X, w, groups_out = [], [], []
     for n, (key, prs) in enumerate(groups.items()):
         ctx = json.loads(key)
@@ -261,11 +273,10 @@ def featurize(pairs, progress=None):
         pool.apply_scores(scores.get(ids))
         everyone = np.arange(len(ids))
         cache = {}
-        for e, a, b, wt in prs:
+        for pr in prs:
+            e, a, b, wt = pr
             if a not in idx or b not in idx:
                 continue
-            # all copies of one preference (same shot, same winner) stay in the same fold
-            ev_id = f'{_fam(e)}|{e["slot"]}|{a}' 
             cue = _cue_back(e["cue"])
             ck = json.dumps(e["cue"], sort_keys=True, default=list)
             if ck not in cache:  # signals are relative to the whole pool (z-scores), so score everyone once per cue
@@ -275,10 +286,28 @@ def featurize(pairs, progress=None):
                 continue
             X.append(F[idx[a]] - F[idx[b]])
             w.append(wt)
-            groups_out.append(ev_id)
+            groups_out.append(fold[pos[id(pr)]])
         if progress:
             progress((n + 1) / len(groups))
     return np.array(X), np.array(w), np.array(groups_out)
+
+
+def fold_groups(pairs):
+    """Cross-validation group of each pair: all pairs of one event (a «don't use» gives pairs with different
+    winners) and all copies of one preference (same shot and winner, logged more than once) stay together."""
+    parent = {}
+
+    def find(x):
+        while parent.setdefault(x, x) != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    keys = []
+    for e, a, _, _ in pairs:
+        ev = ("event", e.get("project"), e.get("ts"), e.get("slot"), e.get("action"))
+        parent[find(ev)] = find(("pref", _fam(e), e.get("slot"), a))
+        keys.append(ev)
+    return [str(find(k)) for k in keys]
 
 
 # ---------------- fitting ----------------
@@ -364,7 +393,7 @@ def corrections():
 
 def dedupe():
     """One-off cleanup of a log written before log_accepted/bootstrap stopped repeating themselves: keeps the
-    first final-render agreement per project/shot/photo and drops pinned-photo imports that repeat a set."""
+    first final-render agreement per project/shot/photo and drops pinned-photo imports that repeat a set or a 📌."""
     with _lock:
         evs = events()
         sets, accepted, keep = set(), set(), []
@@ -374,6 +403,8 @@ def dedupe():
                 if k in accepted:
                     continue
                 accepted.add(k)
+            elif e["action"] == "accept" and e.get("source") == "pin":
+                sets.add(k)
             elif e["action"] == "set":
                 if e.get("source") in ("pinned", "fijada") and k in sets:  # "fijada": older logs
                     continue

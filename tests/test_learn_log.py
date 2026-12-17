@@ -4,12 +4,15 @@ import pytest
 
 from slidesong import learn
 
+REAL_CUE_SNAPSHOTS = learn._cue_snapshots
+
 
 @pytest.fixture
 def log(tmp_path, monkeypatch):
     monkeypatch.setattr(learn, "EVENTS", tmp_path / "feedback.jsonl")
     monkeypatch.setattr(learn, "DATA", tmp_path)
     monkeypatch.setattr(learn, "_cue_snapshot", lambda project, i: {"words": []})
+    monkeypatch.setattr(learn, "_cue_snapshots", lambda project: [{"words": []} for _ in project["slots"]])
     return learn
 
 
@@ -73,3 +76,20 @@ def test_a_correction_follows_its_shot_when_an_earlier_one_is_split(log):
     later["slots"][0]["end"] = 1.5
     log.log_accepted(later)
     assert sorted(e["new"] for e in log.events() if e["action"] == "accept") == ["a0", "a1", "new"]
+
+
+def test_bootstrap_does_not_repeat_a_pinned_suggestion(log):
+    log.log(_p(), 0, "accept", new="a", shown=["x", "y"], source="pin")  # 📌 on the suggested photo
+    assert log.bootstrap([_p(locked=True)]) == 0
+    assert log.corrections() == 0
+    log.log(_p(), 0, "set", new="a", old="x", source="pinned")  # imported by an older bootstrap
+    assert log.dedupe() == 1 and log.corrections() == 0
+
+
+def test_final_render_works_out_the_cues_once(log, monkeypatch):
+    calls = []
+    monkeypatch.setattr(log.immich, "people", lambda n: [])
+    monkeypatch.setattr(log.suggest, "slot_cues", lambda slots, *a: calls.append(1) or [{"words": set()} for _ in slots])
+    monkeypatch.setattr(log, "_cue_snapshots", REAL_CUE_SNAPSHOTS)
+    log.log_accepted({"id": "p1", "slots": [{"asset": f"a{k}"} for k in range(6)]})
+    assert len(calls) == 1 and sum(1 for e in log.events() if e["action"] == "accept") == 6
