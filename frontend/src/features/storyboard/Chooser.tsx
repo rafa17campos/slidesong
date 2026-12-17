@@ -319,7 +319,10 @@ function ChooserBody({
     undoToast(text, result);
   };
   const fail = (e: Error) => toast({ text: e.message, tone: "error" });
+  // one at a time, and saying which photo it replaces: a double tap must not put a photo twice
+  const busy = act.slot.isPending || act.pair.isPending;
   const put = (x: Candidate, src: string = source) => {
+    if (busy) return;
     if (mode === "pair")
       return act.pair.mutate(
         { i, asset: x.id },
@@ -334,6 +337,7 @@ function ChooserBody({
           why: x.why,
           source: src,
           shown: visible.slice(0, 12).map((y) => y.id),
+          expect: s.asset ?? undefined,
         },
       },
       { onSuccess: (r) => done(t("done.changed", { n: i + 1 }), r), onError: fail },
@@ -667,6 +671,7 @@ function ChooserBody({
               type="button"
               className="btn"
               onClick={() =>
+                !busy &&
                 act.pair.mutate(
                   { i, asset: null },
                   {

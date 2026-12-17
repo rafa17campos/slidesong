@@ -198,11 +198,13 @@ export function StoryboardStep({
       ? t("board.counter", { n: warned.indexOf(current) + 1, total: warned.length })
       : null;
 
+  // one swap at a time, and saying which photos it is about: a double tap on the second shot must not swap back
   const exchange = (b: number) => {
     const a = xFrom!;
+    if (act.exchange.isPending) return;
     if (a === b) return cancelExchange();
     act.exchange.mutate(
-      { a, b },
+      { a, b, expect: { a: p.slots[a]?.asset ?? null, b: p.slots[b]?.asset ?? null } },
       {
         onSuccess: (r) => {
           undoToast(t("swap.done", { a: a + 1, b: b + 1 }), r);
