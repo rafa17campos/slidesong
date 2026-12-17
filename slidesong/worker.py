@@ -7,7 +7,7 @@ Env: WORKER_TOKEN (Slidesong's), WORKER_TOKENS ("name:token,…", other clients)
 (read-only: the worker fetches photos and faces itself), else SLIDESONG_IMAGES_URL (photos through Slidesong),
 SLIDESONG_VCODEC=h264_nvenc, WHISPER_DEVICE=cuda.
 One job at a time. Results are deleted once downloaded (or after 6 h); a job is only seen by the client that started
-it, and one that runs longer than remote.job_limit is stopped.
+it, and one that runs longer than limits.job_limit is stopped.
 /score and /tag take video_mode: "fast" (default) analyses a video on Immich's preview only, "deep" on frames sampled
 from the video too (videoframes.py; docs/analysers.md, "Videos"). WORKER_FRAME_CACHE_MB caps the frames kept between
 jobs (2048).
@@ -39,7 +39,7 @@ from fastapi.responses import FileResponse
 
 from . import analyze, render, videoframes, own
 from . import config
-from .remote import job_limit
+from .limits import GRACE, job_limit, song_limit
 
 TOKEN = os.environ.get("WORKER_TOKEN", "")  # Slidesong's (it also lets the worker fetch photos through Slidesong)
 
@@ -66,7 +66,6 @@ FRAMES = WORK / "frames"  # video frames (deep video mode), shared by jobs: a vi
 FRAME_CACHE_BYTES = int(float(os.environ.get("WORKER_FRAME_CACHE_MB") or 2048) * 2 ** 20)
 VIDEO_MODES = ("fast", "deep")
 JOB_DIR = re.compile(r"[0-9a-f]{16}")  # secrets.token_hex(8): a job's folder in WORK
-GRACE = 120  # s a job past its limit has to stop before the worker gives up on it and takes other jobs
 
 
 def _clean_work():
@@ -268,10 +267,6 @@ def analyser(folder) -> dict:
         return {}
 
 
-def _song_seconds(project):
-    return (project.get("song") or {}).get("duration") or 600
-
-
 async def _read_images(images):
     """The project's own images sent with a job: {file name: bytes}, only names that are their ids."""
     return {f.filename: await f.read() for f in images
@@ -304,7 +299,7 @@ async def post_render(project: str = Form(...), quality: str = Form("preview"), 
                           use_original=quality.startswith("final"),
                           fps=render.FINAL_FPS if quality.startswith("final") else render.FPS)
 
-    return {"id": _start("render", fn, client, job_limit("render", seconds=_song_seconds(p)))}
+    return {"id": _start("render", fn, client, song_limit("render", p))}
 
 
 @app.post("/clips")
@@ -322,7 +317,7 @@ async def post_clips(project: str = Form(...), images: list[UploadFile] = File([
             for c in info:
                 z.write(d / "clips" / c["file"], c["file"])
 
-    return {"id": _start("clips", fn, client, job_limit("clips", seconds=_song_seconds(p)))}
+    return {"id": _start("clips", fn, client, song_limit("clips", p))}
 
 
 @app.post("/transcribe")

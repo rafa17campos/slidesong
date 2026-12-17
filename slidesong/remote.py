@@ -6,6 +6,7 @@ from pathlib import Path
 
 import httpx
 from . import config
+from .limits import JOB_BASE, WAIT_SLACK, job_limit, song_limit
 
 URL = config.env("WORKER_URL", "").rstrip("/")
 TOKEN = os.environ.get("WORKER_TOKEN", "")
@@ -18,19 +19,6 @@ class WorkerGone(Exception):
 
 class JobFailed(RuntimeError):
     """The worker ran the job and it ended in an error."""
-
-
-# Time limits of a worker job (s), generous: the worker stops a job that runs longer (its first jobs also download
-# models), and the client stops waiting WAIT_SLACK s after that.
-JOB_BASE = 1800
-WAIT_SLACK = 600
-
-
-def job_limit(kind, items=0, seconds=0.0, deep=False) -> float:
-    """How long a job may run: `items` photos for score / tag, a song of `seconds` for render / clips / transcribe."""
-    if kind in ("score", "tag"):
-        return JOB_BASE + (120 if deep else 10) * items
-    return JOB_BASE + (10 if kind == "transcribe" else 30) * float(seconds or 0)
 
 
 def _detail(r):
@@ -165,10 +153,6 @@ def _cancel(jid):
         pass
 
 
-def _song_limit(kind, project):
-    return job_limit(kind, seconds=(project.get("song") or {}).get("duration") or 600)
-
-
 def _post(path, **kw) -> str:
     """Start a job on the worker: its id. WorkerGone when the worker does not take it."""
     try:
@@ -193,14 +177,14 @@ def render(project, song_path, out_path, quality, progress=None, images=()):
         jid = _post("/render", data={"project": json.dumps(project, ensure_ascii=False, default=str),
                                      "quality": quality},
                     files=[("song", (Path(song_path).name, f)), *_images(images)])
-    return _wait(jid, progress, out_path, _song_limit("render", project))
+    return _wait(jid, progress, out_path, song_limit("render", project))
 
 
 def clips(project, out_path, progress=None, images=()):
     """Per-shot clips (zip with clips.json) rendered on the worker."""
     jid = _post("/clips", data={"project": json.dumps(project, ensure_ascii=False, default=str)},
                 files=_images(images) or None)
-    return _wait(jid, progress, out_path, _song_limit("clips", project))
+    return _wait(jid, progress, out_path, song_limit("clips", project))
 
 
 def transcribe(song_path, lines, progress=None, language=None):

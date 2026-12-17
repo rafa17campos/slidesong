@@ -79,6 +79,19 @@ def test_limits_grow_with_the_work():
     assert remote.job_limit("render", seconds=240) > remote.job_limit("render", seconds=60)
 
 
+def test_limits_of_odd_client_values_are_finite_and_capped():
+    import json
+    from slidesong import limits
+    for d in ("NaN", "Infinity", "-Infinity", '"x"', "null", "[1]", "0"):
+        p = json.loads('{"song": {"duration": %s}}' % d)
+        assert limits.song_limit("render", p) == limits.job_limit("render", seconds=limits.SONG)
+    assert limits.song_limit("render", {"song": "x"}) == limits.song_limit("render", {})
+    assert limits.job_limit("render", seconds=1e300) == limits.MAX
+    assert limits.job_limit("tag", float("inf"), deep=True) == limits.JOB_BASE
+    assert limits.job_limit("score", 10 ** 9) == limits.MAX
+    assert limits.WAIT_SLACK > limits.GRACE  # the worker always ends a job before its client gives up on it
+
+
 def test_an_analyser_that_fails_does_not_fail_the_suggestion(monkeypatch, capsys):
     from slidesong import insights, scores
 

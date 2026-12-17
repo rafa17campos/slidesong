@@ -553,3 +553,16 @@ def test_deep_a_video_with_no_frame_anywhere_says_so(worker, monkeypatch, tmp_pa
     worker._analyse(worker.TAGGER_DIR, "tag", "tag.py", [{"id": "v"}], tmp_path, _prog(), "deep")
     log = capsys.readouterr().out
     assert "warning: video v: no frame at the sampled times" in log and "could not read" not in log
+
+
+def test_a_render_with_an_odd_song_duration_gets_the_default_limit(worker, monkeypatch):
+    import asyncio
+    from starlette.datastructures import UploadFile
+    import io
+    started = {}
+    monkeypatch.setattr(worker, "_start", lambda kind, fn, client, limit: started.update(limit=limit) or "j")
+    for dur in ("NaN", "Infinity", "1e999"):
+        song = UploadFile(io.BytesIO(b"x"), filename="song.mp3")
+        asyncio.run(worker.post_render('{"song": {"duration": %s}, "assets": {}}' % dur, "preview", song, [],
+                                       "slidesong"))
+        assert started["limit"] == worker.job_limit("render", seconds=600)
