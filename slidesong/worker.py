@@ -39,7 +39,7 @@ from fastapi.responses import FileResponse
 
 from . import analyze, render, videoframes, own
 from . import config
-from .limits import GRACE, job_limit, song_limit
+from .limits import GRACE, MAX, deep_limit, finite, job_limit, song_limit
 
 TOKEN = os.environ.get("WORKER_TOKEN", "")  # Slidesong's (it also lets the worker fetch photos through Slidesong)
 
@@ -193,7 +193,8 @@ KILL_WAIT = 10  # s a job given up on has to end once its processes are killed, 
 
 def _start(kind, fn, client, limit):
     """Run fn(folder, prog) as the worker's one job, in a thread of its own; its id. prog(x) reports progress and
-    prog.check() stops the job when it is cancelled or runs past `limit` s. A job stuck where it never reports is
+    prog.check() stops the job when it is cancelled or runs past `limit` s; prog.set_limit(s) gives it s from now on
+    instead (a deep job once it knows its videos), up to MAX in all. A job stuck where it never reports is
     given up on GRACE s later: marked an error, the processes it started killed (a hung ffmpeg would keep the GPU
     from the next job), and the worker takes other jobs."""
     if not _busy.acquire(blocking=False):
@@ -208,10 +209,12 @@ def _start(kind, fn, client, limit):
         raise
     finished = threading.Event()  # the job's thread is done with its folder
     procs = []
-    job = {"kind": kind, "client": client, "state": "running", "progress": 0.0, "error": None,
+    limit = min(limit, MAX)
+    job = {"kind": kind, "client": client, "state": "running", "progress": 0.0, "error": None, "limit": round(limit),
            "created": time.time(), "_finished": finished}
     _jobs[jid] = job
-    deadline = time.monotonic() + limit
+    t0 = time.monotonic()
+    deadline = t0 + limit
     released = threading.Lock()  # _busy is let go once: by the job, or by the watchdog when it hangs
 
     def release():
@@ -224,10 +227,17 @@ def _start(kind, fn, client, limit):
         if time.monotonic() > deadline:
             raise TimedOut(_stopped(limit))
 
+    def set_limit(seconds):
+        nonlocal limit, deadline
+        limit = min(time.monotonic() - t0 + finite(seconds), MAX)
+        deadline = t0 + limit
+        job["limit"] = round(limit)  # the client waits as long
+
     def prog(x):
         check()
         job["progress"] = round(float(x), 3)
     prog.check = check
+    prog.set_limit = set_limit
 
     def end(**state):
         if job["state"] == "running":  # not when the watchdog already gave up on it
@@ -251,7 +261,9 @@ def _start(kind, fn, client, limit):
                 shutil.rmtree(d, ignore_errors=True)
 
     def watchdog():
-        if not finished.wait(max(0.0, deadline - time.monotonic()) + GRACE):
+        while not finished.wait(max(0.0, deadline - time.monotonic()) + GRACE):
+            if time.monotonic() < deadline + GRACE:  # its limit was raised meanwhile
+                continue
             print(f"job {jid} ({kind}) did not stop {GRACE} s after its limit: given up on, its processes killed, "
                   "the worker takes other jobs", flush=True)
             job["cancel"] = True
@@ -259,6 +271,7 @@ def _start(kind, fn, client, limit):
             _kill(procs)
             finished.wait(KILL_WAIT)  # without them it usually ends right away
             release()
+            return
 
     try:
         job["_thread"] = threading.Thread(target=target, daemon=True)
@@ -474,6 +487,7 @@ def _part(prog, a, b):
     def p(x):
         prog(a + (b - a) * x)
     p.check = prog.check
+    p.set_limit = getattr(prog, "set_limit", None)
     return p
 
 
@@ -522,13 +536,15 @@ def _video_frames(data, prog):
     photos ("type": "IMAGE", as Immich names it) are not looked up."""
     assets = _immich_assets([it["id"] for it in data if str(it.get("type", "")).upper() != "IMAGE"])
     videos = [(i, a) for i, a in assets.items() if isinstance(a, dict) and a.get("type") == "VIDEO"]
+    times = {i: videoframes.sample_times(videoframes.parse_duration(a.get("duration"))) for i, a in videos}
+    if getattr(prog, "set_limit", None):  # the job's time by its videos' length, now that it is known
+        prog.set_limit(deep_limit(len(data), [len(t) for t in times.values()]))
     ex = videoframes.Extractor(IMMICH, IMMICH_KEY, FRAMES, prog.check, lambda m: print(m, flush=True))
     frames = {}
     try:
         for k, (i, a) in enumerate(videos):
-            times = videoframes.sample_times(videoframes.parse_duration(a.get("duration")))
-            if times:  # else too short for a frame of its own: its preview only
-                frames[i] = ex.frames(i, a.get("checksum") or "", times)
+            if times[i]:  # else too short for a frame of its own: its preview only
+                frames[i] = ex.frames(i, a.get("checksum") or "", times[i])
                 if i in ex.unreadable:
                     print(f"warning: video {i}: ffmpeg could not read it, analysed on its preview only", flush=True)
                 elif i in ex.empty:

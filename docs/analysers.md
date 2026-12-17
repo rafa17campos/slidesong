@@ -61,8 +61,12 @@ manifest says `local_images` get such items.
 
 Lines a script writes to stderr starting with `warning: ` show up in the worker's log.
 
-A job has a time limit, generous (30 min plus 10 s per item, 2 min per item with `video_mode` `deep`): past it the
-worker kills the script and the job ends in `error`.
+A job has a time limit, generous (30 min plus 10 s per item; `slidesong/limits.py`): past it the worker kills the
+script and the job ends in `error`. With `video_mode` `deep` it starts at 2 min per item and, once the worker knows
+which items are videos and how long, becomes 30 min plus 10 s per item plus, per video analysed deep, 1 min and
+30 s per frame (up to 30). No job gets more than 24 h. `GET /jobs/{id}` gives the job's current `limit` (seconds
+from its start): a client waits at least that long, plus a margin (Slidesong: 10 min) longer than the 2 min the
+worker gives a job past its limit before it gives up on it.
 
 ## Output: `output.jsonl`
 One JSON object per photo, written as soon as it is done (the worker counts lines for the progress). A photo that

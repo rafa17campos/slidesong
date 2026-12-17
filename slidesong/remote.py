@@ -6,7 +6,7 @@ from pathlib import Path
 
 import httpx
 from . import config
-from .limits import JOB_BASE, WAIT_SLACK, job_limit, song_limit
+from .limits import JOB_BASE, WAIT_SLACK, finite, job_limit, song_limit
 
 URL = config.env("WORKER_URL", "").rstrip("/")
 TOKEN = os.environ.get("WORKER_TOKEN", "")
@@ -117,9 +117,11 @@ def _poll(jid):
 def _wait(jid, progress, out_path=None, limit=None):
     """The job's result once it is done; the job is deleted on the worker however it ends. WorkerGone when the
     worker stops answering (MAX_MISSES times in a row), no longer knows the job, or the job runs WAIT_SLACK s past
-    `limit`; a job given up on while the worker may still run it is cancelled first."""
+    `limit` (or past the limit the worker gives it, when longer: a deep job, by its videos' length); a job given up
+    on while the worker may still run it is cancelled first."""
     misses = 0
-    end = time.monotonic() + (limit or JOB_BASE) + WAIT_SLACK
+    t0 = time.monotonic()
+    end = t0 + (limit or JOB_BASE) + WAIT_SLACK
     try:
         while True:
             time.sleep(1.0)
@@ -134,6 +136,8 @@ def _wait(jid, progress, out_path=None, limit=None):
                     raise WorkerGone(why)
                 continue
             misses = 0
+            if "limit" in j:
+                end = max(end, t0 + finite(j["limit"]) + WAIT_SLACK)
             state = j["state"]
             if progress:
                 try:

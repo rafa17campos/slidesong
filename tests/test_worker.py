@@ -625,3 +625,36 @@ def test_a_job_stopped_for_its_time_says_so_in_the_users_language(worker):
         assert i18n.localize(worker._stopped(600)) == "parado a los 10 min, lo máximo que puede durar este trabajo"
     finally:
         i18n.LANG.reset(tok)
+
+
+def test_deep_sets_the_jobs_time_by_its_videos_length(worker, monkeypatch, tmp_path):
+    _deep_worker(worker, monkeypatch, tmp_path, lambda asset, times: times)
+    prog = _prog()
+    limits = []
+    prog.set_limit = limits.append
+    worker._video_frames([{"id": "a"}, {"id": "v"}, {"id": "s"}, {"id": "x"}], worker._part(prog, 0, 0.3))
+    # v: 12 s, 3 frames; s: under a second, its preview only; a and x analysed as in fast
+    assert limits == [worker.deep_limit(4, [3, 0])]
+    assert worker.deep_limit(1, [30]) > worker.job_limit("tag", 1, deep=True)  # a long video gets more time
+    assert worker.deep_limit(500, []) < worker.job_limit("tag", 500, deep=True)  # photos only: as in fast
+
+
+def test_a_job_given_more_time_is_not_stopped_or_given_up_on(worker, monkeypatch):
+    import time
+    monkeypatch.setattr(worker, "GRACE", 0.05)
+
+    def fn(d, prog):
+        prog.set_limit(30)
+        time.sleep(0.3)  # past its first limit and GRACE
+        prog(0.5)
+        (d / "result.json").write_text("[]")
+    jid = worker._start("tag", fn, "photo-library", 0)
+    _wait_for(lambda: worker._jobs[jid]["state"] != "running")
+    j = worker.job(jid, "photo-library")
+    assert j["state"] == "done" and 30 <= j["limit"] <= 31
+    _wait_for(lambda: not worker._busy.locked())
+
+    jid = worker._start("tag", lambda d, prog: prog.set_limit(float("inf")) or prog.set_limit(1e12), "slidesong", 5)
+    _wait_for(lambda: worker._jobs[jid]["state"] != "running")
+    assert worker._jobs[jid]["limit"] == worker.MAX
+    _wait_for(lambda: not worker._busy.locked())

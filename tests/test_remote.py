@@ -93,6 +93,23 @@ class _Result:
         return json.dumps(self.body).encode()
 
 
+def test_the_client_waits_as_long_as_the_worker_gives_the_job(worker, monkeypatch):
+    states, calls = worker
+    states.extend([{"state": "running", "progress": 0.1, "limit": 20000}] * 4 + [{"state": "done"}])
+    clock = [0.0]
+
+    def monotonic():
+        clock[0] += 600
+        return clock[0]
+    monkeypatch.setattr(remote.time, "monotonic", monotonic)
+    monkeypatch.setattr(httpx, "stream", lambda method, url, **kw: _Result([]))
+    assert remote.tag([{"id": "a"}]) == []  # its own limit (1810 s) long past: the worker's 20000 s count
+    assert ("POST", "http://gpu:8097/jobs/j1/cancel") not in calls
+    states[:] = [{"state": "running", "limit": "NaN"}]
+    with pytest.raises(remote.WorkerGone, match="too long"):
+        remote.tag([{"id": "a"}])
+
+
 def test_a_failed_job_is_deleted_on_the_worker(worker):
     states, calls = worker
     states.append({"state": "error", "error": "tag.py failed", "progress": 0.2})
