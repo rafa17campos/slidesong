@@ -66,19 +66,32 @@ def build(dest: Path, *, data: Path, projects: list[tuple[str, Path]], videos: b
           project_lock, learn_lock, scores_lock, scores_db: Path, app_version: str = "") -> dict:
     """Write the backup zip to `dest`; returns its manifest.
 
-    `projects` are (id, folder); each is read under its own lock (project_lock(pid)), so an edit in flight is
-    either fully in or out. `whole` adds the learning and the photo scores."""
+    `projects` are (id, folder); each project.json and its undo history are read under the project's lock
+    (project_lock(pid)), so an edit in flight is either fully in or out. The song, images and videos are added
+    after, without holding up edits: they are replaced whole, never changed in place; one removed meanwhile is
+    left out. `whole` adds the learning and the photo scores."""
     files: list[dict] = []
     done = []
     with zipfile.ZipFile(dest, "w", allowZip64=True) as zf:
         for pid, d in projects:
+            raw = {}
             with project_lock(pid):
-                raw = (d / "project.json").read_bytes()  # one read: the files listed are the ones it names
-                p = json.loads(raw)
-                _add_bytes(zf, raw, f"projects/{pid}/project.json", files)
-                for f in project_files(d, p, videos):
-                    if f.name != "project.json":
+                for n in PROJECT_FILES:
+                    try:
+                        raw[n] = (d / n).read_bytes()
+                    except FileNotFoundError:
+                        pass
+            if "project.json" not in raw:  # deleted meanwhile
+                continue
+            p = json.loads(raw["project.json"])  # one read: the files listed are the ones it names
+            for n, b in raw.items():
+                _add_bytes(zf, b, f"projects/{pid}/{n}", files)
+            for f in project_files(d, p, videos):
+                if f.parent != d or f.name not in PROJECT_FILES:
+                    try:
                         _add(zf, f, f"projects/{pid}/{f.relative_to(d).as_posix()}", files)
+                    except FileNotFoundError:  # a new song, a video removed meanwhile
+                        pass
             done.append({"id": pid, "title": p.get("title"), "frozen": bool(p.get("frozen"))})
         if whole:
             with learn_lock:

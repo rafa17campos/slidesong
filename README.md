@@ -91,7 +91,7 @@ Two things keep other web sites from using it through your browser:
   `SLIDESONG_ALLOWED_HOSTS`**. Then only the listed ones work, so list every name and address in use: `localhost`,
   LAN addresses and the one in the worker's `SLIDESONG_IMAGES_URL` too. `*` answers to any name, without this
   protection against DNS rebinding.
-- **Changes are only accepted from its own page.** Scripts such as `curl` are not affected. A reverse proxy on plain
+- **Changes are only accepted from its own page**, and so are backups. Scripts such as `curl` are not affected. A reverse proxy on plain
   http must pass on the `Host` header with its port (in nginx, `proxy_set_header Host $http_host;`).
 
 It listens on every interface: behind a proxy on the same machine, firewall the port or make it listen on the machine
@@ -186,7 +186,7 @@ With the lyrics model, songs in other languages work too, without the word lists
 ## Backups
 «Backup» (home page, or a project's ⋯ menu) downloads a zip laid out like the data folder: each project's
 `project.json`, undo history and song (and, if asked, the videos made), plus what was learned, the levels set by
-hand and the photo analysis for a whole backup. Photos stay in Immich. `backup-manifest.json` lists every file with its SHA-256
+hand and the photo analysis for a whole backup (one backup at a time). Photos stay in Immich. `backup-manifest.json` lists every file with its SHA-256
 (`python -c "from pathlib import Path; from slidesong import backup; print(backup.verify(Path('backup.zip')))"`).
 To restore: stop Slidesong, unzip over the data folder (`unzip -o backup.zip -d data`), start it again. Projects
 from an older Slidesong are brought up to date when it starts; one saved by a newer Slidesong only opens there.
