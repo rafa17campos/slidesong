@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import "@/i18n";
 
-import { ProjectMenu } from "./Project";
+import { ProjectMenu } from "./ProjectMenu";
 
 function setup() {
   const calls: string[] = [];
