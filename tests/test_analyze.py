@@ -41,6 +41,15 @@ def test_align_matches_words_and_interpolates_gaps():
     assert al[1].get("guess") and al[0]["end"] <= al[1]["start"] < al[2]["start"]
 
 
+def test_align_fits_guessed_lines_without_room():
+    lines = ["hola mundo", "esta no se canta", "adiós amigos"]
+    timed = lambda *wt: [{"w": w, "start": t, "end": round(t + 0.4, 2)} for w, t in wt]
+    al = analyze.align(lines, timed(("hola", 1.0), ("mundo", 1.5), ("adiós", 1.9), ("amigos", 2.4)), 10.0)
+    assert al[1].get("guess") and al[0]["start"] < al[0]["end"] <= al[1]["start"] < al[1]["end"] <= al[2]["start"]
+    al = analyze.align(lines[:2], timed(("hola", 9.0), ("mundo", 9.4)), 10.0)  # the last line, at the very end
+    assert al[1].get("guess") and al[0]["end"] <= al[1]["start"] < al[1]["end"] <= 10.0
+
+
 def test_plan_slots_cut_at_lines_on_beats():
     lines = [{"text": "a", "start": 4.0, "end": 7.0}, {"text": "b", "start": 12.0, "end": 15.0}]
     beats = [round(0.5 * k, 2) for k in range(41)]

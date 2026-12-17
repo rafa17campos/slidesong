@@ -175,8 +175,12 @@ def align(lyrics_lines, words, dur):
             j += 1
         t0 = out[i - 1]["end"] if i > 0 else (words[0]["start"] if words else 0.0)
         t1 = out[j]["start"] if j < len(out) else (words[-1]["end"] if words else dur)
-        if t1 <= t0:
-            t1 = min(dur, t0 + 2.0 * (j - i))
+        if t1 <= t0:  # no time between its neighbours: ~2 s each, never past the next line nor the song's end
+            t1 = max(t0, min(out[j]["start"] if j < len(out) else dur, t0 + 2.0 * (j - i)))
+            if t1 - t0 < 0.5 * (j - i) and i > 0:  # still none: the line before gives up to half its time
+                prev = out[i - 1]
+                t0 = max(prev["start"] + (prev["end"] - prev["start"]) / 2, t1 - 2.0 * (j - i))
+                prev["end"] = round(t0, 2)
         weights = [max(1, len(out[k]["text"].split())) for k in range(i, j)]
         tot = sum(weights)
         t = t0
