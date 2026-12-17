@@ -16,15 +16,20 @@ export interface SlotChange {
   expect?: string;
 }
 
+export interface Exchange {
+  a: number;
+  b: number;
+  /** the photos the user saw in both shots (null: none); the server refuses if either changed meanwhile */
+  expect?: { a: string | null; b: string | null };
+}
+
 export function useShotActions(pid: string) {
   const base = `/api/projects/${pid}`;
   return {
     slot: useProjectMutation(pid, ({ i, change }: { i: number; change: SlotChange }) =>
       api.post<Project>(`${base}/slots/${i}`, change),
     ),
-    exchange: useProjectMutation(pid, ({ a, b }: { a: number; b: number }) =>
-      api.post<Project>(`${base}/exchange`, { a, b }),
-    ),
+    exchange: useProjectMutation(pid, (x: Exchange) => api.post<Project>(`${base}/exchange`, x)),
     join: useProjectMutation(pid, ({ i, on }: { i: number; on: boolean }) =>
       api.post<Project>(`${base}/slots/${i}/join`, { on }),
     ),

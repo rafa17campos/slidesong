@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, ApiError } from "@/api/client";
 import { keys, planKey } from "@/api/queries";
@@ -172,5 +172,6 @@ export function useSettings(pid: string, opts: { onLeftUnsaved?: (error: string)
     };
   }, [pid, flush, unsavedFields]);
 
-  return { set, flush, saving, error, unsaved };
+  // the same object while nothing changes: the project page's context is memoized on it
+  return useMemo(() => ({ set, flush, saving, error, unsaved }), [set, flush, saving, error, unsaved]);
 }

@@ -11,12 +11,13 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { assetUrl } from "@/api/client";
 import type { Project, Shot } from "@/api/types";
 import { useToast } from "@/components/ui/Toast";
+import { fmtUnit } from "@/lib/format";
 import { lookName, lookLabel, lookOptions, pairFrom } from "@/lib/names";
 import { moveState, type Group } from "@/lib/storyboard";
 
@@ -78,7 +79,7 @@ export function CameraSection({
     );
 
   const mv = moveState(shot);
-  const summary = `${lookLabel(shot)}${["polaroid", "polaroid_pair", "diptych"].includes(shot.kind) ? "" : ` · ${mv.value} %`}`;
+  const summary = `${lookLabel(shot)}${["polaroid", "polaroid_pair", "diptych"].includes(shot.kind) ? "" : ` · ${fmtUnit(mv.value, "percent")}`}`;
   const prints = shot.kind === "polaroid" ? [asset] : shot.kind === "polaroid_pair" ? [asset, shot.pair] : [];
   return (
     <Section
@@ -230,6 +231,9 @@ function CaptionField({
   );
 }
 
+/** How long after the last arrow key the slider saves. */
+export const KEY_SAVE_MS = 400;
+
 function MoveSlider({ shot, onCommit }: { shot: Shot; onCommit: (f: number | null) => void }) {
   const { t } = useTranslation("storyboard");
   const st = moveState(shot);
@@ -245,6 +249,24 @@ function MoveSlider({ shot, onCommit }: { shot: Shot; onCommit: (f: number | nul
   const zone = v > st.red ? "red" : v > st.yellow ? "yellow" : "green";
   // read the control itself: the state may not have caught up yet when the key or pointer is released
   const commit = (x: number) => x !== st.value && onCommit(x / 100);
+  // keys: one save after the last press, not one per press (each a request and an undo step)
+  const pending = useRef<{ timer: number; value: number } | null>(null);
+  const later = (x: number) => {
+    if (pending.current) clearTimeout(pending.current.timer);
+    pending.current = { value: x, timer: window.setTimeout(() => now(), KEY_SAVE_MS) };
+  };
+  const now = (x?: number) => {
+    const value = x ?? pending.current?.value;
+    if (pending.current) clearTimeout(pending.current.timer);
+    pending.current = null;
+    if (value != null) commit(value);
+  };
+  // leaving the shot (or the editor) right after the keys: the last value is still saved
+  const flush = useRef(now);
+  useEffect(() => {
+    flush.current = now;
+  });
+  useEffect(() => () => flush.current(), []);
   return (
     <div className="field">
       <div className="row">
@@ -268,17 +290,20 @@ function MoveSlider({ shot, onCommit }: { shot: Shot; onCommit: (f: number | nul
           value={v}
           style={{ ["--track" as string]: track }}
           aria-label={t("move.label")}
-          aria-valuetext={`${v} %`}
+          aria-valuetext={fmtUnit(v, "percent")}
           onChange={(e) => setV(+e.target.value)}
-          onPointerUp={(e) => commit(+e.currentTarget.value)}
-          onKeyUp={(e) => commit(+e.currentTarget.value)}
+          onPointerUp={(e) => now(+e.currentTarget.value)}
+          onKeyUp={(e) => later(+e.currentTarget.value)}
+          onBlur={() => now()}
         />
-        <span className="mv-val">{v} %</span>
+        <span className="mv-val">{fmtUnit(v, "percent")}</span>
       </div>
       <div className="mv-scale" style={{ position: "relative", height: 14, marginRight: 58 }}>
         <span style={{ position: "absolute", left: 0 }}>{t("move.still")}</span>
-        <span style={{ position: "absolute", left: "66.6%", transform: "translateX(-50%)" }}>100 %</span>
-        <span style={{ position: "absolute", right: 0 }}>150 %</span>
+        <span style={{ position: "absolute", left: "66.6%", transform: "translateX(-50%)" }}>
+          {fmtUnit(100, "percent")}
+        </span>
+        <span style={{ position: "absolute", right: 0 }}>{fmtUnit(150, "percent")}</span>
       </div>
       {zone === "red" ? (
         <span className="zone danger-text">

@@ -21,6 +21,7 @@ import {
 import { useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useHistoryStep } from "@/api/queries";
+import { useOneAtATime } from "@/hooks/useOneAtATime";
 import { useUndoToast } from "@/hooks/useUndoToast";
 import { photoDate } from "@/lib/format";
 import { blocksEdits } from "@/lib/jobs";
@@ -28,7 +29,7 @@ import type { Plan, Project, Shot } from "@/api/types";
 import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
 import { isPortrait, isQualityWarning, SECTION_COLOR, sectionName } from "@/lib/names";
-import { fmtTime, joinedHead, shownAsset, type Group, type Warning } from "@/lib/storyboard";
+import { fmtTime, frameData, joinedHead, shownAsset, type Group, type Warning } from "@/lib/storyboard";
 import { immichIdFrom, useShotActions, type SlotChange } from "./actions";
 import { ShotFrame } from "./ShotFrame";
 
@@ -99,11 +100,14 @@ export function ShotEditor(props: EditorProps) {
   const history = useHistoryStep(p.id);
   // one at a time, and saying which photo it is about: a double tap must not also take out the replacement
   const busy = act.slot.isPending;
+  const once = useOneAtATime();
   const change = (c: SlotChange, done?: string) =>
     !busy &&
-    act.slot.mutate(
-      { i, change: { ...c, expect: s.asset ?? undefined } },
-      { onError: fail, onSuccess: (r) => done && undoToast(done, r) },
+    once((settled) =>
+      act.slot.mutate(
+        { i, change: { ...c, expect: s.asset ?? undefined } },
+        { onError: fail, onSuccess: (r) => done && undoToast(done, r), onSettled: settled },
+      ),
     );
 
   const pin = () => change({ action: s.locked ? "unlock" : "lock" });
@@ -230,7 +234,7 @@ export function ShotEditor(props: EditorProps) {
         }
         onPointerCancel={() => (swipe.current = null)}
       >
-        <ShotFrame project={p} shot={shot} slot={i} big className="insp-media" />
+        <ShotFrame frame={frameData(p, shot, i)} big className="insp-media" />
       </div>
       <div className="media-bar">
         <button

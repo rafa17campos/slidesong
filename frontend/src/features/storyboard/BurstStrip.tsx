@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { assetUrl } from "@/api/client";
+import { Pic } from "@/components/ui/Pic";
 import type { Project } from "@/api/types";
 import { useSensitiveAsk } from "@/features/storyboard/useSensitiveAsk";
 
@@ -63,7 +64,9 @@ export function BurstStrip({
               onClick={() => !cur && void allowed(b.sensitive).then((yes) => yes && onPick(b.id))}
               title={[b.sensitive, ...b.why].filter(Boolean).join(" · ")}
             >
-              <div className="photo frame-43" style={{ backgroundImage: `url(${assetUrl(b.id)})` }} />
+              <div className="photo frame-43">
+                <Pic src={assetUrl(b.id)} />
+              </div>
               {cur ? (
                 <span className="tag">{t("burst.inUse")}</span>
               ) : b.best ? (

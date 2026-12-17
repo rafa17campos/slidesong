@@ -65,5 +65,6 @@ export const shortcutHelp = (): [string, string][] => [
   ["P", i18n.t("common:shortcuts.play")],
   ["Ctrl Z", i18n.t("common:shortcuts.undo")],
   [i18n.t("common:shortcuts.keyRedo"), i18n.t("common:shortcuts.redo")],
+  ["Alt N", i18n.t("common:shortcuts.toast")],
   ["?", i18n.t("common:shortcuts.help")],
 ];

@@ -3,7 +3,8 @@ import type { Plan, PlanSection, Project, Shot } from "@/api/types";
 
 import i18n from "@/i18n";
 
-import { sectionKindName } from "./names";
+import { fmtUnit } from "./format";
+import { isPortrait, sectionKindName } from "./names";
 
 export interface Group {
   section: PlanSection | null;
@@ -109,6 +110,109 @@ export function cutLimits(p: Project, i: number): { shorter: boolean; longer: bo
 export const shownAsset = (p: Project, i: number): string | null =>
   p.slots[i]?.asset ?? (p.slots[i]?.join ? (p.slots[joinedHead(p, i)]?.asset ?? null) : null);
 
+// ---------------- frames and tiles ----------------
+
+/** How a shot is framed in its 16:9 box (photo ids only: equal frames compare equal, see sameData). */
+export type FrameData =
+  /** one or two album prints with their handwritten text, on a blurred copy of the first */
+  | { layout: "prints"; blur: string | null; prints: (string | null)[]; captions: string[] }
+  /** two halves */
+  | { layout: "diptych"; halves: [string | null, string | null] }
+  /** a portrait photo on a blurred copy of itself (whole-photo moves) */
+  | { layout: "portrait"; asset: string; aspect: number }
+  /** the photo filling the frame (a tilt starts higher or lower) */
+  | { layout: "photo"; asset: string | null; position?: string };
+
+export function frameData(p: Project, shot: Shot | undefined, slot: number): FrameData {
+  const asset = shownAsset(p, slot);
+  const first = shot ? (p.slots[shot.slots[0]!]?.asset ?? null) : asset;
+  const kind = shot?.kind;
+  if (shot && (kind === "polaroid" || kind === "polaroid_pair"))
+    return {
+      layout: "prints",
+      blur: first,
+      prints: kind === "polaroid" ? [first] : [first, shot.pair ?? null],
+      captions: shot.captions ?? [],
+    };
+  if (shot && kind === "diptych") {
+    const photos = shot.photos ?? shot.slots;
+    const second = photos.length > 1 ? p.slots[photos[1]!]?.asset : shot.pair;
+    return { layout: "diptych", halves: [first, second ?? null] };
+  }
+  if (asset && isPortrait(p.assets[asset]) && (kind === "contain_in" || kind === "contain_out" || !kind))
+    return { layout: "portrait", asset, aspect: p.assets[asset]?.aspect ?? 0.75 };
+  if (kind === "tilt")
+    return { layout: "photo", asset, position: shot?.tilt_dir === "down" ? "50% 20%" : "50% 30%" };
+  return { layout: "photo", asset };
+}
+
+/** What a storyboard tile shows: plain data, so a tile whose shot did not change keeps it (and is not redrawn). */
+export interface TileData {
+  i: number;
+  start: number;
+  lyric: string;
+  cont: boolean;
+  locked: boolean;
+  hasAsset: boolean;
+  /** the photo's date (Immich's localDateTime) */
+  date: string | null;
+  /** a video's length in seconds; null for a photo */
+  video: number | null;
+  /** its line goes on the video as a subtitle («Subtitles: Chosen») */
+  subs: boolean;
+  /** joined with the shot before: the shot whose photo it lengthens */
+  joinedTo: number | null;
+  /** the first slot of the shot it shares (a diptych or two prints of two slots) */
+  sharesWith: number | null;
+  warnings: Warning[];
+  frame: FrameData;
+}
+
+export function tileData(p: Project, shot: Shot | undefined, i: number, warnings: Warning[]): TileData {
+  const s = p.slots[i]!;
+  const a = s.asset ? p.assets[s.asset] : undefined;
+  const joinedTo = s.join ? joinedHead(p, i) : null;
+  return {
+    i,
+    start: s.start,
+    lyric: s.lyric,
+    cont: !!s.lyric_cont,
+    locked: !!s.locked,
+    hasAsset: !!s.asset,
+    date: a?.date ?? null,
+    video: a?.video ? (a.duration ?? 0) : null,
+    subs: p.subtitles === "some" && (s.line_idx ?? []).some((k) => p.lines[k]?.sub),
+    joinedTo,
+    sharesWith: shot && shot.slots[0] !== i && joinedTo == null ? shot.slots[0]! : null,
+    warnings,
+    frame: frameData(p, shot, i),
+  };
+}
+
+/** Deep equality of plain data (what JSON can hold). */
+export function sameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  return ka.every(
+    (k) =>
+      Object.hasOwn(b, k) && sameData((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
+  );
+}
+
+/** The new list, keeping each old item that equals its new one (and the old list when nothing changed). */
+export function keepSame<T>(old: readonly T[], next: readonly T[]): readonly T[] {
+  let changed = old.length !== next.length;
+  const out = next.map((x, k) => {
+    if (k < old.length && sameData(old[k], x)) return old[k]!;
+    changed = true;
+    return x;
+  });
+  return changed ? out : old;
+}
+
 // ---------------- warnings ----------------
 
 export type Warning = (
@@ -156,7 +260,7 @@ export function warningsFor(p: Project, plan: Plan | undefined, i: number): Warn
   for (const r of plan?.repeats ?? []) {
     const other = r.a === i ? r.b : r.b === i ? r.a : null;
     if (other == null) continue;
-    const pct = r.sim != null ? ` (${Math.round(r.sim * 100)} %)` : "";
+    const pct = r.sim != null ? ` (${fmtUnit(Math.round(r.sim * 100), "percent")})` : "";
     out.push({
       kind: "repeat",
       text: `${i18n.t(`terms:warnings.repeat.${r.kind}`, { n: other + 1 })}${pct}`,

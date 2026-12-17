@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { assetUrl } from "@/api/client";
+import { Pic } from "@/components/ui/Pic";
 import type { Project } from "@/api/types";
 
 import { useSensitiveAsk } from "./useSensitiveAsk";
@@ -33,7 +34,9 @@ export function BurstNow({
   return (
     <div className="now">
       <div className="curbox">
-        <div className="photo frame-43 cur" style={{ backgroundImage: `url(${assetUrl(s.asset)})` }} />
+        <div className="photo frame-43 cur">
+          <Pic src={assetUrl(s.asset)} />
+        </div>
         <div className="cap">{t("burst.now")}</div>
       </div>
       {known && data && data.length > 1 ? (
@@ -61,7 +64,9 @@ export function BurstNow({
                   onClick={() => !cur && void allowed(b.sensitive).then((yes) => yes && onPick(b.id))}
                   title={[b.sensitive, ...b.why].filter(Boolean).join(" · ")}
                 >
-                  <div className="photo frame-43" style={{ backgroundImage: `url(${assetUrl(b.id)})` }} />
+                  <div className="photo frame-43">
+                    <Pic src={assetUrl(b.id)} />
+                  </div>
                   {cur ? (
                     <span className="tag">{t("burst.set")}</span>
                   ) : b.best ? (

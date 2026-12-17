@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 
+import { useKeepSame } from "@/hooks/useKeepSame";
+import { useOneAtATime } from "@/hooks/useOneAtATime";
 import { useUndoToast } from "@/hooks/useUndoToast";
 import type { Plan, Project } from "@/api/types";
 import { Dialog } from "@/components/ui/Dialog";
@@ -10,6 +12,7 @@ import { useToast } from "@/components/ui/Toast";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { shortcutHelp, useShortcuts } from "@/hooks/useShortcuts";
 import { dayRange } from "@/lib/format";
+import { inertOutside } from "@/lib/inert";
 import { energy, SECTION_COLOR, sectionName } from "@/lib/names";
 import {
   fmtTime,
@@ -18,6 +21,7 @@ import {
   photoDays,
   shotBySlot,
   shownAsset,
+  tileData,
   warningsFor,
   type Filter,
   open as openWarnings,
@@ -76,7 +80,12 @@ export function StoryboardStep({
   const n = p.slots.length;
   const groups = useMemo(() => groupBySection(p, plan), [p, plan]);
   const shots = useMemo(() => shotBySlot(plan), [plan]);
-  const warns = useMemo(() => p.slots.map((_, i) => warningsFor(p, plan, i)), [p, plan]);
+  // a poll during a job brings the same shots in new objects: keep the ones that did not change, so their tiles
+  // (memoized) are not redrawn
+  const warns = useKeepSame(useMemo(() => p.slots.map((_, i) => warningsFor(p, plan, i)), [p, plan]));
+  const tiles = useKeepSame(
+    useMemo(() => p.slots.map((_, i) => tileData(p, shots.get(i), i, warns[i] ?? [])), [p, shots, warns]),
+  );
   const warned = useMemo(() => warns.flatMap((w, i) => (openWarnings(w).length ? [i] : [])), [warns]);
   const counts = useMemo(
     () =>
@@ -93,11 +102,11 @@ export function StoryboardStep({
   const sheetOpen = !wide && fromUrl != null;
   // phones: while the shot sheet is open, the page behind it is out of reach (focus and screen readers)
   useEffect(() => {
-    if (!sheetOpen) return;
-    const behind = [...document.querySelectorAll<HTMLElement>(".phead, .mj")];
-    behind.forEach((el) => (el.inert = true));
+    const sheet = sheetOpen && document.querySelector(".sheet");
+    if (!sheet) return;
+    const back = inertOutside(sheet); // the header, the bars above the shots, the shots
     document.querySelector<HTMLElement>(".sheet .insp-head h2")?.focus();
-    return () => behind.forEach((el) => (el.inert = false));
+    return back;
   }, [sheetOpen, current]);
   // the sheet closed: focus goes back to the shot it was about (not to the top of the page)
   const sheetFor = useRef<number | null>(null);
@@ -198,21 +207,32 @@ export function StoryboardStep({
       ? t("board.counter", { n: warned.indexOf(current) + 1, total: warned.length })
       : null;
 
+  // one swap at a time, and saying which photos it is about: a double tap on the second shot must not swap back
+  const once = useOneAtATime();
   const exchange = (b: number) => {
     const a = xFrom!;
+    if (act.exchange.isPending) return;
     if (a === b) return cancelExchange();
-    act.exchange.mutate(
-      { a, b },
-      {
-        onSuccess: (r) => {
-          undoToast(t("swap.done", { a: a + 1, b: b + 1 }), r);
-          open(b, "replace");
+    once((settled) =>
+      act.exchange.mutate(
+        { a, b, expect: { a: p.slots[a]?.asset ?? null, b: p.slots[b]?.asset ?? null } },
+        {
+          onSettled: settled,
+          onSuccess: (r) => {
+            undoToast(t("swap.done", { a: a + 1, b: b + 1 }), r);
+            open(b, "replace");
+          },
+          onError: (e) => toast({ text: e.message, tone: "error" }),
         },
-        onError: (e) => toast({ text: e.message, tone: "error" }),
-      },
+      ),
     );
   };
-  const pick = (i: number) => (xFrom != null ? exchange(i) : open(i));
+  // stable for the memoized tiles; it calls the latest handlers
+  const pickNow = useRef<(i: number) => void>(() => {});
+  useEffect(() => {
+    pickNow.current = (i) => (xFrom != null ? exchange(i) : open(i));
+  });
+  const pick = useCallback((i: number) => pickNow.current(i), []);
 
   const cur = current != null ? p.slots[current] : undefined;
   useShortcuts(
@@ -419,10 +439,7 @@ export function StoryboardStep({
                   {slots.map((i) => (
                     <ShotTile
                       key={i}
-                      project={p}
-                      shot={shots.get(i)}
-                      i={i}
-                      warnings={warns[i] ?? []}
+                      tile={tiles[i]!}
                       current={wide && i === current}
                       xsrc={i === xFrom}
                       onPick={pick}
