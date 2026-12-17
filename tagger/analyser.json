@@ -4,5 +4,6 @@
   "version": 1,
   "script": "tag.py",
   "local_images": true,
+  "credentials": "env",
   "vocabulary": "RAM++ (English nouns: dog, beach, puddle, swimwear…)"
 }

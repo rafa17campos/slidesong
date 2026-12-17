@@ -420,14 +420,27 @@ def _scorer_python():
 SECRET_ENV = ("WORKER_TOKEN", "WORKER_TOKENS", "IMMICH_API_KEY")
 
 
-def _script_source():
+def _script_source(manifest=None):
     """(where the analyser fetches photos, for input.json; its environment). The key or token goes in the
-    environment (ANALYSER_IMMICH_KEY / ANALYSER_TOKEN), never in a file; the worker's other secrets not at all."""
+    environment (ANALYSER_IMMICH_KEY / ANALYSER_TOKEN); the worker's other secrets not at all. An analyser whose
+    manifest does not say "credentials": "env" (an older or another one, which may read immich_key / token from
+    input.json) also gets it in input.json, for this release only (deprecated: docs/analysers.md)."""
     env = {k: v for k, v in os.environ.items() if k.upper() not in SECRET_ENV and not k.upper().startswith("ANALYSER_")}
     env["PYTHONUTF8"] = "1"
     if IMMICH and IMMICH_KEY:
-        return {"immich_url": IMMICH}, {**env, "ANALYSER_IMMICH_KEY": IMMICH_KEY}
-    return {"images_url": config.env("IMAGES_URL", "")}, {**env, "ANALYSER_TOKEN": TOKEN}
+        source, secret, legacy = {"immich_url": IMMICH}, {"ANALYSER_IMMICH_KEY": IMMICH_KEY}, {"immich_key": IMMICH_KEY}
+    else:
+        source, secret, legacy = ({"images_url": config.env("IMAGES_URL", "")}, {"ANALYSER_TOKEN": TOKEN},
+                                  {"token": TOKEN})
+    if (manifest or {}).get("credentials") != "env":
+        source.update(legacy)
+    return source, {**env, **secret}
+
+
+def _write_private(path, text):
+    """A file only the worker's user can read (input.json may hold a key)."""
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        f.write(text)
 
 
 def _run_script(folder, script, data, d, prog, result_name, fold=None):
@@ -436,23 +449,30 @@ def _run_script(folder, script, data, d, prog, result_name, fold=None):
     import subprocess
     py = _venv_python(folder)
     inp, out = d / "in.json", d / "out.jsonl"
-    source, env = _script_source()
-    inp.write_text(json.dumps({**source, "items": data}, ensure_ascii=False), encoding="utf-8")
+    m = analyser(folder)
+    source, env = _script_source(m)
+    if m.get("credentials") != "env":
+        print(f"warning: the analyser in {folder} does not say \"credentials\": \"env\" in analyser.json: its "
+              "Immich key or token also goes in its input file, for this release only (docs/analysers.md)", flush=True)
+    _write_private(inp, json.dumps({**source, "items": data}, ensure_ascii=False))
     err = d / "stderr.log"  # a file, not a pipe: MediaPipe logs a lot and a full pipe would stall the script
-    with open(err, "wb") as ef:
-        proc = subprocess.Popen([py, "-X", "utf8", str(folder / script), str(inp), str(out)], cwd=str(folder),
-                                env=env, stdout=subprocess.DEVNULL, stderr=ef)
-    _spawned(proc)
-    while proc.poll() is None:
-        time.sleep(1.0)
-        try:
-            prog.check()
-            if out.exists():
-                prog(sum(1 for _ in open(out, encoding="utf-8")) / max(1, len(data)))
-        except BaseException:  # cancelled, or past its time: the GPU is freed right away
-            proc.kill()
-            proc.wait()
-            raise
+    try:
+        with open(err, "wb") as ef:
+            proc = subprocess.Popen([py, "-X", "utf8", str(folder / script), str(inp), str(out)], cwd=str(folder),
+                                    env=env, stdout=subprocess.DEVNULL, stderr=ef)
+        _spawned(proc)
+        while proc.poll() is None:
+            time.sleep(1.0)
+            try:
+                prog.check()
+                if out.exists():
+                    prog(sum(1 for _ in open(out, encoding="utf-8")) / max(1, len(data)))
+            except BaseException:  # cancelled, or past its time: the GPU is freed right away
+                proc.kill()
+                proc.wait()
+                raise
+    finally:
+        inp.unlink(missing_ok=True)  # it may hold a key: not left behind
     log = err.read_text(encoding="utf-8", errors="replace")
     for line in log.splitlines():
         if line.startswith("warning: "):
@@ -460,6 +480,9 @@ def _run_script(folder, script, data, d, prog, result_name, fold=None):
     if proc.returncode != 0:
         raise RuntimeError(f"{script} failed: " + log[-400:])
     recs = [json.loads(l) for l in open(out, encoding="utf-8") if l.strip()]
+    if data and not recs:  # every photo unreadable: Immich down, or an analyser that found no key where it looked
+        print(f"warning: {script} gave no record for any of {len(data)} items; see its log above "
+              "(docs/analysers.md, credentials)", flush=True)
     (d / result_name).write_text(json.dumps(fold(recs) if fold else recs), encoding="utf-8")
 
 

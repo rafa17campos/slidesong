@@ -36,9 +36,8 @@ def test_photo_source_per_client(worker, monkeypatch):
     worker._can_fetch("photo-library")  # with its own Immich key, for anyone
 
 
-def test_scripts_get_immich_as_the_source_when_the_worker_has_a_key(worker, monkeypatch, tmp_path):
-    monkeypatch.setattr(worker, "IMMICH", "http://immich:2283")
-    monkeypatch.setattr(worker, "IMMICH_KEY", "k")
+def _recording_script(monkeypatch, worker, records=()):
+    """Popen standing in for an analyser: {"input": its input file, "env": its environment}."""
     monkeypatch.setattr(worker, "_venv_python", lambda folder: None)
     calls = {}
 
@@ -51,23 +50,55 @@ def test_scripts_get_immich_as_the_source_when_the_worker_has_a_key(worker, monk
     def popen(cmd, env=None, **kw):
         calls["input"] = json.loads(open(cmd[-2], encoding="utf-8").read())
         calls["env"] = env
-        open(cmd[-1], "w").write("")
+        open(cmd[-1], "w").write("".join(json.dumps(r) + "\n" for r in records))
         return Proc()
     import subprocess
     monkeypatch.setattr(subprocess, "Popen", popen)
+    return calls
+
+
+def test_scripts_get_immich_as_the_source_when_the_worker_has_a_key(worker, monkeypatch, tmp_path):
+    monkeypatch.setattr(worker, "IMMICH", "http://immich:2283")
+    monkeypatch.setattr(worker, "IMMICH_KEY", "k")
+    (tmp_path / "analyser.json").write_text(json.dumps({"kind": "tagger", "credentials": "env"}))
+    calls = _recording_script(monkeypatch, worker)
     worker._run_script(tmp_path, "tag.py", [{"id": "a"}], tmp_path, lambda x: None, "r.json")
     assert calls["input"] == {"immich_url": "http://immich:2283", "items": [{"id": "a"}]}
     # the key in the environment, never in a file; other clients' tokens not at all
     assert calls["env"]["ANALYSER_IMMICH_KEY"] == "k" and "ANALYSER_TOKEN" not in calls["env"]
     assert not {"WORKER_TOKEN", "WORKER_TOKENS", "IMMICH_API_KEY"} & set(calls["env"])
-    assert "k" not in (tmp_path / "in.json").read_text()
+    assert not (tmp_path / "in.json").exists()
 
 
 def test_scripts_get_the_token_through_slidesong_without_a_key(worker, monkeypatch, tmp_path):
     monkeypatch.setenv("SLIDESONG_IMAGES_URL", "http://app:8096")
-    source, env = worker._script_source()
+    source, env = worker._script_source({"credentials": "env"})
     assert source == {"images_url": "http://app:8096"}
     assert env["ANALYSER_TOKEN"] == "slide-tok" and "ANALYSER_IMMICH_KEY" not in env and "WORKER_TOKEN" not in env
+
+
+def test_an_older_analyser_still_finds_its_key_in_its_input_for_now(worker, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(worker, "IMMICH", "http://immich:2283")
+    monkeypatch.setattr(worker, "IMMICH_KEY", "k")
+    (tmp_path / "analyser.json").write_text(json.dumps({"kind": "tagger", "name": "mine", "script": "tag.py"}))
+    calls = _recording_script(monkeypatch, worker, [{"id": "a", "tags": []}])
+    worker._run_script(tmp_path, "tag.py", [{"id": "a"}], tmp_path, lambda x: None, "r.json")
+    assert calls["input"]["immich_key"] == "k" and calls["env"]["ANALYSER_IMMICH_KEY"] == "k"
+    assert not (tmp_path / "in.json").exists()  # not left behind
+    assert '"credentials": "env"' in capsys.readouterr().out
+    monkeypatch.setattr(worker, "IMMICH_KEY", "")
+    assert worker._script_source({})[0]["token"] == "slide-tok"
+    for folder in (worker.SCORER_DIR, worker.TAGGER_DIR):  # the shipped ones read the environment
+        assert worker.analyser(folder)["credentials"] == "env"
+
+
+def test_an_analyser_giving_no_record_at_all_is_logged(worker, monkeypatch, tmp_path, capsys):
+    (tmp_path / "analyser.json").write_text(json.dumps({"kind": "tagger", "credentials": "env"}))
+    _recording_script(monkeypatch, worker)
+    worker._run_script(tmp_path, "tag.py", [{"id": "a"}, {"id": "b"}], tmp_path, lambda x: None, "r.json")
+    assert "warning: tag.py gave no record for any of 2 items" in capsys.readouterr().out
+    worker._run_script(tmp_path, "tag.py", [], tmp_path, lambda x: None, "r.json")
+    assert "no record" not in capsys.readouterr().out
 
 
 class FakeClient:
@@ -322,7 +353,8 @@ def test_analysers_announce_who_they_are(worker, tmp_path, monkeypatch):
     import json as js
     h = worker.health()
     assert h["scorer_info"] == {"kind": "scorer", "name": "aesthetic-v2.5", "version": 4, "script": "score.py",
-                                "local_images": True, "face_focus": {"blurry": 1.6, "soft": 1.8}}
+                                "local_images": True, "credentials": "env",
+                                "face_focus": {"blurry": 1.6, "soft": 1.8}}
     assert h["tagger_info"]["local_images"] is True
     assert h["scorer_name"] == "aesthetic-v2.5" and h["tagger_info"]["name"] == h["tagger_model"]
     # another scorer: its own folder and manifest (SCORER_DIR)

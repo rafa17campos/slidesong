@@ -16,6 +16,7 @@ licence, your own heuristics).
   "version": 4,
   "script": "score.py",
   "local_images": true,
+  "credentials": "env",
   "face_focus": { "blurry": 1.6, "soft": 1.8 }
 }
 ```
@@ -27,6 +28,9 @@ licence, your own heuristics).
   Windows).
 - `local_images` (optional): the script reads an item's `image` (a local file) instead of fetching it (see
   [Videos](#videos)). Without it, the worker analyses videos on their preview only, even when `deep` is asked for.
+- `credentials`: `"env"`, the script reads the Immich key or token from its environment only (see below).
+  Without it the worker also writes them into `input.json` (`immich_key`, `token`), as it used to, and says so in
+  its log: deprecated, for this release only.
 - `face_focus` (scorer, optional): below `blurry` a face counts as blurry, below `soft` as a bit soft, in the scale
   of the scorer's own `focus`. Without it, face sharpness is not judged.
 
@@ -40,8 +44,11 @@ licence, your own heuristics).
 Either `immich_url`, with the key in the environment variable `ANALYSER_IMMICH_KEY` (fetch
 `GET {immich_url}/api/assets/{id}/thumbnail?size=preview` with the header `x-api-key`), or `images_url`, with the
 token in `ANALYSER_TOKEN` (fetch `GET {images_url}/api/assets/{id}/preview` with `Authorization: Bearer {token}`).
-The key or token is never written to a file; the script's environment is the worker's without its own secrets
-(`WORKER_TOKEN`, `WORKER_TOKENS`, `IMMICH_API_KEY`).
+The key or token is not written to a file (for an analyser whose manifest says `"credentials": "env"`; others still
+find it in `input.json` for one release, readable by the worker's user only and deleted once the script ends); the
+script's environment is the worker's without its own secrets (`WORKER_TOKEN`, `WORKER_TOKENS`, `IMMICH_API_KEY`).
+An analyser that gives no record at all for a batch (it could read no photo: Immich is down, or it looked for its
+key where there is none) is a `warning: ` in the worker's log.
 
 The reference scorer also fetches the photo's `original` (same paths, `original` instead of the preview) when a face is under 200 px wide in the preview, and measures those faces on it: only an
 image original (never a video's), keeping just a crop around each small face, and on the preview as before when the

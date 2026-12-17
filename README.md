@@ -145,7 +145,8 @@ behind when the worker stops are deleted when it starts again.
 
 The scorer and the tagger are replaceable: any program that keeps the contract in
 [docs/analysers.md](docs/analysers.md) works (`SCORER_DIR`, `TAGGER_DIR`); it gets the Immich key or the token in
-its environment (`ANALYSER_IMMICH_KEY`, `ANALYSER_TOKEN`), never in its input file. The worker can serve other apps too,
+its environment (`ANALYSER_IMMICH_KEY`, `ANALYSER_TOKEN`), never in its input file when its `analyser.json` says
+`"credentials": "env"` (an older one still finds them there, for one release). The worker can serve other apps too,
 each with its own token (`WORKER_TOKENS`): with its own Immich key, a client
 only sends asset ids to `/score` and `/tag` and polls `/jobs/{id}`. A client that can wait may ask for
 `video_mode=deep`: videos are then analysed on frames of their own, not only on Immich's preview (see
