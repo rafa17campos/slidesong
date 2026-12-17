@@ -21,6 +21,7 @@ import { StepAction } from "@/features/project/StepAction";
 import { useProjectActions } from "@/features/project/useProjectActions";
 import { VideoStep } from "@/features/project/VideoStep";
 import { ImmichBanner } from "@/components/ImmichBanner";
+import { createPendingEdits, PendingEditsCtx } from "@/hooks/usePendingEdits";
 import { useSettings } from "@/hooks/useSettings";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { locale } from "@/i18n";
@@ -51,6 +52,7 @@ function ProjectPage() {
   const { data: plan } = usePlan(pid, hasShots);
   const { data: config } = useConfig();
   const history = useHistoryStep(pid);
+  const [edits] = useState(createPendingEdits);
   const settings = useSettings(pid, {
     onLeftUnsaved: (error) => toast({ text: t("saveLost", { title: p?.title ?? "", error }), tone: "error" }),
   });
@@ -97,6 +99,7 @@ function ProjectPage() {
     // if it cannot be saved, undoing would take back that earlier one: don't
     try {
       await settings.flush();
+      await edits.flush(); // a slider's arrow keys, saved a moment after the last press
     } catch (e) {
       toast({ text: (e as Error).message, tone: "error" });
       return;
@@ -188,105 +191,110 @@ function ProjectPage() {
 
   return (
     <Ctx.Provider value={ctx}>
-      <div className="min-h-dvh">
-        <ProjectHeader
-          project={p}
-          plan={plan}
-          step={step}
-          saving={settings.saving}
-          saveError={settings.unsaved ? settings.error : null}
-          onRetry={() => void settings.flush().catch(() => {})}
-          action={
-            <>
-              <StepAction step={step} starting={starting} />
-              <ProjectMenu
-                assistantRefs={!!config?.assistant_refs}
-                onCopy={async () => {
-                  try {
-                    await navigator.clipboard.writeText(t("copy.ref", { id: p.id }));
-                    toast({ text: t("copy.done") });
-                  } catch {
-                    toast({ text: t("copy.failed", { id: p.id }), tone: "error" });
-                  }
-                }}
-                onDelete={() => void remove()}
-                onVersion={() => setVersionOpen(true)}
-                onBackup={() => setBackupOpen(true)}
-                undo={!p.frozen && !blocksEdits(p) ? (p.history?.undo ?? null) : null}
-                redo={!p.frozen && !blocksEdits(p) ? (p.history?.redo ?? null) : null}
-                onUndo={() => void undoRedo("undo")}
-                onRedo={() => void undoRedo("redo")}
-                onFreeze={() => void freeze(!p.frozen)}
-                frozen={!!p.frozen}
+      <PendingEditsCtx.Provider value={edits}>
+        <div className="min-h-dvh">
+          <ProjectHeader
+            project={p}
+            plan={plan}
+            step={step}
+            saving={settings.saving}
+            saveError={settings.unsaved ? settings.error : null}
+            onRetry={() => void settings.flush().catch(() => {})}
+            action={
+              <>
+                <StepAction step={step} starting={starting} />
+                <ProjectMenu
+                  assistantRefs={!!config?.assistant_refs}
+                  onCopy={async () => {
+                    try {
+                      await navigator.clipboard.writeText(t("copy.ref", { id: p.id }));
+                      toast({ text: t("copy.done") });
+                    } catch {
+                      toast({ text: t("copy.failed", { id: p.id }), tone: "error" });
+                    }
+                  }}
+                  onDelete={() => void remove()}
+                  onVersion={() => setVersionOpen(true)}
+                  onBackup={() => setBackupOpen(true)}
+                  undo={!p.frozen && !blocksEdits(p) ? (p.history?.undo ?? null) : null}
+                  redo={!p.frozen && !blocksEdits(p) ? (p.history?.redo ?? null) : null}
+                  onUndo={() => void undoRedo("undo")}
+                  onRedo={() => void undoRedo("redo")}
+                  onFreeze={() => void freeze(!p.frozen)}
+                  frozen={!!p.frozen}
+                  disabled={!!p.running}
+                />
+              </>
+            }
+            onUndo={() => void undoRedo("undo")}
+            onRedo={() => void undoRedo("redo")}
+            canEdit={!p.frozen}
+          />
+          {error && (
+            <div className="frozen-bar danger-text" role="alert">
+              <span className="grow">{t("stale", { error: error.message })}</span>
+              <button type="button" className="btn sm" onClick={() => void refetch()}>
+                {t("common:actions.retry")}
+              </button>
+            </div>
+          )}
+          {p.frozen && (
+            <div className="frozen-bar" role="status">
+              <Lock className="ico" aria-hidden />
+              <span className="grow">
+                <Trans
+                  t={t}
+                  i18nKey="frozen.bar"
+                  values={{
+                    date: new Date(p.frozen.at).toLocaleDateString(locale(), {
+                      day: "numeric",
+                      month: "long",
+                    }),
+                  }}
+                  components={{ b: <b /> }}
+                />
+              </span>
+              <button type="button" className="btn sm soft-primary" onClick={() => setVersionOpen(true)}>
+                <CopyPlus className="ico ico-sm" aria-hidden />
+                <span className="hide-mobile">{t("frozen.newVersion")}</span>
+                <span className="only-mobile">{t("frozen.newVersionShort")}</span>
+              </button>
+              <button
+                type="button"
+                className="btn sm ghost hide-mobile"
+                onClick={() => void freeze(false)}
                 disabled={!!p.running}
-              />
-            </>
-          }
-          onUndo={() => void undoRedo("undo")}
-          onRedo={() => void undoRedo("redo")}
-          canEdit={!p.frozen}
-        />
-        {error && (
-          <div className="frozen-bar danger-text" role="alert">
-            <span className="grow">{t("stale", { error: error.message })}</span>
-            <button type="button" className="btn sm" onClick={() => void refetch()}>
-              {t("common:actions.retry")}
-            </button>
-          </div>
-        )}
-        {p.frozen && (
-          <div className="frozen-bar" role="status">
-            <Lock className="ico" aria-hidden />
-            <span className="grow">
+              >
+                <LockOpen className="ico ico-sm" aria-hidden />
+                {t("frozen.unlock")}
+              </button>
+            </div>
+          )}
+          {p.parent && (
+            <div className="version-of muted text-small">
               <Trans
                 t={t}
-                i18nKey="frozen.bar"
-                values={{
-                  date: new Date(p.frozen.at).toLocaleDateString(locale(), { day: "numeric", month: "long" }),
-                }}
-                components={{ b: <b /> }}
+                i18nKey="versionOf"
+                values={{ title: p.parent.title }}
+                components={{ go: <Link to={`/p/${p.parent.id}`} /> }}
               />
-            </span>
-            <button type="button" className="btn sm soft-primary" onClick={() => setVersionOpen(true)}>
-              <CopyPlus className="ico ico-sm" aria-hidden />
-              <span className="hide-mobile">{t("frozen.newVersion")}</span>
-              <span className="only-mobile">{t("frozen.newVersionShort")}</span>
-            </button>
-            <button
-              type="button"
-              className="btn sm ghost hide-mobile"
-              onClick={() => void freeze(false)}
-              disabled={!!p.running}
-            >
-              <LockOpen className="ico ico-sm" aria-hidden />
-              {t("frozen.unlock")}
-            </button>
-          </div>
-        )}
-        {p.parent && (
-          <div className="version-of muted text-small">
-            <Trans
-              t={t}
-              i18nKey="versionOf"
-              values={{ title: p.parent.title }}
-              components={{ go: <Link to={`/p/${p.parent.id}`} /> }}
-            />
-          </div>
-        )}
-        {p.source !== "own" && <ImmichBanner style={{ margin: "12px 16px 0" }} />}
-        {step === "storyboard" && <StoryboardStep project={p} plan={plan} readOnly={ctx.readOnly} />}
-        {step === "song" && <SongStep />}
-        {step === "photos" && <PhotosStep />}
-        {step === "video" && <VideoStep />}
-        {confirmDialog}
-        <NewVersion
-          project={p}
-          open={versionOpen}
-          onClose={() => setVersionOpen(false)}
-          saveFirst={settings.flush}
-        />
-        <BackupDialog project={p} open={backupOpen} onClose={() => setBackupOpen(false)} />
-      </div>
+            </div>
+          )}
+          {p.source !== "own" && <ImmichBanner style={{ margin: "12px 16px 0" }} />}
+          {step === "storyboard" && <StoryboardStep project={p} plan={plan} readOnly={ctx.readOnly} />}
+          {step === "song" && <SongStep />}
+          {step === "photos" && <PhotosStep />}
+          {step === "video" && <VideoStep />}
+          {confirmDialog}
+          <NewVersion
+            project={p}
+            open={versionOpen}
+            onClose={() => setVersionOpen(false)}
+            saveFirst={settings.flush}
+          />
+          <BackupDialog project={p} open={backupOpen} onClose={() => setBackupOpen(false)} />
+        </div>
+      </PendingEditsCtx.Provider>
     </Ctx.Provider>
   );
 }

@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { planKey } from "@/api/queries";
 import type { Plan, Project, Shot } from "@/api/types";
 
+import { createPendingEdits, PendingEditsCtx } from "@/hooks/usePendingEdits";
+
 import { CameraSection, KEY_SAVE_MS } from "./CameraSection";
 
 vi.mock("./Chooser", () => ({ Chooser: () => null }));
@@ -25,6 +27,7 @@ const planWith = (move: number): Plan => ({ shots: [{ ...shot, move }], boundari
 /** Each request waits until `answer(k, move)` answers the k-th one with a plan at that move. */
 function setup() {
   const qc = new QueryClient();
+  const edits = createPendingEdits();
   const sent: unknown[] = [];
   const answers: ((r: Response) => void)[] = [];
   vi.stubGlobal(
@@ -37,7 +40,9 @@ function setup() {
   );
   const view = render(
     <QueryClientProvider client={qc}>
-      <CameraSection project={project} shot={shot} i={0} group={undefined} onInfo={() => {}} />
+      <PendingEditsCtx.Provider value={edits}>
+        <CameraSection project={project} shot={shot} i={0} group={undefined} onInfo={() => {}} />
+      </PendingEditsCtx.Provider>
     </QueryClientProvider>,
   );
   const answer = (k: number, move: number) =>
@@ -46,7 +51,7 @@ function setup() {
         new Response(JSON.stringify(planWith(move)), { headers: { "content-type": "application/json" } }),
       ),
     );
-  return { qc, sent, answer, view, slider: screen.getByRole("slider") };
+  return { qc, edits, sent, answer, view, slider: screen.getByRole("slider") };
 }
 
 describe("MoveSlider", () => {
@@ -85,6 +90,43 @@ describe("MoveSlider", () => {
     view.unmount();
     await settle();
     expect(sent).toEqual([{ factor: 1.2 }, { factor: 1.25 }]);
+  });
+
+  it("undo right after the keys waits for their value to be saved first", async () => {
+    vi.useFakeTimers();
+    const { edits, sent, slider, answer } = setup();
+    fireEvent.change(slider, { target: { value: "80" } });
+    fireEvent.keyUp(slider, { key: "ArrowLeft" });
+    // Ctrl+Z: the keydown sends the value at once; its keyup does not wait again
+    fireEvent.keyDown(slider, { key: "Control", ctrlKey: true });
+    fireEvent.keyUp(slider, { key: "z", ctrlKey: true });
+    fireEvent.keyUp(slider, { key: "Control" });
+    await settle();
+    expect(sent).toEqual([{ factor: 0.8 }]);
+    let flushed = false;
+    void edits.flush().then(() => (flushed = true));
+    await settle();
+    expect(flushed).toBe(false); // the undo waits for the answer
+    await answer(0, 0.8);
+    await settle();
+    expect(flushed).toBe(true);
+    act(() => void vi.advanceTimersByTime(KEY_SAVE_MS * 2));
+    await settle();
+    expect(sent).toEqual([{ factor: 0.8 }]); // nothing re-armed
+  });
+
+  it("undo from elsewhere (the menu) sends what the keys held back", async () => {
+    vi.useFakeTimers();
+    const { edits, sent, slider, answer } = setup();
+    fireEvent.change(slider, { target: { value: "110" } });
+    fireEvent.keyUp(slider, { key: "ArrowRight" });
+    let flushed = false;
+    void edits.flush().then(() => (flushed = true));
+    await settle();
+    expect(sent).toEqual([{ factor: 1.1 }]);
+    await answer(0, 1.1);
+    await settle();
+    expect(flushed).toBe(true);
   });
 
   it("keeps the newest plan when an older answer comes last", async () => {
