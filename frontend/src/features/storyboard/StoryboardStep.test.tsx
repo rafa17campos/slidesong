@@ -88,6 +88,9 @@ function setup(url: string, { wide = false } = {}) {
 const tile = (i: number) => document.querySelector<HTMLElement>(`.tile[data-i="${i}"]`)!;
 
 describe("StoryboardStep", () => {
+  beforeAll(() => {
+    Element.prototype.scrollIntoView = () => {}; // jsdom has none (opening a shot scrolls to its tile)
+  });
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
