@@ -160,6 +160,8 @@ TEXTS: dict[str, str] = {
     "There are fewer photos ({n}) than shots ({m}); widen the dates or people":
         "Hay menos fotos ({n}) que planos ({m}); amplía fechas o personas",
     "No photos with those filters": "No hay fotos con esos filtros",
+    "Every photo with those filters is excluded; bring some back or widen the dates or people":
+        "Todas las fotos con esos filtros están descartadas; recupera alguna o amplía fechas o personas",
     "the worker is busy with another job": "el worker está ocupado con otro trabajo",
     "{script} failed: {detail}": "{script} falló: {detail}",
     "scorer not installed on this worker": "scorer no instalado en este worker",
