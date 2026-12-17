@@ -38,3 +38,14 @@ def test_together_with_an_unknown_name_finds_nothing(asked):
     assert immich.candidates(["Nico", "Nobody"], together=True)[0] == []
     assert immich.search("beach", ["Nico", "Nobody"], together=True) == []
     assert asked == []
+
+
+def test_one_day_pools_do_not_push_the_project_pool_out(asked, monkeypatch):
+    monkeypatch.setattr(immich, "_day_cand_cache", {})
+    immich.candidates(["Nico"], "2025-01-01", "2025-12-31")  # the project's pool
+    for d in range(1, 11):  # the edit plan looking for same-day partners
+        immich.candidates(["Nico"], f"2025-06-{d:02d}", f"2025-06-{d:02d}")
+    asked.clear()
+    immich.candidates(["Nico"], "2025-01-01", "2025-12-31")
+    immich.candidates(["Nico"], "2025-06-03", "2025-06-03")
+    assert asked == []

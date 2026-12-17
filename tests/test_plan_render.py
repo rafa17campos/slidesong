@@ -298,3 +298,36 @@ def test_layout_starts_a_clip_around_its_best_frame(monkeypatch):
     assert plan.layout(slots, [{**clip, "best_at": 59}])[0]["clip_start"] == 56.0
     slots[0]["clip_start"] = 10.0  # the user's choice wins
     assert plan.layout(slots, [{**clip, "best_at": 41}])[0]["clip_start"] == 10.0
+
+
+def _plain_build(monkeypatch, vectors=lambda ids: None):
+    from slidesong import immich
+    monkeypatch.setattr(immich, "asset_meta", lambda ids, people=None: {a: {"faces": [], "w": 1600, "h": 900} for a in ids})
+    monkeypatch.setattr(immich, "vectors", vectors)
+    monkeypatch.setattr(immich, "_info_one", lambda a: {})
+    monkeypatch.setattr(plan, "aspect_of", lambda a, m: m.setdefault("aspect", 1.6))
+    monkeypatch.setattr(plan, "_vec_cache", {})
+
+
+def test_a_transition_chosen_by_hand_keeps_to_the_short_shot(monkeypatch):
+    _plain_build(monkeypatch)
+    slots = [{"asset": f"a{k}", "start": 1.0 * k, "end": 1.0 * k + 1} for k in range(3)]
+    song = {"tempo": 60}  # 1 s beats: a whole beat would be all of the 1 s shot
+    pl = plan.build({"slots": slots, "lines": [], "song": song, "transition_overrides": {"0": "fade", "1": "push"}})
+    for b in pl["boundaries"]:
+        assert b["override"] and b["kind"] in ("fade", "push") and 0 < b["dur"] <= 0.6
+
+
+def test_rebuilding_a_plan_does_not_ask_for_the_vectors_again(monkeypatch):
+    asked = []
+
+    def vectors(ids):
+        asked.append(list(ids))
+        v = np.zeros((len(ids), 4), np.float32)
+        v[:, 0] = 1
+        return v
+    _plain_build(monkeypatch, vectors)
+    project = {"slots": [{"asset": f"a{k}", "start": 3.0 * k, "end": 3.0 * k + 3} for k in range(4)], "lines": []}
+    first = plan.build(project)
+    n = len(asked)
+    assert n and plan.build(project) == first and len(asked) == n
