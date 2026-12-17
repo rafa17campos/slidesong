@@ -45,9 +45,17 @@ def _fetch(name):
 
 def _load():
     """The gazetteer, or None when it can't be had (no internet the first time): place names are then left out,
-    said once, and asked for again after RETRY_S."""
+    said once, and asked for again after RETRY_S. The first load is waited for; a retry is made by one caller
+    while the others go on without (a download may take up to two minutes)."""
     global _db
-    with _lock:
+    if _db is not None:
+        return _db
+    retry = _failed["at"] is not None
+    if retry and time.time() - _failed["at"] < RETRY_S:
+        return None
+    if not _lock.acquire(blocking=not retry):
+        return None
+    try:
         if _db is not None:
             return _db
         if _failed["at"] is not None and time.time() - _failed["at"] < RETRY_S:
@@ -63,19 +71,32 @@ def _load():
             print("place names available again", flush=True)
             _failed["at"] = None
         return _db
+    finally:
+        _lock.release()
 
 
-def _read():
-    admin1 = {}
-    for line in _fetch("admin1CodesASCII.txt").read_text(encoding="utf-8").splitlines():
+def _parse(name, parse):
+    """parse(path of the downloaded file); a file that can't be read (corrupt, cut short) is deleted so the next
+    try downloads it again."""
+    f = _fetch(name)
+    try:
+        return parse(f)
+    except Exception:
+        f.unlink(missing_ok=True)
+        raise
+
+
+def _codes(f, strip=False):
+    out = {}
+    for line in f.read_text(encoding="utf-8").splitlines():
         c = line.split("\t")
-        admin1[c[0]] = c[1]
-    admin2 = {}
-    for line in _fetch("admin2Codes.txt").read_text(encoding="utf-8").splitlines():
-        c = line.split("\t")
-        admin2[c[0]] = PREFIXES.sub("", c[1])
+        out[c[0]] = PREFIXES.sub("", c[1]) if strip else c[1]
+    return out
+
+
+def _cities(f, admin1, admin2):
     lat, lon, names, a1, a2 = [], [], [], [], []
-    with zipfile.ZipFile(_fetch("cities500.zip")) as z, z.open("cities500.txt") as fh:
+    with zipfile.ZipFile(f) as z, z.open("cities500.txt") as fh:
         for line in io.TextIOWrapper(fh, encoding="utf-8"):
             c = line.rstrip("\n").split("\t")
             lat.append(float(c[4]))
@@ -86,6 +107,12 @@ def _read():
     order = np.argsort(lat)
     return {"lat": np.radians(np.array(lat))[order], "lon": np.radians(np.array(lon))[order],
             "names": [names[i] for i in order], "a1": [a1[i] for i in order], "a2": [a2[i] for i in order]}
+
+
+def _read():
+    admin1 = _parse("admin1CodesASCII.txt", _codes)
+    admin2 = _parse("admin2Codes.txt", lambda f: _codes(f, strip=True))
+    return _parse("cities500.zip", lambda f: _cities(f, admin1, admin2))
 
 
 def place_words(coords):

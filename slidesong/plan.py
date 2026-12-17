@@ -9,6 +9,7 @@ gets exactly what the review screen shows. Transitions are chosen from:
   5. Camera direction: pushes follow the outgoing shot's movement.
 User overrides (per boundary) always win.
 """
+import threading
 import time
 
 import numpy as np
@@ -166,6 +167,7 @@ def partner_candidates(project, i):
 
 
 _vec_cache: dict = {}  # asset -> (time, unit vector or None): the plan is rebuilt on every view and edit
+_vec_lock = threading.Lock()
 VEC_TTL, VEC_KEEP = 600, 4000
 
 
@@ -173,16 +175,22 @@ def _vectors(ids):
     """immich.vectors(ids) (same result) remembering each photo's vector for a while, so rebuilding an unchanged
     plan does not ask the database again."""
     now = time.time()
-    need = list(dict.fromkeys(a for a in ids if a not in _vec_cache or now - _vec_cache[a][0] >= VEC_TTL))
+    with _vec_lock:  # plans of several projects may be built at once
+        need = list(dict.fromkeys(a for a in ids if a not in _vec_cache or now - _vec_cache[a][0] >= VEC_TTL))
+    got = {}
     if need:
-        emb = immich.vectors(need)
+        emb = immich.vectors(need)  # outside the lock: it may take a while
         if emb is not None:  # none (no database, none processed yet): ask again next time
-            for a, v in zip(need, emb):
-                _vec_cache[a] = (now, v if float(v @ v) > 0.5 else None)
-            if len(_vec_cache) > VEC_KEEP:
-                for a in sorted(_vec_cache, key=lambda a: _vec_cache[a][0])[:len(_vec_cache) - VEC_KEEP]:
-                    _vec_cache.pop(a, None)
-    rows = [(_vec_cache.get(a) or (0, None))[1] for a in ids]
+            # copies: a row would keep the whole array it came from alive
+            got = {a: (now, v.copy() if float(v @ v) > 0.5 else None) for a, v in zip(need, emb)}
+    with _vec_lock:
+        _vec_cache.update(got)
+        rows = [(got.get(a) or _vec_cache.get(a) or (0, None))[1] for a in ids]
+        if len(_vec_cache) > VEC_KEEP:  # the oldest go, never those just asked for
+            asked = set(ids)
+            old = sorted((a for a in _vec_cache if a not in asked), key=lambda a: _vec_cache[a][0])
+            for a in old[:len(_vec_cache) - VEC_KEEP]:
+                del _vec_cache[a]
     dim = next((len(v) for v in rows if v is not None), None)
     if dim is None:
         return None
@@ -479,18 +487,25 @@ def choose(project, a, b, sec_a, sec_b, cont, cont_reason, idx):
     else:
         res = _pick(key, [r("fade", 1, "verse"), r("fade", 1, "verse"), r("push", 1, "verse: follows the movement"),
                           r("slide", 1, "verse: the next one slides in on top"), r("blur", 1, "verse: soft blur")])
-    # durations are whole beats, never longer than ~60 % of the shorter shot
-    secs = res["beats"] * beat
-    if res["kind"] not in ("cut", "flash") and secs > 0.6 * min_dur:
-        fit = int(0.6 * min_dur / beat)
-        if fit < 1:
-            res = r("cut", 0, f"{res['reason']} (short shot)")
-        else:
-            res["beats"] = fit
-    res["dur"] = round(res["beats"] * beat, 3) if res["kind"] not in ("cut", "flash") else (0.0 if res["kind"] == "cut" else 0.3)
-    if res["kind"] == "whip":  # a whip is quick by nature
-        res["dur"] = min(res["dur"], 0.45)
+    res["beats"], res["dur"] = _fit(res["kind"], res["beats"], beat, min_dur)
+    if res["kind"] not in ("cut", "flash") and not res["dur"]:
+        res = r("cut", 0, f"{res['reason']} (short shot)")
+        res["dur"] = 0.0
     return res
+
+
+def _fit(kind, beats, beat, min_dur, keep=False):
+    """(beats, dur) of a transition: whole beats, never longer than ~60 % of the shorter shot (min_dur), a whip
+    no longer than 0.45 s (quick by nature). Not even a beat fits: (0, 0.0), or with `keep` (the user's pick)
+    (0, the 60 %)."""
+    if kind in ("cut", "flash"):
+        return 0, 0.0 if kind == "cut" else 0.3
+    limit = 0.6 * min_dur
+    if beats * beat > limit:
+        beats = int(limit / beat)
+    dur = beats * beat if beats >= 1 else limit if keep else 0.0
+    dur = round(dur, 3)
+    return beats, min(dur, 0.45) if kind == "whip" else dur
 
 
 def joined_groups(slots):
@@ -625,15 +640,11 @@ def build(project):
         o = overrides.get(str(ia))
         if o in KINDS:
             res.update(kind=o, reason="chosen by you", override=True)
+            # the automatic's length (a beat if it cut), within its limits too, but keeping the kind: shorter than
+            # a beat (beats 0) if that is all that fits
             beat = _beat_info(project, a["end"])[3]
-            res["beats"] = 0 if o in ("cut", "flash") else max(1, res.get("beats") or 1)
-            res["dur"] = 0.0 if o == "cut" else 0.3 if o == "flash" else round(res["beats"] * beat, 3)
-            if o not in ("cut", "flash"):  # the automatic limits too (<= 60 % of the shorter shot), keeping the kind
-                limit = 0.6 * min(a["end"] - a["start"], b["end"] - b["start"])
-                res["beats"] = max(1, min(res["beats"], int(limit / beat)))
-                res["dur"] = round(min(res["beats"] * beat, limit), 3)
-                if o == "whip":
-                    res["dur"] = min(res["dur"], 0.45)
+            res["beats"], res["dur"] = _fit(o, res.get("beats") or 1, beat,
+                                            min(a["end"] - a["start"], b["end"] - b["start"]), keep=True)
         res["after_slot"] = ia
         boundaries.append(res)
     # boundaries inside a diptych (shown in the UI, not editable)

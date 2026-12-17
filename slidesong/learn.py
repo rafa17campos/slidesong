@@ -35,6 +35,7 @@ MIN_GAIN = 0.05    # learned weights must agree at least 5 points more than the 
                    # "named person" and "line tags" fixes)
 
 _lock = threading.Lock()
+_deduped = False  # dedupe() ran in this process
 
 
 def _write(path: Path, text: str):
@@ -359,6 +360,7 @@ def cross_val(X, wt, groups, k=5, seed=0):
 def learn(projects=(), progress=None):
     """Bootstrap from pinned photos, fit and save the weights if they generalise better. Returns the status."""
     t = time.time()
+    _dedupe_once()
     if projects:
         bootstrap(projects)
     evs = events()
@@ -387,12 +389,14 @@ def learn(projects=(), progress=None):
 
 
 def corrections():
+    _dedupe_once()  # what jobs.relearn_later compares with the status: a cleaned log then learns again
     return sum(1 for e in events() if e["action"] in ("set", "reject"))
 
 
 def dedupe():
-    """One-off cleanup of a log written before log_accepted/bootstrap stopped repeating themselves: keeps the
-    first final-render agreement per project/shot/photo and drops pinned-photo imports that repeat a set or a 📌."""
+    """Cleanup of a log written before log_accepted/bootstrap stopped repeating themselves: keeps the first
+    final-render agreement per project/shot/photo and drops pinned-photo imports that repeat a set or a 📌.
+    Idempotent; _dedupe_once() runs it once per process. Returns the events dropped."""
     with _lock:
         evs = events()
         sets, accepted, keep = set(), set(), []
@@ -410,10 +414,16 @@ def dedupe():
                 sets.add(k)
             keep.append(e)
         if len(keep) != len(evs):
-            tmp = EVENTS.with_suffix(".tmp")
-            tmp.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in keep), encoding="utf-8")
-            tmp.replace(EVENTS)
+            _write(EVENTS, "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in keep))
         return len(evs) - len(keep)
+
+
+def _dedupe_once():
+    """dedupe() the first time this process looks at the corrections (a log from before the repeats stopped)."""
+    global _deduped
+    if not _deduped:
+        dedupe()
+        _deduped = True
 
 
 def status():

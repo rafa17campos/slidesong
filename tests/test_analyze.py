@@ -50,6 +50,16 @@ def test_align_fits_guessed_lines_without_room():
     assert al[1].get("guess") and al[0]["end"] <= al[1]["start"] < al[1]["end"] <= 10.0
 
 
+def test_lines_before_the_first_one_sung_take_the_time_before_it():
+    lines = ["esta no se canta", "ni esta", "hola mundo"]
+    timed = lambda *wt: [{"w": w, "start": t, "end": round(t + 0.4, 2)} for w, t in wt]
+    al = analyze.align(lines, timed(("hola", 10.0), ("mundo", 10.5)), 30.0)  # the first word sung is the line's
+    assert al[0]["guess"] and al[1]["guess"] and al[2]["start"] == 10.0
+    assert 6.0 == al[0]["start"] < al[0]["end"] == al[1]["start"] < al[1]["end"] == 10.0
+    al = analyze.align(lines, timed(("hola", 1.0), ("mundo", 1.5)), 30.0)  # little intro: what there is
+    assert 0.0 == al[0]["start"] < al[0]["end"] <= al[1]["start"] < al[1]["end"] <= 1.0
+
+
 def test_plan_slots_cut_at_lines_on_beats():
     lines = [{"text": "a", "start": 4.0, "end": 7.0}, {"text": "b", "start": 12.0, "end": 15.0}]
     beats = [round(0.5 * k, 2) for k in range(41)]

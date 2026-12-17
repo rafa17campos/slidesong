@@ -361,6 +361,61 @@ def test_a_transition_chosen_by_hand_keeps_to_the_short_shot(monkeypatch):
     pl = plan.build({"slots": slots, "lines": [], "song": song, "transition_overrides": {"0": "fade", "1": "push"}})
     for b in pl["boundaries"]:
         assert b["override"] and b["kind"] in ("fade", "push") and 0 < b["dur"] <= 0.6
+        assert b["beats"] == 0  # less than one beat, as its length says
+
+
+def test_transition_lengths_fit_the_shots():
+    assert plan._fit("fade", 2, 0.5, 4.0) == (2, 1.0)
+    assert plan._fit("fade", 4, 0.5, 2.0) == (2, 1.0)  # 60 % of 2 s: two beats
+    assert plan._fit("fade", 1, 1.0, 1.0) == (0, 0.0)  # not even a beat: the automatic cuts
+    assert plan._fit("fade", 1, 1.0, 1.0, keep=True) == (0, 0.6)  # the user's pick stays, shorter than a beat
+    assert plan._fit("whip", 1, 1.0, 4.0) == (1, 0.45) and plan._fit("whip", 1, 1.0, 0.5, keep=True) == (0, 0.3)
+    assert plan._fit("cut", 3, 0.5, 4.0) == (0, 0.0) and plan._fit("flash", 0, 0.5, 0.2) == (0, 0.3)
+
+
+def test_the_vector_cache_keeps_what_it_was_just_asked_for(monkeypatch):
+    def vectors(ids):
+        v = np.zeros((len(ids), 4), np.float32)
+        v[:, 0] = 1
+        return v
+    monkeypatch.setattr(plan.immich, "vectors", vectors)
+    monkeypatch.setattr(plan, "_vec_cache", {})
+    monkeypatch.setattr(plan, "VEC_KEEP", 3)
+    plan._vectors(["o1", "o2", "o3"])
+    got = plan._vectors(["n1", "n2", "o1"])  # over the cap: the oldest go, but not these three
+    assert got[:, 0].tolist() == [1, 1, 1] and set(plan._vec_cache) == {"n1", "n2", "o1"}
+    assert all(v.base is None for _, v in plan._vec_cache.values())  # own copies, not views of the whole fetch
+    many = [f"m{k}" for k in range(5)]
+    assert plan._vectors(many)[:, 0].tolist() == [1] * 5  # more than the cap at once: none is lost
+
+
+def test_plans_built_at_once_share_the_vector_cache(monkeypatch):
+    import threading
+    import time
+
+    def vectors(ids):
+        time.sleep(0.001)
+        v = np.zeros((len(ids), 4), np.float32)
+        v[:, 0] = 1
+        return v
+    monkeypatch.setattr(plan.immich, "vectors", vectors)
+    monkeypatch.setattr(plan, "_vec_cache", {})
+    monkeypatch.setattr(plan, "VEC_TTL", 0)  # always ask again: the cache is written all the time
+    monkeypatch.setattr(plan, "VEC_KEEP", 50)
+    errors = []
+
+    def build(k):
+        try:
+            for r in range(30):
+                assert plan._vectors([f"{k}-{r}-{j}" for j in range(20)])[:, 0].min() == 1
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+    threads = [threading.Thread(target=build, args=(k,)) for k in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
 
 
 def test_rebuilding_a_plan_does_not_ask_for_the_vectors_again(monkeypatch):

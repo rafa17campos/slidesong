@@ -180,6 +180,8 @@ def align(lyrics_lines, words, dur):
                 prev = out[i - 1]
                 t0 = max(prev["start"] + (prev["end"] - prev["start"]) / 2, t1 - 2.0 * (j - i))
                 prev["end"] = round(t0, 2)
+        if i == 0 and t1 - t0 < 0.5 * j:  # before the first line sung: the time before it, ~2 s each
+            t0 = max(0.0, min(t0, t1 - 2.0 * j))
         weights = [max(1, len(out[k]["text"].split())) for k in range(i, j)]
         tot = sum(weights)
         t = t0

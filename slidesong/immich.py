@@ -149,6 +149,21 @@ _cand_cache: dict = {}  # (people, from, to) -> (time, result); the swap dialog 
 # one-day pools (the edit plan's same-day partners, a hand-picked photo's burst): many small ones, kept apart so they
 # do not push the project's big pool out of _cand_cache
 _day_cand_cache: dict = {}
+CAND_TTL = 300
+DAY_CAND_KEEP, DAY_CAND_PHOTOS = 64, 20000  # one-day pools kept: so many, with so many photos (and vectors) in all
+
+
+def _cand_trim(cache, keep, photos=None):
+    """Drop the pools past CAND_TTL, then the oldest while more than `keep` (or than `photos` photos) are left."""
+    now = time.time()
+    for k, (t, _) in list(cache.items()):
+        if now - t >= CAND_TTL:
+            cache.pop(k, None)
+    while cache:
+        items = list(cache.items())
+        if len(items) <= keep and (photos is None or sum(len(v[1][0]) for _, v in items) <= photos):
+            break
+        cache.pop(min(items, key=lambda kv: kv[1][0])[0], None)
 
 
 def people(limit=80):
@@ -305,9 +320,13 @@ def candidates(people_names, date_from=None, date_to=None, videos=False, togethe
     if people_names and not groups:
         return [], [], np.zeros(0, bool), None
     key = (tuple(sorted(people_names or [])), date_from, date_to, videos, together)
-    cache, keep = (_day_cand_cache, 64) if date_from and date_from == date_to else (_cand_cache, 4)
+    day = bool(date_from and date_from == date_to)
+    cache, keep, photos = (_day_cand_cache, DAY_CAND_KEEP, DAY_CAND_PHOTOS) if day else (_cand_cache, 4, None)
+    # expired pools go on every look (at either cache), not only when another one comes in
+    _cand_trim(_day_cand_cache, DAY_CAND_KEEP, DAY_CAND_PHOTOS)
+    _cand_trim(_cand_cache, 4)
     hit = cache.get(key)
-    if hit and time.time() - hit[0] < 300:
+    if hit and time.time() - hit[0] < CAND_TTL:
         return hit[1]
     name_of = {p["id"]: p["name"] for p in _people_cache["data"]}
     groups = groups or [None]
@@ -333,12 +352,8 @@ def candidates(people_names, date_from=None, date_to=None, videos=False, togethe
     favs = np.array([bool(seen[a].get("isFavorite")) for a in ids])
     result = (ids, dates, favs, vectors(ids))
     # each entry holds the pool's CLIP vectors (tens of MB for big pools): keep only a few, fresh ones
-    now = time.time()
-    for k in [k for k, (t, _) in cache.items() if now - t >= 300]:
-        cache.pop(k, None)
-    while len(cache) >= keep:
-        cache.pop(min(cache, key=lambda k: cache[k][0]), None)
-    cache[key] = (now, result)
+    cache[key] = (time.time(), result)
+    _cand_trim(cache, keep, photos)
     return result
 
 

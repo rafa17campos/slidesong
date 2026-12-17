@@ -57,6 +57,21 @@ def test_dedupe_cleans_an_old_log(log):
     assert [(e["action"], e.get("source")) for e in log.events()] == [("accept", "final"), ("set", "alts"), ("reject", None)]
 
 
+def test_an_old_log_is_cleaned_once_on_its_own(log, monkeypatch):
+    monkeypatch.setattr(learn, "STATUS", log.DATA / "learning.json")
+    ev = lambda **k: {"ts": "t", "project": "p1", "slot": 0, "new": "a", **k}
+    lines = [ev(action="accept", source="pin"), ev(action="set", source="pinned"), ev(action="reject", new=None)]
+    log.EVENTS.write_text("".join(json.dumps(e) + "\n" for e in lines))
+    monkeypatch.setattr(learn, "_deduped", False)  # a process that has not looked at the log yet
+    assert log.corrections() == 1  # the pinned import that repeats the 📌 is gone, from the file too
+    assert len(log.EVENTS.read_text().splitlines()) == 2
+    with open(log.EVENTS, "a") as f:
+        f.write(json.dumps(ev(action="set", source="pinned")) + "\n")
+    assert log.corrections() == 2  # once per process: not read and rewritten on every look
+    monkeypatch.setattr(learn, "_deduped", False)
+    assert log.learn()["corrections"] == 1
+
+
 def test_a_new_version_does_not_teach_the_same_thing_twice(log):
     original = {**_p("orig", locked=True)}
     version = {**_p("orig-v2", locked=True), "lineage": "orig"}
