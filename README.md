@@ -137,9 +137,10 @@ first jobs download several gigabytes of models.
    jobs run locally; if it is busy, they wait for it (up to 15 minutes). The photo analysis waits for it. One job at
    a time. Firewall its port (8097) so only its clients reach it.
 
-Every job has a generous time limit (30 minutes plus a share per photo or per second of song): past it the worker
-stops the job, which ends in an error, and a job the worker does not stop is given up on by Slidesong 10 minutes
-later (it then does the work itself, as when the worker is off). A job
+Every job has a generous time limit (30 minutes plus a share per photo or per second of song, never over 24 hours):
+past it the worker stops the job, which ends in an error; a job stuck past it has its processes (ffmpeg, the
+analysers) killed 2 minutes later, and Slidesong gives up on it 10 minutes later (it then does the work itself, as
+when the worker is off; it also does after a run of errors from the worker, cancelling the job there first). A job
 is only seen by the client that started it, its files are deleted once its result is downloaded, and those left
 behind when the worker stops are deleted when it starts again.
 
