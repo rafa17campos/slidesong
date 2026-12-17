@@ -172,7 +172,8 @@
   },
   "tile": {
     "shot": "Plano {{n}}, {{time}}",
-    "hasWarnings": "tiene avisos",
+    "warnings": "avisos: {{list}}",
+    "reviewedWarnings": "avisos revisados (la fijaste): {{list}}",
     "pinned": "fijada",
     "noPhoto": "sin foto",
     "reviewed": "{{text}} (revisado: la fijaste)",

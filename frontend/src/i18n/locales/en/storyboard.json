@@ -172,7 +172,8 @@
   },
   "tile": {
     "shot": "Shot {{n}}, {{time}}",
-    "hasWarnings": "has warnings",
+    "warnings": "warnings: {{list}}",
+    "reviewedWarnings": "reviewed warnings (you pinned it): {{list}}",
     "pinned": "pinned",
     "noPhoto": "no photo",
     "reviewed": "{{text}} (reviewed: you pinned it)",

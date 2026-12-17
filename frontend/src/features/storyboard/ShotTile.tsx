@@ -1,4 +1,4 @@
-import { Captions, Columns2, Film, Link2, Pin, Repeat2, TriangleAlert, ZoomIn } from "lucide-react";
+import { Captions, Check, Columns2, Film, Link2, Pin, Repeat2, TriangleAlert, ZoomIn } from "lucide-react";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -27,6 +27,7 @@ export const ShotTile = memo(function ShotTile({
   const date = photoDate(x.date, { day: "numeric", month: "short", year: "2-digit" });
   const instrumental = !x.lyric || x.lyric === "♪";
   const todo = warnings.filter((w) => !w.reviewed);
+  const reviewed = warnings.filter((w) => w.reviewed);
   const flag = (kinds: string[]) => {
     const ws = warnings.filter((w) => kinds.includes(w.kind));
     return ws.length ? { w: ws[0]!, done: ws.every((w) => w.reviewed) } : null;
@@ -36,7 +37,9 @@ export const ShotTile = memo(function ShotTile({
   const label = [
     t("tile.shot", { n: i + 1, time: fmtTime(x.start) }),
     date && t("tile.photoDate", { date }),
-    todo.length && t("tile.hasWarnings"),
+    // what the badges only show (their titles are not there on touch screens, nor for screen readers)
+    todo.length && t("tile.warnings", { list: todo.map((w) => w.text).join("; ") }),
+    reviewed.length && t("tile.reviewedWarnings", { list: reviewed.map((w) => w.text).join("; ") }),
     x.locked && t("tile.pinned"),
     joinedTo != null && t("tile.joined", { n: joinedTo + 1 }),
     !x.hasAsset && joinedTo == null && t("tile.noPhoto"),
@@ -61,6 +64,7 @@ export const ShotTile = memo(function ShotTile({
               title={sens.done ? t("tile.reviewed", { text: sens.w.text }) : sens.w.text}
             >
               <TriangleAlert className="ico" aria-hidden />
+              {sens.done && <Check className="ico" aria-hidden />}
             </span>
           )}
           {rep && (
@@ -69,6 +73,7 @@ export const ShotTile = memo(function ShotTile({
               title={rep.done ? t("tile.reviewed", { text: rep.w.text }) : rep.w.text}
             >
               <Repeat2 className="ico" aria-hidden />
+              {rep.done && <Check className="ico" aria-hidden />}
             </span>
           )}
           {warnings.some((w) => w.kind === "pixelate") && (
