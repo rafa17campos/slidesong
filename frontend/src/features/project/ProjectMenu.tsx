@@ -9,7 +9,7 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 /** The project's «⋯» menu: undo / redo, a new version, lock, backup, delete. */
@@ -47,13 +47,16 @@ export function ProjectMenu({
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
-  const items = () => [
-    ...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? []),
-  ];
+  // the ones that can't be used now too: they are focusable, and say why
+  const items = () => [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+  /** ↑ on the closed «⋯» opens it on its last item */
+  const startAt = useRef<"first" | "last">("first");
   // a menu: the focus goes to its first item, the arrows move through them, Esc closes it back on «⋯»
   useEffect(() => {
     if (!open) return;
-    items()[0]?.focus();
+    const all = items();
+    (startAt.current === "last" ? all[all.length - 1] : all[0])?.focus();
+    startAt.current = "first";
     const away = (e: MouseEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -65,7 +68,14 @@ export function ProjectMenu({
     trigger.current?.focus();
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (!open) return;
+    if (!open) {
+      if (e.target !== trigger.current || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      startAt.current = e.key === "ArrowUp" ? "last" : "first";
+      setOpen(true);
+      return;
+    }
     if (e.key === "Escape") {
       // only the menu closes: not the storyboard's sheet or swap underneath (they listen on the window)
       e.preventDefault();
@@ -119,51 +129,79 @@ export function ProjectMenu({
           className="popover menu"
           style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 40 }}
         >
-          <button type="button" role="menuitem" tabIndex={-1} onClick={() => choose(onUndo)} disabled={!undo}>
+          <Item off={!undo} onPick={() => choose(onUndo)}>
             <Undo2 className="ico" aria-hidden />{" "}
             {undo ? t("history.undo", { what: undo }) : t("history.nothingToUndo")}
-          </button>
-          <button type="button" role="menuitem" tabIndex={-1} onClick={() => choose(onRedo)} disabled={!redo}>
+          </Item>
+          <Item off={!redo} onPick={() => choose(onRedo)}>
             <Redo2 className="ico" aria-hidden />{" "}
             {redo ? t("history.redo", { what: redo }) : t("history.nothingToRedo")}
-          </button>
+          </Item>
           <hr />
-          <button type="button" role="menuitem" tabIndex={-1} onClick={() => choose(onVersion)}>
+          <Item onPick={() => choose(onVersion)}>
             <CopyPlus className="ico" aria-hidden /> {t("menu.newVersion")}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            onClick={() => choose(onFreeze)}
-            disabled={disabled}
-          >
+          </Item>
+          <Item off={disabled} why={t("menu.busy")} onPick={() => choose(onFreeze)}>
             {frozen ? <LockOpen className="ico" aria-hidden /> : <Lock className="ico" aria-hidden />}{" "}
             {frozen ? t("menu.unlock") : t("menu.lock")}
-          </button>
+          </Item>
           <hr />
-          <button type="button" role="menuitem" tabIndex={-1} onClick={() => choose(onBackup)}>
+          <Item onPick={() => choose(onBackup)}>
             <HardDriveDownload className="ico" aria-hidden /> {t("menu.backup")}
-          </button>
+          </Item>
           {assistantRefs && (
-            <button type="button" role="menuitem" tabIndex={-1} onClick={() => choose(onCopy)}>
+            <Item onPick={() => choose(onCopy)}>
               <Copy className="ico" aria-hidden /> {t("menu.copyRef")}
-            </button>
+            </Item>
           )}
           <hr />
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
+          <Item
             className="danger-text"
-            onClick={() => choose(onDelete)}
-            disabled={disabled || frozen}
-            title={frozen ? t("menu.unlockToDelete") : undefined}
+            off={disabled || frozen}
+            why={frozen ? t("menu.unlockToDelete") : t("menu.busy")}
+            onPick={() => choose(onDelete)}
           >
             <Trash2 className="ico" aria-hidden /> {t("menu.delete")}
-          </button>
+          </Item>
         </div>
       )}
     </div>
+  );
+}
+
+/** One of the menu's items. One that can't be used now still takes the focus (it is read, with why), not clicks. */
+function Item({
+  off = false,
+  why,
+  onPick,
+  className,
+  children,
+}: {
+  off?: boolean;
+  why?: string;
+  onPick: () => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  const whyId = useId();
+  const say = off && why;
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      className={className}
+      aria-disabled={off || undefined}
+      aria-describedby={say ? whyId : undefined}
+      title={say || undefined}
+      onClick={() => !off && onPick()}
+    >
+      {children}
+      {say && (
+        <span id={whyId} hidden>
+          {why}
+        </span>
+      )}
+    </button>
   );
 }
