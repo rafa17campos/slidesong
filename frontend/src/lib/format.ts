@@ -1,12 +1,14 @@
-import { locale } from "@/i18n";
+import i18n, { locale } from "@/i18n";
+
+export type Unit = "seconds" | "minutes" | "mb" | "gb" | "percent";
+
+/** «12 s», «3 min», «1.4 GB», «45%» («45 %» in Spanish): the number in the interface language, with its unit */
+export const fmtUnit = (n: number, unit: Unit, digits = 0) =>
+  i18n.t(`common:units.${unit}`, { n: n.toLocaleString(locale(), { maximumFractionDigits: digits }) });
 
 /** «12 MB», «1.4 GB» (in the interface language) */
 export const fmtSize = (b?: number | null) =>
-  b == null
-    ? ""
-    : b > 1e9
-      ? `${(b / 1e9).toLocaleString(locale(), { maximumFractionDigits: 1 })} GB`
-      : `${Math.max(1, Math.round(b / 1e6))} MB`;
+  b == null ? "" : b > 1e9 ? fmtUnit(b / 1e9, "gb", 1) : fmtUnit(Math.max(1, Math.round(b / 1e6)), "mb");
 
 /**
  * When a photo was taken. Immich's `localDateTime` is the clock time where it was taken, written as if it were

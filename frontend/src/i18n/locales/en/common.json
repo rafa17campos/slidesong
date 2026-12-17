@@ -72,5 +72,12 @@
     "key": "Immich refuses the API key. Check IMMICH_API_KEY.",
     "permission": "The API key lacks a permission. It needs asset.read, asset.view, asset.download, album.read, person.read and face.read.",
     "error": "Something answers at IMMICH_URL, but not as Immich does. Check the address."
+  },
+  "units": {
+    "seconds": "{{n}} s",
+    "minutes": "{{n}} min",
+    "mb": "{{n}} MB",
+    "gb": "{{n}} GB",
+    "percent": "{{n}}%"
   }
 }

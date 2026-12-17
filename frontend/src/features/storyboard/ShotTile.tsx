@@ -3,7 +3,7 @@ import { memo } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Project, Shot } from "@/api/types";
-import { photoDate } from "@/lib/format";
+import { fmtUnit, photoDate } from "@/lib/format";
 import { fmtTime, joinedHead, type Warning } from "@/lib/storyboard";
 
 import { ShotFrame } from "./ShotFrame";
@@ -87,7 +87,7 @@ export const ShotTile = memo(function ShotTile({
           {a?.video && (
             <span className="fl">
               <Film className="ico" aria-hidden />
-              {Math.round(a.duration ?? 0)} s
+              {fmtUnit(Math.round(a.duration ?? 0), "seconds")}
             </span>
           )}
           {s.locked && (

@@ -3,6 +3,7 @@ import type { Plan, PlanSection, Project, Shot } from "@/api/types";
 
 import i18n from "@/i18n";
 
+import { fmtUnit } from "./format";
 import { sectionKindName } from "./names";
 
 export interface Group {
@@ -156,7 +157,7 @@ export function warningsFor(p: Project, plan: Plan | undefined, i: number): Warn
   for (const r of plan?.repeats ?? []) {
     const other = r.a === i ? r.b : r.b === i ? r.a : null;
     if (other == null) continue;
-    const pct = r.sim != null ? ` (${Math.round(r.sim * 100)} %)` : "";
+    const pct = r.sim != null ? ` (${fmtUnit(Math.round(r.sim * 100), "percent")})` : "";
     out.push({
       kind: "repeat",
       text: `${i18n.t(`terms:warnings.repeat.${r.kind}`, { n: other + 1 })}${pct}`,

@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { assetUrl } from "@/api/client";
 import type { Project, Shot } from "@/api/types";
 import { useToast } from "@/components/ui/Toast";
+import { fmtUnit } from "@/lib/format";
 import { lookName, lookLabel, lookOptions, pairFrom } from "@/lib/names";
 import { moveState, type Group } from "@/lib/storyboard";
 
@@ -78,7 +79,7 @@ export function CameraSection({
     );
 
   const mv = moveState(shot);
-  const summary = `${lookLabel(shot)}${["polaroid", "polaroid_pair", "diptych"].includes(shot.kind) ? "" : ` · ${mv.value} %`}`;
+  const summary = `${lookLabel(shot)}${["polaroid", "polaroid_pair", "diptych"].includes(shot.kind) ? "" : ` · ${fmtUnit(mv.value, "percent")}`}`;
   const prints = shot.kind === "polaroid" ? [asset] : shot.kind === "polaroid_pair" ? [asset, shot.pair] : [];
   return (
     <Section
@@ -268,17 +269,19 @@ function MoveSlider({ shot, onCommit }: { shot: Shot; onCommit: (f: number | nul
           value={v}
           style={{ ["--track" as string]: track }}
           aria-label={t("move.label")}
-          aria-valuetext={`${v} %`}
+          aria-valuetext={fmtUnit(v, "percent")}
           onChange={(e) => setV(+e.target.value)}
           onPointerUp={(e) => commit(+e.currentTarget.value)}
           onKeyUp={(e) => commit(+e.currentTarget.value)}
         />
-        <span className="mv-val">{v} %</span>
+        <span className="mv-val">{fmtUnit(v, "percent")}</span>
       </div>
       <div className="mv-scale" style={{ position: "relative", height: 14, marginRight: 58 }}>
         <span style={{ position: "absolute", left: 0 }}>{t("move.still")}</span>
-        <span style={{ position: "absolute", left: "66.6%", transform: "translateX(-50%)" }}>100 %</span>
-        <span style={{ position: "absolute", right: 0 }}>150 %</span>
+        <span style={{ position: "absolute", left: "66.6%", transform: "translateX(-50%)" }}>
+          {fmtUnit(100, "percent")}
+        </span>
+        <span style={{ position: "absolute", right: 0 }}>{fmtUnit(150, "percent")}</span>
       </div>
       {zone === "red" ? (
         <span className="zone danger-text">

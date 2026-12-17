@@ -1,11 +1,16 @@
 import type { JobKind, Project } from "@/api/types";
 import i18n from "@/i18n";
 
+import { fmtUnit } from "./format";
+
 /** «Analyzing the song»… */
 export const jobLabel = (kind: JobKind): string => i18n.t(`terms:jobs.${kind}`);
 
-export const fmtClock = (t: number) =>
-  t >= 60 ? `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}` : `${Math.round(t)} s`;
+/** «45 s», «1:05» (rounded to the second first: 119.6 is «2:00», not «1:60») */
+export function fmtClock(t: number) {
+  const s = Math.round(t);
+  return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : fmtUnit(s, "seconds");
+}
 
 /** Elapsed seconds and a rough estimate of what is left, from how fast progress has moved so far. */
 export function jobTiming(started: string | undefined, progress: number, serverNow: string) {
@@ -16,11 +21,12 @@ export function jobTiming(started: string | undefined, progress: number, serverN
   return { elapsed, left };
 }
 
+/** «About» what is left: by 5 s under a minute, then by minutes. */
 export function fmtLeft(left: number) {
-  return left < 60 ? `${Math.max(5, Math.round(left / 5) * 5)} s` : `${Math.round(left / 60)} min`;
+  const s = Math.max(5, Math.round(left / 5) * 5);
+  return s < 60 ? fmtUnit(s, "seconds") : fmtUnit(Math.max(1, Math.round(left / 60)), "minutes");
 }
 
-/** The job to show in the bar: the running one, or one that just ended badly. */
 /** Key of a finished job's notice, to remember it was dismissed. */
 export const noticeKey = (pid: string, kind: string, job: { started?: string; finished?: string }) =>
   `${pid}:${kind}:${job.started ?? job.finished ?? ""}`;
@@ -56,7 +62,6 @@ export const isBusy = (p: Project) => !!p.running || p.prep?.state === "running"
 export const blocksEdits = (p: Pick<Project, "running">) =>
   p.running === "analyze" || p.running === "suggest";
 
-/** How many edits the newest video is missing (0 = up to date; null = no video, or one too old to tell). */
 /**
  * Whether the montage changed after the last video: compares what the video is made of (video_hash), so an edit
  * that was undone, or one that doesn't show in the video, doesn't count. Older videos only know the edit count.

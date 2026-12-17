@@ -21,7 +21,7 @@ import type { Project, RenderFile } from "@/api/types";
 import { useConfirm } from "@/components/ui/Confirm";
 import { useToast } from "@/components/ui/Toast";
 import i18n, { locale } from "@/i18n";
-import { fmtSize } from "@/lib/format";
+import { fmtSize, fmtUnit } from "@/lib/format";
 import { isStale } from "@/lib/jobs";
 import { radioKeys } from "@/lib/radio";
 import { fmtTime, open as openWarnings, warningsFor } from "@/lib/storyboard";
@@ -54,7 +54,7 @@ const fmtWhen = (d?: string, inline = false) => {
   const date = t.toLocaleDateString(locale(), { day: "numeric", month: "short" });
   return i18n.t("video:when.date", { date, time });
 };
-const mins = (s: number) => (s < 90 ? "≈ 1 min" : `≈ ${Math.round(s / 60)} min`);
+const mins = (s: number) => `≈ ${fmtUnit(s < 90 ? 1 : Math.round(s / 60), "minutes")}`;
 
 /** Rough time and size of each final, from the song's length (measured on an RTX 2070 worker: 1080p60 ≈ 1,3× the song). */
 export function estimates(dur: number) {
@@ -338,7 +338,7 @@ function Files({
             <div>
               <div className="t">
                 {p.running === "export" ? t("files.editable") : t("files.making")}{" "}
-                <span className="badge info">{Math.round(job.progress * 100)} %</span>
+                <span className="badge info">{fmtUnit(Math.round(job.progress * 100), "percent")}</span>
               </div>
               <div className="track">
                 <i style={{ width: `${Math.round(job.progress * 100)}%` }} />

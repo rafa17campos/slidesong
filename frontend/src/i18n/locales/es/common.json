@@ -72,5 +72,12 @@
     "key": "Immich rechaza la clave de API. Revisa IMMICH_API_KEY.",
     "permission": "A la clave de API le falta un permiso. Necesita asset.read, asset.view, asset.download, album.read, person.read y face.read.",
     "error": "En IMMICH_URL responde algo, pero no como Immich. Revisa la dirección."
+  },
+  "units": {
+    "seconds": "{{n}} s",
+    "minutes": "{{n}} min",
+    "mb": "{{n}} MB",
+    "gb": "{{n}} GB",
+    "percent": "{{n}} %"
   }
 }
