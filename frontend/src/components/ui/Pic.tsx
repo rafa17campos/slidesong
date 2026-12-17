@@ -19,7 +19,8 @@ export function Pic({
   if (!src) return <div className={className} style={style} />;
   return (
     <img
-      className={className}
+      // `pic`: not a target of its own (no «Save image» on a long press, no drag): taps and swipes reach its box
+      className={`pic ${className}`}
       src={src}
       alt=""
       loading={lazy ? "lazy" : undefined}
