@@ -71,7 +71,7 @@ def api_backup_info():
     return {"projects": n, "size": base, "videos_size": videos, "last": last}
 
 
-backup_lock = threading.Lock()  # one backup at a time, from building it until it is sent (or the download stops)
+backup_lock = threading.Lock()  # one backup made at a time (its download goes on without it)
 
 
 class _Sent(FileResponse):
@@ -87,18 +87,15 @@ class _Sent(FileResponse):
             self.done()
 
 
-@router.get("/api/backup")
+@router.post("/api/backup")
 def api_backup(videos: bool = False, project: str | None = None):
     """Download a backup zip: everything, or one project (?project=). Built in a temporary file (a few seconds;
-    longer with the videos) and removed once sent."""
+    longer with the videos) and removed once sent. A POST: another site's page cannot have it made without
+    saying where it comes from (guard.py), as an <img> could with a GET."""
     projects = _backup_projects(project)
     if not backup_lock.acquire(blocking=False):
-        raise HTTPException(409, tr("A backup is being made: wait until it is downloaded"))
-    tmp = BACKUP_TMP / f"{secrets.token_hex(6)}.zip"
-
-    def done():
-        tmp.unlink(missing_ok=True)
-        backup_lock.release()
+        raise HTTPException(409, tr("A backup is being made: wait until it is ready"))
+    tmp = BACKUP_TMP / f"{secrets.token_hex(6)}.zip"  # its own name: the next backup can start while it is sent
     try:
         BACKUP_TMP.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M")
@@ -108,11 +105,13 @@ def api_backup(videos: bool = False, project: str | None = None):
         if not project:
             BACKUP_LAST.write_text(json.dumps({"made": m["made"], "videos": videos, "projects": len(m["projects"]),
                                                "size": tmp.stat().st_size}))
-        return _Sent(tmp, media_type="application/zip", filename=name, headers={"Cache-Control": "no-store"},
-                     done=done)
     except BaseException:
-        done()
+        tmp.unlink(missing_ok=True)
         raise
+    finally:
+        backup_lock.release()
+    return _Sent(tmp, media_type="application/zip", filename=name, headers={"Cache-Control": "no-store"},
+                 done=lambda: tmp.unlink(missing_ok=True))
 
 
 @router.get("/api/worker")

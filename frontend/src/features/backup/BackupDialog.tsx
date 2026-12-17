@@ -8,6 +8,7 @@ import type { Project } from "@/api/types";
 import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
 import { locale } from "@/i18n";
+import { postDownload } from "@/lib/download";
 import { fmtSize } from "@/lib/format";
 
 /**
@@ -84,12 +85,12 @@ function Body({ project: p, onClose }: { project?: Project; onClose: () => void 
         <button type="button" className="btn ghost" onClick={onClose}>
           {t("common:actions.cancel")}
         </button>
-        <a
+        <button
+          type="button"
           className="btn primary"
-          href={href}
-          download
           data-autofocus=""
           onClick={() => {
+            postDownload(href, (detail) => toast({ text: detail ?? t("failed"), tone: "error" }));
             toast({ text: t("preparing") });
             onClose();
             setTimeout(() => void qc.invalidateQueries({ queryKey: backupInfoKey }), 15_000);
@@ -97,7 +98,7 @@ function Body({ project: p, onClose }: { project?: Project; onClose: () => void 
         >
           <Download className="ico" aria-hidden />
           {t("common:actions.download")}
-        </a>
+        </button>
       </div>
     </div>
   );

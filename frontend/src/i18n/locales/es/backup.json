@@ -9,5 +9,6 @@
   "never": "nunca se ha hecho una copia",
   "includeVideos": "Incluir los vídeos hechos",
   "restore": "Para restaurarla: con Slidesong parado, descomprime el .zip dentro de la carpeta <code>data</code>.",
-  "preparing": "Preparando la copia: la descarga empieza en unos segundos"
+  "preparing": "Preparando la copia: la descarga empieza en unos segundos",
+  "failed": "No se ha podido hacer la copia"
 }
