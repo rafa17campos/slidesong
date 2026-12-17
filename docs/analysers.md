@@ -30,21 +30,27 @@ licence, your own heuristics).
 - `face_focus` (scorer, optional): below `blurry` a face counts as blurry, below `soft` as a bit soft, in the scale
   of the scorer's own `focus`. Without it, face sharpness is not judged.
 
-## Input: `input.json`
+## Input: `input.json` and the environment
 ```json
 {
-  "immich_url": "http://immich:2283", "immich_key": "…",
+  "immich_url": "http://immich:2283",
   "items": [{ "id": "<asset id>", "faces": [{ "box": [x1, y1, x2, y2], "name": "Nico" }] }]
 }
 ```
-Either `immich_url` + `immich_key` (fetch `GET {immich_url}/api/assets/{id}/thumbnail?size=preview` with the
-header `x-api-key`) or `images_url` + `token` (fetch `GET {images_url}/api/assets/{id}/preview` with
-`Authorization: Bearer {token}`). The reference scorer also fetches the photo's `original` (same paths, `original`
-instead of the preview) when a face is under 200 px wide in the preview, and measures those faces on it: only an
+Either `immich_url`, with the key in the environment variable `ANALYSER_IMMICH_KEY` (fetch
+`GET {immich_url}/api/assets/{id}/thumbnail?size=preview` with the header `x-api-key`), or `images_url`, with the
+token in `ANALYSER_TOKEN` (fetch `GET {images_url}/api/assets/{id}/preview` with `Authorization: Bearer {token}`).
+The key or token is never written to a file; the script's environment is the worker's without its own secrets
+(`WORKER_TOKEN`, `WORKER_TOKENS`, `IMMICH_API_KEY`).
+
+The reference scorer also fetches the photo's `original` (same paths, `original` instead of the preview) when a face is under 200 px wide in the preview, and measures those faces on it: only an
 image original (never a video's), keeping just a crop around each small face, and on the preview as before when the
 original cannot be had (the worker's Immich key then needs `asset.download`). Face boxes are relative (0..1) to the
 photo, with the person's name (empty when unknown) and `person_id` (the Immich person id, null when the face
-has none); the tagger gets no faces.
+has none); the tagger gets no faces. An item without `faces` has faces that are not known (`[]` means it has none):
+the scorer then writes no `faces` in its record. The worker looks the faces up in Immich for the items a client sent
+without them; a photo Immich gives no faces for (it is down, or answers an error) is left out of the job, so the
+client asks for it again later, rather than stored as a photo without faces.
 
 A client of the worker sends `id` (an Immich asset id: letters, digits, `-` and `_`); anything else is refused
 (`400`), and an `image` it sends is ignored.
@@ -54,6 +60,9 @@ the form `<asset id>@<seconds>` and no faces: the script reads that file and fet
 manifest says `local_images` get such items.
 
 Lines a script writes to stderr starting with `warning: ` show up in the worker's log.
+
+A job has a time limit, generous (30 min plus 10 s per item, 2 min per item with `video_mode` `deep`): past it the
+worker kills the script and the job ends in `error`.
 
 ## Output: `output.jsonl`
 One JSON object per photo, written as soon as it is done (the worker counts lines for the progress). A photo that
@@ -65,7 +74,7 @@ count.
 |---|---|---|
 | `id` | the asset id | |
 | `aesthetic` | how good the photo looks, any scale | ranked within each project's photos (only the order matters) |
-| `faces[]` | one per face of the input, same order | |
+| `faces[]` | one per face of the input, same order; left out when the input item had no `faces` | |
 | `faces[].box`, `.name` | as given | which faces belong to the project's people; small faces are not judged |
 | `faces[].found` | the face could be analysed | only found faces count |
 | `faces[].smile` | 0..1 | «smiling» |

@@ -102,3 +102,11 @@ def test_the_worker_takes_plain_ids_and_no_files_from_a_client():
     for bad in ("not json", "{}", '["a"]', "[{}]"):
         with pytest.raises(HTTPException):
             worker._items(bad)
+
+
+def test_a_worker_token_with_other_characters_is_refused_not_an_error(client, monkeypatch):
+    from slidesong import remote
+    monkeypatch.setattr(remote, "TOKEN", "t")
+    r = client.get("/api/assets/1c0d9a7e-5b8f-4a2e-9d3c-7f6e5d4c3b2a/original",
+                   headers={"authorization": "Bearer tök".encode("latin-1")})
+    assert r.status_code == 401

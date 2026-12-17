@@ -16,6 +16,23 @@ class WorkerGone(Exception):
     pass
 
 
+class JobFailed(RuntimeError):
+    """The worker ran the job and it ended in an error."""
+
+
+# Time limits of a worker job (s), generous: the worker stops a job that runs longer (its first jobs also download
+# models), and the client stops waiting WAIT_SLACK s after that.
+JOB_BASE = 1800
+WAIT_SLACK = 600
+
+
+def job_limit(kind, items=0, seconds=0.0, deep=False) -> float:
+    """How long a job may run: `items` photos for score / tag, a song of `seconds` for render / clips / transcribe."""
+    if kind in ("score", "tag"):
+        return JOB_BASE + (120 if deep else 10) * items
+    return JOB_BASE + (10 if kind == "transcribe" else 30) * float(seconds or 0)
+
+
 def _detail(r):
     """The worker's refusal, as its message (FastAPI's {"detail": ...}) or the start of the body."""
     try:
@@ -83,49 +100,87 @@ def _h():
     return {"Authorization": f"Bearer {TOKEN}"}
 
 
-def _wait(jid, progress, out_path=None):
+def _wait(jid, progress, out_path=None, limit=None):
+    """The job's result once it is done; the job is deleted on the worker however it ends. WorkerGone when the
+    worker stops answering, no longer knows the job, or the job runs WAIT_SLACK s past `limit` (it is cancelled)."""
     misses = 0
-    while True:
-        time.sleep(1.0)
-        try:
-            j = httpx.get(f"{URL}/jobs/{jid}", headers=_h(), timeout=10).json()
-            misses = 0
-        except Exception:
-            misses += 1
-            if misses > 20:
-                raise WorkerGone(f"{NAME} stopped responding")
-            continue
-        if progress:
-            try:
-                progress(j.get("progress", 0))
-            except Cancelled:  # stop the worker too, then give up
-                try:
-                    httpx.post(f"{URL}/jobs/{jid}/cancel", headers=_h(), timeout=10)
-                except Exception:
-                    pass
-                raise
-        if j["state"] == "cancelled":
-            raise Cancelled()
-        if j["state"] == "error":
-            raise RuntimeError(f"{NAME}: {j['error']}")
-        if j["state"] == "done":
-            break
+    end = time.monotonic() + (limit or JOB_BASE) + WAIT_SLACK
     try:
-        with httpx.stream("GET", f"{URL}/jobs/{jid}/result", headers=_h(), timeout=600) as r:
-            r.raise_for_status()
-            if out_path:
-                tmp = Path(str(out_path) + ".dl")
-                with open(tmp, "wb") as f:
-                    for chunk in r.iter_bytes(1 << 20):
-                        f.write(chunk)
-                tmp.replace(out_path)
-                return out_path
-            return json.loads(r.read())
-    finally:
+        while True:
+            time.sleep(1.0)
+            if time.monotonic() > end:
+                _cancel(jid)
+                raise WorkerGone(f"{NAME} took too long")
+            try:
+                r = httpx.get(f"{URL}/jobs/{jid}", headers=_h(), timeout=10)
+            except httpx.HTTPError:
+                misses += 1
+                if misses > 20:
+                    raise WorkerGone(f"{NAME} stopped responding")
+                continue
+            misses = 0
+            if r.status_code != 200:  # restarted (404), or the token changed (401)
+                raise WorkerGone(f"{NAME} lost the job: {_detail(r)}")
+            try:
+                j = r.json()
+                state = j["state"]
+            except (ValueError, KeyError, TypeError):
+                raise WorkerGone(f"{NAME} answered something that is not a job: {r.text[:200]}")
+            if progress:
+                try:
+                    progress(j.get("progress", 0))
+                except Cancelled:  # stop the worker too, then give up
+                    _cancel(jid)
+                    raise
+            if state == "cancelled":
+                raise Cancelled()
+            if state == "error":
+                raise JobFailed(f"{NAME}: {j.get('error')}")
+            if state == "done":
+                break
+        try:
+            with httpx.stream("GET", f"{URL}/jobs/{jid}/result", headers=_h(), timeout=600) as r:
+                r.raise_for_status()
+                if out_path:
+                    tmp = Path(str(out_path) + ".dl")
+                    with open(tmp, "wb") as f:
+                        for chunk in r.iter_bytes(1 << 20):
+                            f.write(chunk)
+                    tmp.replace(out_path)
+                    return out_path
+                return json.loads(r.read())
+        except httpx.HTTPError as e:
+            raise WorkerGone(f"{NAME} did not give the result: {type(e).__name__}")
+    finally:  # done, failed, cancelled or given up: nothing of it is wanted on the worker any more
         try:
             httpx.delete(f"{URL}/jobs/{jid}", headers=_h(), timeout=10)
-        except Exception:
+        except httpx.HTTPError:
             pass
+
+
+def _cancel(jid):
+    try:
+        httpx.post(f"{URL}/jobs/{jid}/cancel", headers=_h(), timeout=10)
+    except httpx.HTTPError:
+        pass
+
+
+def _song_limit(kind, project):
+    return job_limit(kind, seconds=(project.get("song") or {}).get("duration") or 600)
+
+
+def _post(path, **kw) -> str:
+    """Start a job on the worker: its id. WorkerGone when the worker does not take it."""
+    try:
+        r = httpx.post(URL + path, headers=_h(), timeout=120, **kw)
+    except httpx.HTTPError as e:
+        raise WorkerGone(f"{NAME} did not answer: {type(e).__name__}")
+    if r.status_code == 200:
+        try:
+            return r.json()["id"]
+        except (ValueError, KeyError, TypeError):
+            pass
+    raise WorkerGone(f"{NAME} refused the job: {_detail(r)}")
 
 
 def _images(paths):
@@ -135,47 +190,34 @@ def _images(paths):
 
 def render(project, song_path, out_path, quality, progress=None, images=()):
     with open(song_path, "rb") as f:
-        r = httpx.post(URL + "/render", headers=_h(), timeout=120,
-                       data={"project": json.dumps(project, ensure_ascii=False, default=str), "quality": quality},
-                       files=[("song", (Path(song_path).name, f)), *_images(images)])
-    if r.status_code != 200:
-        raise WorkerGone(f"{NAME} refused the job: {_detail(r)}")
-    return _wait(r.json()["id"], progress, out_path)
+        jid = _post("/render", data={"project": json.dumps(project, ensure_ascii=False, default=str),
+                                     "quality": quality},
+                    files=[("song", (Path(song_path).name, f)), *_images(images)])
+    return _wait(jid, progress, out_path, _song_limit("render", project))
 
 
 def clips(project, out_path, progress=None, images=()):
     """Per-shot clips (zip with clips.json) rendered on the worker."""
-    r = httpx.post(URL + "/clips", headers=_h(), timeout=120,
-                   data={"project": json.dumps(project, ensure_ascii=False, default=str)},
-                   files=_images(images) or None)
-    if r.status_code != 200:
-        raise WorkerGone(f"{NAME} refused the job: {_detail(r)}")
-    return _wait(r.json()["id"], progress, out_path)
+    jid = _post("/clips", data={"project": json.dumps(project, ensure_ascii=False, default=str)},
+                files=_images(images) or None)
+    return _wait(jid, progress, out_path, _song_limit("clips", project))
 
 
 def transcribe(song_path, lines, progress=None, language=None):
     with open(song_path, "rb") as f:
-        r = httpx.post(URL + "/transcribe", headers=_h(), timeout=120,
-                       data={"lines": json.dumps(lines, ensure_ascii=False), "language": language or ""},
-                       files={"song": (Path(song_path).name, f)})
-    if r.status_code != 200:
-        raise WorkerGone(f"{NAME} refused the job: {_detail(r)}")
-    return _wait(r.json()["id"], progress)
+        jid = _post("/transcribe", data={"lines": json.dumps(lines, ensure_ascii=False), "language": language or ""},
+                    files={"song": (Path(song_path).name, f)})
+    # the song's length is not known here: what the file would last at 64 kbit/s, longer than it really does
+    return _wait(jid, progress, limit=job_limit("transcribe", seconds=Path(song_path).stat().st_size / 8000))
 
 
 def score(items, progress=None):
     """Quality scores for [{id, faces}] on the worker. Returns a list of score records."""
-    r = httpx.post(URL + "/score", headers=_h(), timeout=120,
-                   data={"items": json.dumps(items, ensure_ascii=False)})
-    if r.status_code != 200:
-        raise WorkerGone(f"{NAME} refused the job: {_detail(r)}")
-    return _wait(r.json()["id"], progress)
-
+    jid = _post("/score", data={"items": json.dumps(items, ensure_ascii=False)})
+    return _wait(jid, progress, limit=job_limit("score", len(items)))
 
 
 def tag(items, progress=None):
     """RAM++ tags for [{id}] on the worker. Returns [{id, tags}]."""
-    r = httpx.post(URL + "/tag", headers=_h(), timeout=120, data={"items": json.dumps(items)})
-    if r.status_code != 200:
-        raise WorkerGone(f"{NAME} refused the job: {_detail(r)}")
-    return _wait(r.json()["id"], progress)
+    jid = _post("/tag", data={"items": json.dumps(items)})
+    return _wait(jid, progress, limit=job_limit("tag", len(items)))
