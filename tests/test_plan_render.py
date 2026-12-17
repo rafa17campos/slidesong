@@ -361,6 +361,16 @@ def test_a_transition_chosen_by_hand_keeps_to_the_short_shot(monkeypatch):
     pl = plan.build({"slots": slots, "lines": [], "song": song, "transition_overrides": {"0": "fade", "1": "push"}})
     for b in pl["boundaries"]:
         assert b["override"] and b["kind"] in ("fade", "push") and 0 < b["dur"] <= 0.6
+        assert b["beats"] == 0  # less than one beat, as its length says
+
+
+def test_transition_lengths_fit_the_shots():
+    assert plan._fit("fade", 2, 0.5, 4.0) == (2, 1.0)
+    assert plan._fit("fade", 4, 0.5, 2.0) == (2, 1.0)  # 60 % of 2 s: two beats
+    assert plan._fit("fade", 1, 1.0, 1.0) == (0, 0.0)  # not even a beat: the automatic cuts
+    assert plan._fit("fade", 1, 1.0, 1.0, keep=True) == (0, 0.6)  # the user's pick stays, shorter than a beat
+    assert plan._fit("whip", 1, 1.0, 4.0) == (1, 0.45) and plan._fit("whip", 1, 1.0, 0.5, keep=True) == (0, 0.3)
+    assert plan._fit("cut", 3, 0.5, 4.0) == (0, 0.0) and plan._fit("flash", 0, 0.5, 0.2) == (0, 0.3)
 
 
 def test_the_vector_cache_keeps_what_it_was_just_asked_for(monkeypatch):

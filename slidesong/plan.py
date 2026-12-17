@@ -487,18 +487,25 @@ def choose(project, a, b, sec_a, sec_b, cont, cont_reason, idx):
     else:
         res = _pick(key, [r("fade", 1, "verse"), r("fade", 1, "verse"), r("push", 1, "verse: follows the movement"),
                           r("slide", 1, "verse: the next one slides in on top"), r("blur", 1, "verse: soft blur")])
-    # durations are whole beats, never longer than ~60 % of the shorter shot
-    secs = res["beats"] * beat
-    if res["kind"] not in ("cut", "flash") and secs > 0.6 * min_dur:
-        fit = int(0.6 * min_dur / beat)
-        if fit < 1:
-            res = r("cut", 0, f"{res['reason']} (short shot)")
-        else:
-            res["beats"] = fit
-    res["dur"] = round(res["beats"] * beat, 3) if res["kind"] not in ("cut", "flash") else (0.0 if res["kind"] == "cut" else 0.3)
-    if res["kind"] == "whip":  # a whip is quick by nature
-        res["dur"] = min(res["dur"], 0.45)
+    res["beats"], res["dur"] = _fit(res["kind"], res["beats"], beat, min_dur)
+    if res["kind"] not in ("cut", "flash") and not res["dur"]:
+        res = r("cut", 0, f"{res['reason']} (short shot)")
+        res["dur"] = 0.0
     return res
+
+
+def _fit(kind, beats, beat, min_dur, keep=False):
+    """(beats, dur) of a transition: whole beats, never longer than ~60 % of the shorter shot (min_dur), a whip
+    no longer than 0.45 s (quick by nature). Not even a beat fits: (0, 0.0), or with `keep` (the user's pick)
+    (0, the 60 %)."""
+    if kind in ("cut", "flash"):
+        return 0, 0.0 if kind == "cut" else 0.3
+    limit = 0.6 * min_dur
+    if beats * beat > limit:
+        beats = int(limit / beat)
+    dur = beats * beat if beats >= 1 else limit if keep else 0.0
+    dur = round(dur, 3)
+    return beats, min(dur, 0.45) if kind == "whip" else dur
 
 
 def joined_groups(slots):
@@ -633,15 +640,11 @@ def build(project):
         o = overrides.get(str(ia))
         if o in KINDS:
             res.update(kind=o, reason="chosen by you", override=True)
+            # the automatic's length (a beat if it cut), within its limits too, but keeping the kind: shorter than
+            # a beat (beats 0) if that is all that fits
             beat = _beat_info(project, a["end"])[3]
-            res["beats"] = 0 if o in ("cut", "flash") else max(1, res.get("beats") or 1)
-            res["dur"] = 0.0 if o == "cut" else 0.3 if o == "flash" else round(res["beats"] * beat, 3)
-            if o not in ("cut", "flash"):  # the automatic limits too (<= 60 % of the shorter shot), keeping the kind
-                limit = 0.6 * min(a["end"] - a["start"], b["end"] - b["start"])
-                res["beats"] = max(1, min(res["beats"], int(limit / beat)))
-                res["dur"] = round(min(res["beats"] * beat, limit), 3)
-                if o == "whip":
-                    res["dur"] = min(res["dur"], 0.45)
+            res["beats"], res["dur"] = _fit(o, res.get("beats") or 1, beat,
+                                            min(a["end"] - a["start"], b["end"] - b["start"]), keep=True)
         res["after_slot"] = ia
         boundaries.append(res)
     # boundaries inside a diptych (shown in the UI, not editable)
