@@ -78,4 +78,64 @@ describe("Toast", () => {
     expect(document.activeElement).toBe(page);
     expect(run).not.toHaveBeenCalled();
   });
+
+  it("Alt+N is left to the text while typing", async () => {
+    await setup(() => {});
+    const field = document.createElement("input");
+    document.body.append(field);
+    field.focus();
+    // ⌥N on a Mac: the dead key for ñ
+    expect(fireEvent.keyDown(field, { key: "Dead", code: "KeyN", altKey: true })).toBe(true); // not prevented
+    expect(document.activeElement).toBe(field);
+    field.remove();
+  });
+
+  it("Alt+N does nothing when the toast has no action", async () => {
+    await setup();
+    const page = screen.getByRole("button", { name: "page" });
+    page.focus();
+    expect(fireEvent.keyDown(window, { key: "n", code: "KeyN", altKey: true })).toBe(true);
+    expect(document.activeElement).toBe(page);
+  });
+
+  it("reached by Tab, Esc takes the focus back to where it was", async () => {
+    await setup(() => {});
+    const page = screen.getByRole("button", { name: "page" });
+    page.focus();
+    screen.getByRole("button", { name: "Cerrar aviso" }).focus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(toastEl()).toBeNull();
+    expect(document.activeElement).toBe(page);
+  });
+
+  it("with nowhere to go back to, the focus goes to the main content, not <body>", async () => {
+    const main = document.createElement("main");
+    document.body.append(main);
+    await setup(() => {});
+    document.querySelector<HTMLElement>(".toast .btn")!.focus(); // from nowhere (the page's <body>)
+    fireEvent.click(document.activeElement!);
+    expect(toastEl()).toBeNull();
+    expect(document.activeElement).toBe(main);
+    main.remove();
+  });
+
+  it("forgets where it came from once the focus went elsewhere", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    await setup(() => {});
+    const page = screen.getByRole("button", { name: "page" });
+    const other = document.createElement("button");
+    document.body.append(other);
+    page.focus();
+    fireEvent.keyDown(window, { key: "n", code: "KeyN", altKey: true });
+    act(() => other.focus()); // Tab away: the toast closes in its time
+    act(() => void vi.advanceTimersByTime(6_000));
+    expect(toastEl()).toBeNull();
+    act(() => show({ text: "Otra", action: { label: "Deshacer", run: () => {} } }));
+    await frame();
+    const undo = screen.getByRole("button", { name: "Deshacer" });
+    undo.focus();
+    fireEvent.click(undo);
+    expect(document.activeElement).toBe(other); // not the stale spot before the first Alt+N
+    other.remove();
+  });
 });

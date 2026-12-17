@@ -58,7 +58,7 @@
     "play": "Play the shot with music",
     "undo": "Undo",
     "redo": "Redo",
-    "toast": "Go to the notice's Undo or Redo",
+    "toast": "Go to the notice's Undo or Redo (not while typing)",
     "help": "Show these shortcuts",
     "keyEnter": "Enter",
     "keyRedo": "Ctrl Shift Z"
