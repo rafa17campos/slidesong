@@ -73,6 +73,7 @@ function ProjectPage() {
   const { data: config } = useConfig();
   const history = useHistoryStep(pid);
   const start = useStartJob(pid);
+  const startJob = start.mutateAsync; // stable (the mutation result is a new object each render)
   const settings = useSettings(pid, {
     onLeftUnsaved: (error) => toast({ text: t("saveLost", { title: p?.title ?? "", error }), tone: "error" }),
   });
@@ -152,7 +153,7 @@ function ProjectPage() {
     const run = async (kind: JobKind, query?: Record<string, string>) => {
       try {
         await settings.flush(); // what was just typed (title, text at the start…) must be in
-        await start.mutateAsync({ kind, query });
+        await startJob({ kind, query });
       } catch (e) {
         toast({ text: (e as Error).message, tone: "error" });
       }
@@ -239,7 +240,7 @@ function ProjectPage() {
       render: (quality) => run("render", { quality }),
       exportZip: () => run("export"),
     };
-  }, [p, plan, settings, start, toast, ask, qc, quality, t]);
+  }, [p, plan, settings, startJob, toast, ask, qc, quality, t]);
 
   if (!isStep(step)) return <Navigate to={`/p/${pid}`} replace />;
   // only when there is nothing to show: a failed background refresh must not wipe the page (dialogs, typing)
@@ -341,6 +342,7 @@ function ProjectPage() {
     );
     if (!ok) return;
     try {
+      await settings.flush(); // a blocked project refuses changes: what was just typed must be in first
       const r = await api.post<Project>(`/api/projects/${pid}/freeze`, { on });
       applyProject(qc, pid, r, { plan: false });
       void qc.invalidateQueries({ queryKey: keys.projects });
@@ -461,7 +463,12 @@ function ProjectPage() {
         {step === "photos" && <PhotosStep />}
         {step === "video" && <VideoStep />}
         {confirmDialog}
-        <NewVersion project={p} open={versionOpen} onClose={() => setVersionOpen(false)} />
+        <NewVersion
+          project={p}
+          open={versionOpen}
+          onClose={() => setVersionOpen(false)}
+          saveFirst={settings.flush}
+        />
         <BackupDialog project={p} open={backupOpen} onClose={() => setBackupOpen(false)} />
       </div>
     </Ctx.Provider>

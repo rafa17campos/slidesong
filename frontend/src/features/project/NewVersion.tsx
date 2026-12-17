@@ -14,10 +14,13 @@ export function NewVersion({
   project: p,
   open,
   onClose,
+  saveFirst,
 }: {
   project: Project;
   open: boolean;
   onClose: () => void;
+  /** saves what was just typed: the copy must carry it */
+  saveFirst: () => Promise<void>;
 }) {
   const { t } = useTranslation(["project", "common"]);
   const { data: all } = useProjects();
@@ -27,7 +30,13 @@ export function NewVersion({
   return (
     <Dialog open={open} onClose={onClose} title={t("newVersion.title")}>
       {open && (
-        <Body key={p.id} project={p} suggested={`${base} · v${Math.max(2, n + 1)}`} onClose={onClose} />
+        <Body
+          key={p.id}
+          project={p}
+          suggested={`${base} · v${Math.max(2, n + 1)}`}
+          onClose={onClose}
+          saveFirst={saveFirst}
+        />
       )}
     </Dialog>
   );
@@ -37,10 +46,12 @@ function Body({
   project: p,
   suggested,
   onClose,
+  saveFirst,
 }: {
   project: Project;
   suggested: string;
   onClose: () => void;
+  saveFirst: () => Promise<void>;
 }) {
   const { t } = useTranslation(["project", "common"]);
   const [title, setTitle] = useState(suggested);
@@ -51,6 +62,7 @@ function Body({
   const create = async () => {
     setBusy(true);
     try {
+      await saveFirst();
       const r = await api.post<{ id: string }>(`/api/projects/${p.id}/duplicate`, { title: title.trim() });
       void qc.invalidateQueries({ queryKey: keys.projects });
       onClose();
