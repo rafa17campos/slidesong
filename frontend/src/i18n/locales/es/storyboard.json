@@ -191,6 +191,8 @@
   "sheet": {
     "title": "Ficha de la foto",
     "shot": "· plano {{n}}",
+    "alt": "Foto",
+    "altShot": "Foto del plano {{n}}",
     "ref": "foto {{id}} · proyecto {{project}}",
     "refShot": "foto {{id}} · proyecto {{project}} · plano {{n}}",
     "copied": "Copiado: pégalo en tu chat con Claude, con tu pregunta",

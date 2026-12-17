@@ -96,6 +96,13 @@ function SheetBody({
       ? t("sheet.refShot", { id, project: p.id, n: slot + 1 })
       : t("sheet.ref", { id, project: p.id });
   const size = a?.size ?? (meta ? [meta.w, meta.h] : null);
+  // «Photo of shot 12, 3 May 2024»
+  const alt = [
+    slot != null ? t("sheet.altShot", { n: slot + 1 }) : t("sheet.alt"),
+    photoDate(meta?.date ?? a?.date, { dateStyle: "long" }),
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   const copy = async () => {
     try {
@@ -114,7 +121,7 @@ function SheetBody({
             <VideoPart project={p} plan={plan} id={id} slot={inShot ? slot : null} readOnly={readOnly} />
           ) : (
             <div className="imgwrap">
-              <img src={assetUrl(id, "preview")} alt="" />
+              <img src={assetUrl(id, "preview")} alt={alt} />
               {faces &&
                 a?.faces.map((f, k) => (
                   <div

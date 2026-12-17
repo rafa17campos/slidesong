@@ -191,6 +191,8 @@
   "sheet": {
     "title": "Photo details",
     "shot": "· shot {{n}}",
+    "alt": "Photo",
+    "altShot": "Photo of shot {{n}}",
     "ref": "photo {{id}} · project {{project}}",
     "refShot": "photo {{id}} · project {{project}} · shot {{n}}",
     "copied": "Copied: paste it into your chat with Claude, with your question",
