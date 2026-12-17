@@ -30,8 +30,12 @@ CLIP_MODEL = os.environ.get("IMMICH_CLIP_MODEL", "nllb-clip-large-siglip__mrl")
 
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
+# retries: a connection that fails to open is tried again (twice), never a request that was sent
 _client = httpx.Client(base_url=IMMICH_URL + "/api", headers={"x-api-key": API_KEY}, timeout=60,
-                       limits=httpx.Limits(max_connections=32, max_keepalive_connections=16))
+                       transport=httpx.HTTPTransport(retries=2, limits=httpx.Limits(max_connections=32,
+                                                                                    max_keepalive_connections=16)))
+# GPU worker without an Immich key of its own: photos through the Slidesong app (one client, its connections reused)
+_images_client = httpx.Client(timeout=120, transport=httpx.HTTPTransport(retries=2))
 _pool = ThreadPoolExecutor(max_workers=12)
 
 
@@ -458,8 +462,8 @@ def fetch(asset_id: str, kind: str) -> tuple[bytes, str] | None:
     if own.is_own(asset_id):
         return own.fetch(asset_id, kind)
     if IMAGES_URL:  # GPU worker: go through the Slidesong app so the Immich API key never leaves its host
-        r = httpx.get(f"{IMAGES_URL}/api/assets/{asset_id}/{kind}", timeout=120,
-                      headers={"Authorization": f"Bearer {os.environ.get('WORKER_TOKEN', '')}"})
+        r = _images_client.get(f"{IMAGES_URL}/api/assets/{asset_id}/{kind}",
+                               headers={"Authorization": f"Bearer {os.environ.get('WORKER_TOKEN', '')}"})
         return (r.content, r.headers.get("content-type", "")) if r.status_code == 200 else None
     path = {"original": f"/assets/{asset_id}/original", "video": f"/assets/{asset_id}/video/playback"}.get(
         kind, f"/assets/{asset_id}/thumbnail")
@@ -475,7 +479,7 @@ def video_to_file(asset_id: str, dest) -> bool:
         return False
     if IMAGES_URL:
         url, headers, client = (f"{IMAGES_URL}/api/assets/{asset_id}/video",
-                                {"Authorization": f"Bearer {os.environ.get('WORKER_TOKEN', '')}"}, httpx)
+                                {"Authorization": f"Bearer {os.environ.get('WORKER_TOKEN', '')}"}, _images_client)
     else:
         url, headers, client = (f"/assets/{asset_id}/video/playback", {}, _client)
     with client.stream("GET", url, headers=headers, timeout=600) as r:

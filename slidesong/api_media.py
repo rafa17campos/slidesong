@@ -13,9 +13,14 @@ from . import media, store, views
 router = APIRouter()
 
 
+def _is_worker(authorization: str) -> bool:
+    """The GPU worker's token (bytes: compare_digest refuses str with anything but ASCII)."""
+    return bool(remote.TOKEN) and hmac.compare_digest(authorization.encode(), f"Bearer {remote.TOKEN}".encode())
+
+
 @router.get("/api/assets/{aid}/{kind}")
 def api_asset(aid: str, kind: str, request: Request, authorization: str = Header("")):
-    if kind == "video" and not (remote.TOKEN and hmac.compare_digest(authorization, f"Bearer {remote.TOKEN}")):
+    if kind == "video" and not _is_worker(authorization):
         # the browser gets the light H.264 preview (the worker, with its token, the original below)
         if not immich.UUID_RE.match(aid):
             raise HTTPException(404)
@@ -41,7 +46,7 @@ def api_asset(aid: str, kind: str, request: Request, authorization: str = Header
         return StreamingResponse(body(), status_code=up.status_code, headers=headers,
                                  media_type=up.headers.get("content-type", "video/mp4"))
     if kind == "original":  # worker only
-        if not remote.TOKEN or not hmac.compare_digest(authorization, f"Bearer {remote.TOKEN}"):
+        if not _is_worker(authorization):
             raise HTTPException(401)
         if ((immich._info_one(aid) if immich.UUID_RE.match(aid) else None) or {}).get("type") == "VIDEO":
             raise HTTPException(404)  # a whole video read into memory for nothing (photos only here)
