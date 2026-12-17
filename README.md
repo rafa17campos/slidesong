@@ -203,7 +203,8 @@ from an older Slidesong are brought up to date when it starts; one saved by a ne
 - Server: `uv sync`, then `set -a; . ./secrets.env; set +a; uv run uvicorn slidesong.app:app --port 8096 --reload`.
 - Interface: `cd frontend && npm install && npm run dev` (port 5196, proxies `/api` to 8096). To have the server
   serve it instead, `npm run build` and start the server with `SLIDESONG_WEB=frontend/dist`.
-- Checks, the ones CI runs: `uv run pytest` (no Immich needed); in `frontend/`, `npm run typecheck`, `npm run lint`,
+- Checks, the ones CI runs: `uv run pytest` (no Immich needed), `uvx ruff@0.14 check .` and `uv lock --check` (also
+  with `--project scorer` and `--project tagger`); in `frontend/`, `npm run typecheck`, `npm run lint`,
   `npm run format:check`, `npm test` and `npm run build`.
 - Code, comments and commits in English; every text people see goes through the translations (`frontend/src/i18n`,
   `slidesong/i18n.py` with `slidesong/languages/`).
