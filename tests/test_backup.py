@@ -50,7 +50,7 @@ def _zip(r):
 
 def test_a_whole_backup_has_what_cannot_be_made_again_laid_out_like_the_data_folder(env):
     client, data = env
-    r = client.get("/api/backup")
+    r = client.post("/api/backup")
     assert r.headers["content-disposition"].startswith('attachment; filename="slidesong-backup-')
     z = _zip(r)
     names = set(z.namelist())
@@ -69,7 +69,7 @@ def test_a_whole_backup_has_what_cannot_be_made_again_laid_out_like_the_data_fol
 
 def test_videos_go_in_only_when_asked(env):
     client, _ = env
-    z = _zip(client.get("/api/backup?videos=true"))
+    z = _zip(client.post("/api/backup?videos=true"))
     assert "projects/pr1/renders/v.mp4" in z.namelist()
     assert "projects/pr1/renders/old.mp4" not in z.namelist()
     assert z.getinfo("projects/pr1/renders/v.mp4").compress_type == zipfile.ZIP_STORED
@@ -77,19 +77,19 @@ def test_videos_go_in_only_when_asked(env):
 
 def test_one_project_backup(env):
     client, data = env
-    z = _zip(client.get("/api/backup?project=pr2"))
+    z = _zip(client.post("/api/backup?project=pr2"))
     assert {n for n in z.namelist() if n != "backup-manifest.json"} == {
         "projects/pr2/project.json", "projects/pr2/history.json", "projects/pr2/song.mp3"}
     assert not (data / "backup.json").exists()  # not a whole copy
-    assert client.get("/api/backup?project=nope").status_code == 404
-    assert client.get("/api/backup?project=../x").status_code == 404
+    assert client.post("/api/backup?project=nope").status_code == 404
+    assert client.post("/api/backup?project=../x").status_code == 404
 
 
 def test_the_backup_checks_out_and_restores_by_unzipping(env, tmp_path):
     from slidesong import backup
     client, data = env
     f = tmp_path / "b.zip"
-    f.write_bytes(client.get("/api/backup?videos=true").content)
+    f.write_bytes(client.post("/api/backup?videos=true").content)
     assert backup.verify(f) == []
     restored = tmp_path / "restored"
     zipfile.ZipFile(f).extractall(restored)

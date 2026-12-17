@@ -1,7 +1,8 @@
 """Slidesong has no login: these keep other web sites from using it through the browser of someone who can reach it.
 
 - SameOrigin: a change is only accepted from Slidesong's own page (a form or a script on another site could
-  otherwise create or alter things here); so are the reads that cost a lot or write (COSTLY_GETS).
+  otherwise create or alter things here, or have a backup made); so are the reads that cost a lot or write
+  (COSTLY_GETS).
 - LocalNames: without SLIDESONG_ALLOWED_HOSTS, only names that a stranger's site cannot point at this server are
   answered to (DNS rebinding, which would let it read the photos as if it were Slidesong's page).
 
@@ -19,9 +20,10 @@ from .i18n import tr
 # no one can register these on the internet: they only mean something inside a home network or a VPN
 LOCAL_SUFFIXES = (".localhost", ".local", ".lan", ".home", ".home.arpa", ".internal", ".ts.net")
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
-# reads that cost a lot or write something (a backup zip, the plan, a burst looked up): from our page only too,
-# or an <img> on any site could have them made
-COSTLY_GETS = re.compile(r"/api/backup|/api/projects/[^/]+/plan|/api/projects/[^/]+/slots/[^/]+/burst")
+# reads that cost a lot or write something (the plan, a burst looked up, a shot's second photos searched for, what
+# the photo analysis lacks, which queues it): from our page only too, or an <img> on any site could have them made.
+# A backup is a POST: an <img> with no Referer would pass here, a POST from another site always says where it is from
+COSTLY_GETS = re.compile(r"/api/projects/[^/]+/(plan|coverage|slots/[^/]+/(burst|partners))")
 
 
 def _headers(scope) -> dict[str, str]:

@@ -158,12 +158,12 @@ def api_get(pid: str):
 
 
 def _history_step(pid, direction, expect_rev=None):
-    # like edits: only analyse and suggest (which write the shots back) block it; a render or export does not
-    running = store.running.get(pid)
-    if running in store.JOB_BLOCKS_EDITS:
-        raise HTTPException(409, tr("Wait until «{job}» finishes", job=i18n.JOB_NAME[running]))
     d = store.pdir(pid)
-    with store.lock(pid):
+    with store.lock(pid):  # a job starts under it too (jobs.run_job)
+        # like edits: only analyse and suggest (which write the shots back) block it; a render or export does not
+        running = store.running.get(pid)
+        if running in store.JOB_BLOCKS_EDITS:
+            raise HTTPException(409, tr("Wait until «{job}» finishes", job=i18n.JOB_NAME[running]))
         p = store.editable(store.load(pid))
         # «Undo» on a toast undoes that action only: refuse if another edit came after it
         if expect_rev is not None and p.get("edit_rev", 0) != expect_rev:
@@ -181,8 +181,8 @@ def _history_step(pid, direction, expect_rev=None):
                 learn.forget(pid, entry["feedback"])
             except Exception as e:
                 print("feedback forget failed:", e)
-        if p.get("slots") and any(s.get("asset") for s in p["slots"]):
-            p = planning.ensure_plan(pid)
+    if p.get("slots") and any(s.get("asset") for s in p["slots"]):
+        planning.ensure_plan(pid)  # not under the lock: it may wait for Immich
     if [p.get(k) for k in jobs.POOL_KEYS] != old_pool and remote.available():
         threading.Timer(1.0, jobs.start_prepare, args=(pid,)).start()
     return {**api_get(pid), "undone" if direction == "undo" else "redone": localize(entry["label"])}
@@ -202,7 +202,11 @@ def api_redo(pid: str):
 def api_delete(pid: str):
     d = store.pdir(pid)
     with store.lock(pid), store.glock:  # no edit, and no job, starts in between
-        store.editable(json.loads((d / "project.json").read_text()))  # not load(): one of a newer Slidesong can go too
+        try:
+            raw = (d / "project.json").read_text()
+        except FileNotFoundError:  # a double tap: the first one took it
+            raise HTTPException(404, tr("Project not found"))
+        store.editable(json.loads(raw))  # not load(): one of a newer Slidesong can go too
         if pid in store.running:
             raise HTTPException(409, tr("A job is running"))
         (d / "project.json").unlink()  # gone from here on; the files go after, without holding everyone up
@@ -307,7 +311,7 @@ def api_song(pid: str, file: UploadFile = File(...)):
     ext = Path(file.filename or "song.mp3").suffix.lower()
     if ext not in (".mp3", ".wav", ".m4a", ".ogg", ".flac"):
         raise HTTPException(400, tr("Audio format not supported"))
-    tmp = d / f"upload{ext}.part"
+    tmp = d / f"upload-{secrets.token_hex(6)}{ext}.part"  # its own: two uploads at once do not mix
     try:
         try:
             with open(tmp, "wb") as fh:

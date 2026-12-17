@@ -36,7 +36,6 @@ class Exchange(BaseModel):
 
 
 PHOTO_KEYS = ("asset", "clip_start", "burst", "burst_best", "why", "alts")  # travel with the photo
-SHOT_SETTINGS = ("shot_overrides", "move", "pair_overrides")                 # per-shot choices tied to the photo
 
 
 @router.post("/api/projects/{pid}/exchange")
@@ -64,7 +63,7 @@ def api_exchange(pid: str, x: Exchange):
             if va is not None:
                 sb[k] = va
         sa["locked"], sb["locked"] = bool(sa.get("asset")), bool(sb.get("asset"))
-        for key in SHOT_SETTINGS:
+        for key in planning.SHOT_KEYS:  # the photo's own choices
             d = p.get(key) or {}
             va, vb = d.pop(str(x.a), None), d.pop(str(x.b), None)
             if vb is not None:
@@ -420,11 +419,10 @@ def api_plan(pid: str):
 
 
 def edit_with_plan(pid, f, undo, key=None):
-    """An edit that changes the plan, answered with the new plan; one lock for both, so the reply's edit_rev is
-    this edit's (another edit landing in between would make «Undo» on its toast undo that one)."""
-    with store.lock(pid):
-        store.update(pid, f, undo=undo, key=key)
-        return planning.plan_reply(pid)
+    """An edit that changes the plan, answered with the new plan (made without holding up other edits) and this
+    edit's edit_rev: «Undo» on its toast undoes this one, or is refused if another edit landed after it."""
+    p = store.update(pid, f, undo=undo, key=key)
+    return planning.plan_reply(pid, rev=p.get("edit_rev", 0))
 
 
 class TransitionChange(BaseModel):
@@ -496,10 +494,10 @@ SNIP_MAX = 10  # seconds of a shot's preview at most
 SNIPS_KEEP = 3600  # snippet previews are throwaway: removed after an hour
 
 
-def prune_snippets(keep=SNIPS_KEEP):
-    """Remove the snippet previews older than `keep` seconds, of every project (also at start: app.py). Only
-    snippets: the videos and exports made are the user's."""
-    for old in store.PROJECTS.glob("*/snips/*.mp4"):
+def prune_snippets(pid=None, keep=SNIPS_KEEP):
+    """Remove the snippet previews older than `keep` seconds, of one project or of every one (at start: app.py).
+    Only snippets: the videos and exports made are the user's."""
+    for old in store.PROJECTS.glob(f"{pid or '*'}/snips/*.mp4"):
         try:
             if time.time() - old.stat().st_mtime > keep:
                 old.unlink(missing_ok=True)
@@ -523,7 +521,7 @@ def api_snippet(pid: str, i: int):
     b = min(b, a + SNIP_MAX)  # a long shot (one image per part): its beginning, not half a minute of render
     d = store.PROJECTS / pid / "snips"
     d.mkdir(exist_ok=True)
-    prune_snippets()
+    prune_snippets(pid)
     missing = [s["asset"] for s in p["slots"] if s.get("asset") and "faces" not in p.get("assets", {}).get(s["asset"], {})]
     if missing:
         p.setdefault("assets", {}).update(immich.asset_meta(missing, p.get("people")))
