@@ -29,6 +29,7 @@ export function Dialog({
     const d = ref.current;
     if (!d) return;
     if (open && !d.open) {
+      d.inert = false; // the phone's shot sheet keeps closed dialogs inert (lib/inert): this one takes the focus
       d.showModal();
       d.querySelector<HTMLElement>("[data-autofocus]")?.focus(); // else the browser picks the first button
     }
