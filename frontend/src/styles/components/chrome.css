@@ -573,7 +573,8 @@
     color: var(--color-ink-2);
   }
   .menu button.active,
-  .menu button:hover {
+  .menu button:hover,
+  .menu button:focus-visible {
     background: var(--color-hover);
     color: var(--color-ink);
   }
