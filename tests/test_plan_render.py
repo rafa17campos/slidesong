@@ -300,6 +300,51 @@ def test_layout_starts_a_clip_around_its_best_frame(monkeypatch):
     assert plan.layout(slots, [{**clip, "best_at": 41}])[0]["clip_start"] == 10.0
 
 
+def test_a_video_that_cannot_be_downloaded_leaves_no_temp_file(monkeypatch, tmp_path):
+    import tempfile
+
+    import pytest
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(render.immich, "video_to_file", lambda aid, path: False)
+    with pytest.raises(RuntimeError):
+        render.VideoClip("v", 64, 36, 1.78, 0.0, 0.0, 0.0, 2.0)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_render_clips_closes_a_clip_when_it_fails(monkeypatch, tmp_path):
+    import pytest
+    closed = []
+
+    class Clip:
+        def __init__(self, *a):
+            pass
+
+        def frame_at(self, t):
+            raise RuntimeError("cancelled")
+
+        def close(self):
+            closed.append(True)
+    monkeypatch.setattr(render, "VideoClip", Clip)
+    shot = {"kind": "video", "slots": [0], "start": 0.0, "end": 2.0, "clip_start": 0.0}
+    project = {"slots": [{"asset": "v", "start": 0.0, "end": 2.0}], "song": {"duration": 2.0},
+               "plan": {"shots": [shot], "boundaries": []}}
+    with pytest.raises(RuntimeError, match="cancelled"):
+        render.render_clips(project, {}, tmp_path, size=(64, 36))
+    assert closed == [True]
+
+
+def test_a_photo_from_its_preview_is_measured_against_the_preview(monkeypatch):
+    import io
+
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (1440, 960), "gray").save(buf, "JPEG")
+    monkeypatch.setattr(render.immich, "fetch", lambda aid, kind: (buf.getvalue(), "image/jpeg") if kind == "preview" else None)
+    ph = render.Photo("p", {"aspect": 1.5, "w": 6000, "h": 4000}, True)
+    img = ph.image(1440)
+    assert render._src_k(ph, img) == 1.0  # not 6000 / 1440: the original was never read
+
+
 def _plain_build(monkeypatch, vectors=lambda ids: None):
     from slidesong import immich
     monkeypatch.setattr(immich, "asset_meta", lambda ids, people=None: {a: {"faces": [], "w": 1600, "h": 900} for a in ids})

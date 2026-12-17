@@ -57,15 +57,19 @@ def to_srgb(im):
         return im.convert("RGB")
 
 
-def load_image(meta, need_px, use_original=True):
-    """Return an oriented RGB uint8 array (fetched from the Immich API). need_px = desired long side."""
+def load_image(meta, need_px, use_original=True, src=None):
+    """Return an oriented RGB uint8 array (fetched from the Immich API). need_px = desired long side.
+    `src` (a dict) gets "px": the long side of the image it was made from (the original, or the preview)."""
     im = None
     pv = immich.fetch(meta["id"], "preview")
     if use_original:
         got = immich.fetch(meta["id"], "original")
-        if got:
+        if not got:
+            print(f"photo {meta['id']}: no original, using the preview", flush=True)
+        else:
             try:
                 im = _open(got[0])
+                full = max(im.size)  # before draft() decodes it smaller
                 if im.format == "JPEG":
                     im.draft("RGB", (need_px, need_px))
                 icc = im.info.get("icc_profile")
@@ -77,13 +81,19 @@ def load_image(meta, need_px, use_original=True):
                 if pv:
                     pw, ph = _open(pv[0]).size
                     if (pw > ph) != (im.width > im.height) and abs(pw - ph) > 10:
+                        print(f"photo {meta['id']}: the original is turned unlike its preview, using the preview",
+                              flush=True)
                         im = None
-            except Exception:
+            except Exception as e:
+                print(f"photo {meta['id']}: can't read the original ({e}), using the preview", flush=True)
                 im = None
     if im is None:
         if not pv:
             raise RuntimeError(f"Can't read photo {meta['id']}")
         im = _open(pv[0]).convert("RGB")
+        full = max(im.size)
+    if src is not None:
+        src["px"] = full
     scale = need_px / max(im.size)
     if scale < 1:
         im = im.resize((max(1, round(im.width * scale)), max(1, round(im.height * scale))), Image.LANCZOS)
@@ -94,8 +104,11 @@ MAX_MAG, REF_W = 1.15, 1920  # never magnify the original photo more than this, 
 
 
 def _src_k(photo, img):
-    """Original pixels per loaded pixel: images are loaded smaller than the original, the limit is about the
-    original's resolution."""
+    """Source pixels per loaded pixel: images are loaded smaller than the original, the limit is about the
+    resolution of what was loaded (the original, or the preview when the original could not be read)."""
+    px = getattr(photo, "src_px", None)
+    if px:
+        return max(1.0, px / max(img.shape[:2]))
     m = getattr(photo, "meta", None) or {}
     w, h = m.get("w"), m.get("h")
     return max(1.0, max(w, h) / max(img.shape[:2])) if w and h else 1.0
@@ -138,10 +151,13 @@ class Photo:
             self.aspect = w / h
         self.box = face_box(meta)
         self._img = None
+        self.src_px = None  # long side of what the image was loaded from
 
     def image(self, px):
         if self._img is None:
-            self._img = cv2.cvtColor(load_image(self.meta, px, self.use_original), cv2.COLOR_RGB2BGR)
+            src = {}
+            self._img = cv2.cvtColor(load_image(self.meta, px, self.use_original, src), cv2.COLOR_RGB2BGR)
+            self.src_px = src.get("px")
         return self._img
 
     @property
@@ -507,7 +523,7 @@ class Diptych:
         self.t0, self.ts, self.t1 = t0, t_split, t1
 
     def frame_at(self, t):
-        W, H, g, pw = self.W, self.H, self.g, self.pw
+        W, g, pw = self.W, self.g, self.pw
         out = self.bg.copy()
         out[:, :pw] = self.left.frame((t - self.t0) / (self.t1 - self.t0))
         # the second photo slides in shortly after the first, so the right half is never left empty for long
@@ -530,9 +546,11 @@ class VideoClip:
         import tempfile
         self.W, self.H, self.fps = W, H, fps
         self.shot_start = shot_start
+        self.proc = None
         self.tmp = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
         self.tmp.close()
         if not immich.video_to_file(asset_id, self.tmp.name):
+            self.close()
             raise RuntimeError(f"Can't download video {asset_id}")
         self.t0 = max(0.0, clip_start - pre)  # clip time of the first decoded frame
         self.offset = clip_start - shot_start  # clip time = song time + offset
@@ -972,11 +990,11 @@ def render_clips(project, assets, out_dir, size=(1920, 1080), progress=None, use
         finally:
             if proc.poll() is None:
                 proc.kill()
-        if isinstance(sh.obj, VideoClip):
-            sh.obj.close()
-        sh.obj = None
-        for ph in sh.photos:
-            ph._img = None
+            if isinstance(sh.obj, VideoClip):  # its decoder and downloaded video, also on cancel or failure
+                sh.obj.close()
+            sh.obj = None
+            for ph in sh.photos:
+                ph._img = None
         done += b - a
         info.append({"file": name, "start": sh.start, "end": sh.end, "head": head, "tail": tail, "frames": nf,
                      "kind": sh.kind, "slots": sp["slots"]})
