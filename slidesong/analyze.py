@@ -320,10 +320,11 @@ def assign_lines(slots, lines):
     return slots
 
 
-def carry_over(old, new):
+def carry_over(old, new, moved=None):
     """Keep the photos of re-planned shots (new pace or re-analysis): each old photo goes to the new shot it
     overlaps most in time, pinned ones first; a new shot takes at most one. Photos with no free shot are
-    dropped (the next suggestion fills the gaps). Returns how many pinned photos had to be dropped."""
+    dropped (the next suggestion fills the gaps). Returns how many pinned photos had to be dropped; `moved`
+    (a dict) gets old slot index -> new slot index of every photo kept."""
     taken, lost = set(), 0
     olds = sorted([s for s in old if s.get("asset")], key=lambda s: not s.get("locked"))
     for s in olds:
@@ -336,6 +337,8 @@ def carry_over(old, new):
             lost += bool(s.get("locked"))
             continue
         taken.add(best)
+        if moved is not None:
+            moved[next(k for k, o in enumerate(old) if o is s)] = best
         n = new[best]
         n["asset"], n["locked"] = s["asset"], bool(s.get("locked"))
         for key in ("clip_start", "why", "alts", "burst", "burst_best"):

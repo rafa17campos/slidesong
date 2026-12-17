@@ -118,6 +118,8 @@ TEXTS: dict[str, str] = {
     "A video can't be the second photo": "La segunda foto no puede ser un vídeo",
     "That photo is already in another shot": "Esa foto ya está en otro plano",
     "The photo of that shot had already changed": "La foto de ese plano ya había cambiado",
+    "The photos of those shots had already changed": "Las fotos de esos planos ya habían cambiado",
+    "A backup is being made: wait until it is downloaded": "Se está haciendo una copia: espera a que se descargue",
     "Invalid transition": "Transición no válida",
     "That shot doesn't exist": "Ese plano no existe",
     "Invalid movement": "Movimiento no válido",

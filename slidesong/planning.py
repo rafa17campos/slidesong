@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 
 
-from . import analyze, immich, plan, suggest
+from . import analyze, immich, own, plan, suggest
 from . import store, views
 
 
@@ -43,10 +43,50 @@ def plan_reply(pid):
     return {**views._plan_out(p["plan"]), "edit_rev": p.get("edit_rev", 0), "video_hash": video_hash(p)}
 
 
+SHOT_KEYS = ("shot_overrides", "pair_overrides", "move")  # per-shot choices, keyed by the slot a shot starts at
+
+
+def _next_shot(slots, i):
+    j = i + 1
+    while j < len(slots) and slots[j].get("join"):
+        j += 1
+    return j
+
+
+def reslot(p, old, new):
+    """New shots for the song (another pace, a new analysis): the photos chosen go to the new shots at the same
+    moments (analyze.carry_over) and their choices (framing, movement, second photo) go with them; a choice whose
+    photo did not make it is dropped. Transitions are automatic again."""
+    moved = {}
+    analyze.carry_over(old, new, moved)
+    p["slots"] = new
+    p["transition_overrides"] = {}
+    if p.get("source") == "own":
+        own.spread(p)
+    for key in SHOT_KEYS:
+        out = {}
+        for k, v in (p.get(key) or {}).items():
+            i = int(k) if str(k).isdigit() else None
+            j = moved.get(i)
+            if j is None or new[j].get("asset") != old[i].get("asset"):  # own images: spread may have changed it
+                continue
+            if v == "diptych_next" and moved.get(_next_shot(old, i)) != _next_shot(new, j):
+                continue  # it was with the shot after it, which is no longer next to it
+            out[str(j)] = v
+        if out or key in p:
+            p[key] = out
+
+
 def ensure_plan(pid):
     """Audio features (for older projects) + the edit plan, saved in the project. Returns the project.
     A blocked project keeps the plan it was blocked with: rebuilding it with newer code, or while Immich is
-    down, could change a finished video (a second photo, a camera move)."""
+    down, could change a finished video (a second photo, a camera move). Under the project's lock: the project
+    returned is exactly the one its plan was built from (a render uses both), and no edit is overwritten."""
+    with store.lock(pid):
+        return _ensure_plan(pid)
+
+
+def _ensure_plan(pid):
     p = store.load(pid)
     if p.get("frozen") and p.get("plan"):
         return p

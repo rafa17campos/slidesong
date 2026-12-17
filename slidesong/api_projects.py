@@ -6,7 +6,6 @@ import threading
 from pathlib import Path
 
 from fastapi import File, Form, HTTPException, UploadFile
-from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from . import analyze, clock, history, schema, i18n, insights, lexicon, immich, learn, own, plan, remote, render, scores, suggest
@@ -44,7 +43,7 @@ def api_projects():
 
 
 @router.post("/api/projects")
-async def api_create(title: str = Form(..., min_length=1, max_length=120), source: str = Form("immich")):
+def api_create(title: str = Form(..., min_length=1, max_length=120), source: str = Form("immich")):
     """A new project. `source` is its kind, for good: Immich photos, or images of its own (own.py)."""
     if source not in ("immich", "own"):
         raise HTTPException(400, tr("Invalid option"))
@@ -170,11 +169,13 @@ def _history_step(pid, direction, expect_rev=None):
         if expect_rev is not None and p.get("edit_rev", 0) != expect_rev:
             raise HTTPException(409, tr("You've made another change since: undo in order with ↶"))
         old_pool = [p.get(k) for k in jobs.POOL_KEYS]
-        entry = history.step(d, p, direction)
+
+        def save(q):
+            q["edit_rev"] = q.get("edit_rev", 0) + 1
+            store.save(q)
+        entry = history.step(d, p, direction, save)  # the project first: a failed save keeps the step
         if entry is None:
             raise HTTPException(409, tr("Nothing to undo") if direction == "undo" else tr("Nothing to redo"))
-        p["edit_rev"] = p.get("edit_rev", 0) + 1
-        store.save(p)
         if direction == "undo" and entry.get("feedback") is not None:
             try:  # what the undone edit taught the suggestion is forgotten too
                 learn.forget(pid, entry["feedback"])
@@ -200,10 +201,12 @@ def api_redo(pid: str):
 @router.delete("/api/projects/{pid}")
 def api_delete(pid: str):
     d = store.pdir(pid)
-    store.editable(json.loads((d / "project.json").read_text()))  # not load(): one of a newer Slidesong can go too
-    if pid in store.running:
-        raise HTTPException(409, tr("A job is running"))
-    shutil.rmtree(d)
+    with store.lock(pid), store.glock:  # no edit, and no job, starts in between
+        store.editable(json.loads((d / "project.json").read_text()))  # not load(): one of a newer Slidesong can go too
+        if pid in store.running:
+            raise HTTPException(409, tr("A job is running"))
+        (d / "project.json").unlink()  # gone from here on; the files go after, without holding everyone up
+    shutil.rmtree(d, ignore_errors=True)
     return {"ok": True}
 
 
@@ -238,11 +241,14 @@ SETTING_NAMES = {"title": "the title", "title_overlay": "the opening text", "peo
                  "flex_days": "the date margin", "learned": "the learning", "shirtless": "the sensitive photos",
                  "subtitles": "the subtitles", "motion": "the movement", "avoid": "what to avoid",
                  "tuning": "this project's settings", "lyrics_lang": "the song's language"}
+NULLABLE = ("date_from", "date_to", "album_id", "flex_days")  # null clears these; the rest cannot be empty
 
 
 @router.patch("/api/projects/{pid}")
 def api_settings(pid: str, s: Settings):
     data = s.model_dump(exclude_unset=True)
+    if any(v is None and k not in NULLABLE for k, v in data.items()):
+        raise HTTPException(400, tr("Invalid setting"))
     if data.get("album_id") and not immich.UUID_RE.match(data["album_id"]):
         raise HTTPException(400, tr("Invalid album"))
     for k in ("date_from", "date_to", "album_id"):
@@ -278,50 +284,55 @@ def api_settings(pid: str, s: Settings):
         # changing the pace rebuilds the shots (if the song was analyzed)
         if p.get("pace") != old_pace and (p.get("song") or {}).get("beats"):
             new = analyze.plan_slots(p["song"]["duration"], p["song"]["beats"], p["lines"], p["pace"])
-            analyze.carry_over(p["slots"], new)  # keep the photos (and pins) already chosen
-            p["slots"] = new
-            p["transition_overrides"] = {}
-        if p.get("source") == "own" and p.get("pace") != old_pace:
+            planning.reslot(p, p["slots"], new)  # keep the photos (and pins) already chosen, with their choices
+        elif p.get("source") == "own" and p.get("pace") != old_pace:
             own.spread(p)
     names = list(dict.fromkeys(SETTING_NAMES.get(k, k) for k in data))
     what = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
     return views.reply(store.update(pid, f, undo=f"change {what}" if names else None, key="settings:" + ",".join(sorted(data))))
 
 
-@router.post("/api/projects/{pid}/song")
-async def api_song(pid: str, file: UploadFile = File(...)):
-    """A new MP3. Checked before it replaces the old one; the shots are rebuilt by the next analysis, which
-    carries the chosen photos (and pins) over to the new shots at the same moments."""
-    d = store.pdir(pid)
+def _no_job(pid):
     store.editable(store.load(pid))
     if pid in store.running:
         raise HTTPException(409, tr("Wait until the running job finishes"))
+
+
+@router.post("/api/projects/{pid}/song")
+def api_song(pid: str, file: UploadFile = File(...)):
+    """A new MP3. Checked before it replaces the old one; the shots are rebuilt by the next analysis, which
+    carries the chosen photos (and pins) over to the new shots at the same moments."""
+    d = store.pdir(pid)
+    _no_job(pid)  # before reading it all; checked again when it replaces the old one
     ext = Path(file.filename or "song.mp3").suffix.lower()
     if ext not in (".mp3", ".wav", ".m4a", ".ogg", ".flac"):
         raise HTTPException(400, tr("Audio format not supported"))
     tmp = d / f"upload{ext}.part"
     try:
-        with open(tmp, "wb") as fh:
-            while chunk := await file.read(1 << 20):
-                fh.write(chunk)
-        dur = await run_in_threadpool(analyze.duration, tmp)
-    except Exception:
-        tmp.unlink(missing_ok=True)
-        raise HTTPException(400, tr("That file doesn't look like a song that can be read"))
-    name = "song" + ext
-    for old in d.glob("song.*"):
-        if old.name != name:
-            old.unlink(missing_ok=True)
-    tmp.replace(d / name)
+        try:
+            with open(tmp, "wb") as fh:
+                shutil.copyfileobj(file.file, fh, 1 << 20)
+            dur = analyze.duration(tmp)
+        except Exception:
+            raise HTTPException(400, tr("That file doesn't look like a song that can be read"))
+        name = "song" + ext
 
-    def f(p):
-        if any(s.get("asset") for s in p.get("slots") or []):
-            p["slots_kept"] = p["slots"]  # the next analysis carries these photos over
-        p["song"] = {"file": name, "name": file.filename, "duration": dur,
-                     "uploaded": clock.now()}
-        p["lines"], p["slots"] = [], []
-    history.clear(d)
-    return views.reply(await run_in_threadpool(store.update, pid, f))  # its lock may wait for a plan build: not on the event loop
+        def f(p):
+            if any(s.get("asset") for s in p.get("slots") or []):
+                p["slots_kept"] = p["slots"]  # the next analysis carries these photos over
+            p["song"] = {"file": name, "name": file.filename, "duration": dur,
+                         "uploaded": clock.now()}
+            p["lines"], p["slots"] = [], []
+        with store.lock(pid):  # a job starts under it too (jobs.run_job)
+            _no_job(pid)
+            for old in d.glob("song.*"):
+                if old.name != name:
+                    old.unlink(missing_ok=True)
+            tmp.replace(d / name)
+            history.clear(d)
+            return views.reply(store.update(pid, f))
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 @router.post("/api/projects/{pid}/analyze")

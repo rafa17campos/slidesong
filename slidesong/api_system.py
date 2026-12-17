@@ -2,15 +2,16 @@
 import json
 import os
 import secrets
+import threading
 from collections import Counter
 from datetime import datetime
 
+from fastapi import HTTPException
 from fastapi.responses import FileResponse
-from starlette.background import BackgroundTask
 
 from . import backup, clock, insights, lexicon, immich, learn, remote, scores
 from . import config
-from .i18n import localize
+from .i18n import localize, tr
 from fastapi import APIRouter
 from . import store
 
@@ -70,27 +71,48 @@ def api_backup_info():
     return {"projects": n, "size": base, "videos_size": videos, "last": last}
 
 
+backup_lock = threading.Lock()  # one backup at a time, from building it until it is sent (or the download stops)
+
+
+class _Sent(FileResponse):
+    """A file sent once, then `done()`: also when the download is stopped half-way (no background task runs then)."""
+    def __init__(self, *a, done, **k):
+        super().__init__(*a, **k)
+        self.done = done
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.done()
+
+
 @router.get("/api/backup")
 def api_backup(videos: bool = False, project: str | None = None):
     """Download a backup zip: everything, or one project (?project=). Built in a temporary file (a few seconds;
     longer with the videos) and removed once sent."""
     projects = _backup_projects(project)
-    BACKUP_TMP.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M")
-    name = f"slidesong-{project}-{stamp}.zip" if project else f"slidesong-backup-{stamp}.zip"
+    if not backup_lock.acquire(blocking=False):
+        raise HTTPException(409, tr("A backup is being made: wait until it is downloaded"))
     tmp = BACKUP_TMP / f"{secrets.token_hex(6)}.zip"
+
+    def done():
+        tmp.unlink(missing_ok=True)
+        backup_lock.release()
     try:
+        BACKUP_TMP.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M")
+        name = f"slidesong-{project}-{stamp}.zip" if project else f"slidesong-backup-{stamp}.zip"
         m = backup.build(tmp, data=store.DATA, projects=projects, videos=videos, whole=not project,
                          project_lock=store.lock, learn_lock=learn._lock, scores_lock=scores._lock, scores_db=scores.DB)
+        if not project:
+            BACKUP_LAST.write_text(json.dumps({"made": m["made"], "videos": videos, "projects": len(m["projects"]),
+                                               "size": tmp.stat().st_size}))
+        return _Sent(tmp, media_type="application/zip", filename=name, headers={"Cache-Control": "no-store"},
+                     done=done)
     except BaseException:
-        tmp.unlink(missing_ok=True)
+        done()
         raise
-    if not project:
-        BACKUP_LAST.write_text(json.dumps({"made": m["made"], "videos": videos, "projects": len(m["projects"]),
-                                           "size": tmp.stat().st_size}))
-    return FileResponse(tmp, media_type="application/zip", filename=name,
-                        headers={"Cache-Control": "no-store"},
-                        background=BackgroundTask(tmp.unlink, missing_ok=True))
 
 
 @router.get("/api/worker")

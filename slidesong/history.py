@@ -6,7 +6,8 @@ Undo puts the last snapshot back and keeps the current state for redo. Edits in 
 (a slider being dragged, a title being typed) collapse into one step. A new song or a new analysis clears the
 history: older shots no longer fit the song's timing.
 
-Stored next to the project as history.json (at most MAX steps).
+Stored next to the project as history.json: at most MAX steps and MAX_BYTES (a step holds every shot, with its
+alternatives and reasons).
 """
 import copy
 import json
@@ -16,6 +17,7 @@ from pathlib import Path
 from . import schema
 
 MAX = 50
+MAX_BYTES = 4 << 20  # the oldest steps go first; the last one is always kept
 MERGE_S = 8.0  # edits on the same control closer than this become one undo step
 
 SETTINGS = ("title", "title_overlay", "people", "date_from", "date_to", "theme", "pace", "lyrics", "album_id",
@@ -68,6 +70,22 @@ def _file(d: Path) -> Path:
     return d / "history.json"
 
 
+_labels: dict[Path, tuple] = {}  # history.json -> (its stat, the next undo / redo labels): a poll reads no more
+
+
+def _stat(d: Path):
+    try:
+        st = _file(d).stat()
+    except OSError:
+        return None
+    return st.st_ino, st.st_mtime_ns, st.st_size
+
+
+def _summary(h: dict) -> dict:
+    return {"undo": h["undo"][-1]["label"] if h["undo"] else None,
+            "redo": h["redo"][-1]["label"] if h["redo"] else None}
+
+
 def read(d: Path) -> dict:
     try:
         return json.loads(_file(d).read_text())
@@ -76,9 +94,17 @@ def read(d: Path) -> dict:
 
 
 def write(d: Path, h: dict):
+    """Atomic. Over MAX_BYTES, the oldest undo steps go first, then the furthest redo ones (one of each stays)."""
+    parts = {k: [json.dumps(e, ensure_ascii=False, default=str) for e in h[k]] for k in ("undo", "redo")}
+    size = sum(len(x) + 2 for v in parts.values() for x in v)
+    for k in ("undo", "redo"):
+        while size > MAX_BYTES and len(parts[k]) > 1:
+            size -= len(parts[k].pop(0)) + 2
+            h[k].pop(0)
     tmp = d / "history.json.tmp"
-    tmp.write_text(json.dumps(h, ensure_ascii=False, default=str))
+    tmp.write_text('{"undo": [' + ", ".join(parts["undo"]) + '], "redo": [' + ", ".join(parts["redo"]) + "]}")
     tmp.replace(_file(d))
+    _labels[_file(d)] = (_stat(d), _summary(h))
 
 
 def push(d: Path, label: str, before: dict, key: str | None = None, feedback: int | None = None):
@@ -96,13 +122,18 @@ def push(d: Path, label: str, before: dict, key: str | None = None, feedback: in
 
 
 def summary(d: Path) -> dict:
-    h = read(d)
-    return {"undo": h["undo"][-1]["label"] if h["undo"] else None,
-            "redo": h["redo"][-1]["label"] if h["redo"] else None}
+    """The labels of the next undo / redo. The file is read only when it changed (by another process, a restore…)."""
+    st = _stat(d)
+    got = _labels.get(_file(d))
+    if not (got and got[0] == st):
+        got = (st, _summary(read(d)))
+        _labels[_file(d)] = got
+    return dict(got[1])
 
 
-def step(d: Path, p: dict, direction: str):
-    """Undo or redo one step on the project dict (in place). Returns the step's entry, or None."""
+def step(d: Path, p: dict, direction: str, save=None):
+    """Undo or redo one step on the project dict (in place). Returns the step's entry, or None. `save(p)` stores the
+    project first: if that fails, the history is left as it was."""
     h = read(d)
     src, dst = (h["undo"], h["redo"]) if direction == "undo" else (h["redo"], h["undo"])
     if not src:
@@ -110,9 +141,12 @@ def step(d: Path, p: dict, direction: str):
     entry = src.pop()
     dst.append({**entry, "state": snapshot(p), "ts": 0})  # ts 0: never merged with the next edit
     restore(p, entry["state"])
+    if save:
+        save(p)
     write(d, h)
     return entry
 
 
 def clear(d: Path):
     _file(d).unlink(missing_ok=True)
+    _labels.pop(_file(d), None)
