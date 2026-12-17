@@ -18,8 +18,18 @@ FPS = 30
 DISSOLVES = {"fade", "dipwhite", "dipblack", "blur", "light", "zoom"}  # all closest to a cross dissolve
 
 
+def _f(seconds):
+    """The frame a time falls on. Every length on the timeline is a difference of these, so each shot starts on
+    the frame of its own start (lengths rounded one by one drifted, about 2 frames over 60 shots)."""
+    return round(seconds * FPS)
+
+
 def _t(seconds):
-    return otio.opentime.RationalTime(round(seconds * FPS), FPS)
+    return otio.opentime.RationalTime(_f(seconds), FPS)
+
+
+def _frames(start_f, n_f):
+    return otio.opentime.TimeRange(otio.opentime.RationalTime(start_f, FPS), otio.opentime.RationalTime(n_f, FPS))
 
 
 def _range(start_s, dur_s):
@@ -33,21 +43,21 @@ def timeline(project, clips, song_name, song_duration, title):
     video = otio.schema.Track(name=tr("Photos"), kind=otio.schema.TrackKind.Video)
     audio = otio.schema.Track(name=tr("Song"), kind=otio.schema.TrackKind.Audio)
     bounds = {b["after_slot"]: b for b in (project.get("plan") or {}).get("boundaries", [])}
-    pos = 0.0
+    pos = 0  # frame where the track ends so far
     for n, c in enumerate(clips):
-        if c["start"] > pos + 1e-3:
-            video.append(otio.schema.Gap(source_range=_range(0, c["start"] - pos)))
+        if _f(c["start"]) > pos:
+            video.append(otio.schema.Gap(source_range=_frames(0, _f(c["start"]) - pos)))
         ref = otio.schema.ExternalReference(target_url=f"media/{c['file']}",
                                             available_range=otio.opentime.TimeRange(_t(0), otio.opentime.RationalTime(c["frames"], FPS)))
         lyric = " / ".join(dict.fromkeys(project["slots"][i].get("lyric") or "" for i in c["slots"])).strip(" /")
         clip = otio.schema.Clip(name=f"{tr('Shot')} {c['slots'][0] + 1}" + (f" · {lyric}" if lyric else ""), media_reference=ref,
-                                source_range=_range(c["head"], c["end"] - c["start"]))
+                                source_range=_frames(_f(c["head"]), _f(c["end"]) - _f(c["start"])))
         video.append(clip)
-        pos = c["end"]
+        pos = _f(c["end"])
         b = bounds.get(c["slots"][-1])
         if b and n + 1 < len(clips) and b["kind"] in DISSOLVES and b.get("dur"):
             half = min(b["dur"] / 2, c["tail"], clips[n + 1]["head"])
-            if half >= 1 / FPS:
+            if _f(half) >= 1:
                 video.append(otio.schema.Transition(transition_type=otio.schema.TransitionTypes.SMPTE_Dissolve,
                                                     in_offset=_t(half), out_offset=_t(half), name=b["kind"]))
     song_ref = otio.schema.ExternalReference(target_url=f"media/{song_name}", available_range=_range(0, song_duration))

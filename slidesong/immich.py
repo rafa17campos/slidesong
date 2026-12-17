@@ -143,6 +143,9 @@ def parse_duration(d):
 # ---------- people ----------
 _people_cache = {"t": 0, "data": []}
 _cand_cache: dict = {}  # (people, from, to) -> (time, result); the swap dialog reuses it
+# one-day pools (the edit plan's same-day partners, a hand-picked photo's burst): many small ones, kept apart so they
+# do not push the project's big pool out of _cand_cache
+_day_cand_cache: dict = {}
 
 
 def people(limit=80):
@@ -299,7 +302,8 @@ def candidates(people_names, date_from=None, date_to=None, videos=False, togethe
     if people_names and not groups:
         return [], [], np.zeros(0, bool), None
     key = (tuple(sorted(people_names or [])), date_from, date_to, videos, together)
-    hit = _cand_cache.get(key)
+    cache, keep = (_day_cand_cache, 64) if date_from and date_from == date_to else (_cand_cache, 4)
+    hit = cache.get(key)
     if hit and time.time() - hit[0] < 300:
         return hit[1]
     name_of = {p["id"]: p["name"] for p in _people_cache["data"]}
@@ -327,11 +331,11 @@ def candidates(people_names, date_from=None, date_to=None, videos=False, togethe
     result = (ids, dates, favs, vectors(ids))
     # each entry holds the pool's CLIP vectors (tens of MB for big pools): keep only a few, fresh ones
     now = time.time()
-    for k in [k for k, (t, _) in _cand_cache.items() if now - t >= 300]:
-        _cand_cache.pop(k, None)
-    while len(_cand_cache) >= 4:
-        _cand_cache.pop(min(_cand_cache, key=lambda k: _cand_cache[k][0]), None)
-    _cand_cache[key] = (now, result)
+    for k in [k for k, (t, _) in cache.items() if now - t >= 300]:
+        cache.pop(k, None)
+    while len(cache) >= keep:
+        cache.pop(min(cache, key=lambda k: cache[k][0]), None)
+    cache[key] = (now, result)
     return result
 
 

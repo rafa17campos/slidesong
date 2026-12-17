@@ -19,7 +19,7 @@ import numpy as np
 
 from . import geo, immich, lexicon, scores
 from . import config
-from .i18n import MONTHS_EN
+from .i18n import MONTHS_EN, tr
 
 JUNK = ("a screenshot, a meme, a cartoon, a document or a picture with text", "eng_Latn")
 
@@ -124,6 +124,9 @@ def _face_bonus(fl, n_people):
 def _collapse_bursts(order, dates, emb, base, groups=None):
     """Group time-sorted photos into moments (bursts) and keep the best-scoring one of each.
     If `groups` is a dict, it receives {representative: [members in time order]}."""
+    if not len(order):
+        raise RuntimeError(tr("Every photo with those filters is excluded; bring some back or widen the dates or "
+                              "people"))
     reps, group = [], [order[0]]
 
     def close_group(g):
@@ -194,29 +197,72 @@ def _align_free(score, locked, day):
     return path
 
 
+def _pin_chain(locked, M, N):
+    """The pins kept in time order: the most pins whose photos rise with their shots and leave enough free photos
+    for the shots between them (ties: the pins nearest their place on the timeline). The other pins are honoured
+    where they are, out of order, and the shots around them ignore them."""
+    pins = sorted(locked.items())
+    pinned_photo = np.zeros(N, dtype=bool)
+    pinned_photo[list(locked.values())] = True
+    free_photos = np.concatenate([[0], np.cumsum(~pinned_photo)])  # free photos before index k
+    is_pin = np.zeros(M, dtype=bool)
+    is_pin[list(locked)] = True
+    free_shots = np.concatenate([[0], np.cumsum(~is_pin)])
+    nodes = [(-1, -1)] + pins + [(M, N)]
+    dev = lambda i, p: abs(p / max(1, N - 1) - i / max(1, M - 1))
+    best = [None] * len(nodes)  # (pins kept, -deviation), previous node
+    best[0] = ((0, 0.0), None)
+    for b in range(1, len(nodes)):
+        ib, pb = nodes[b]
+        real = b < len(nodes) - 1
+        for a in range(b):
+            ia, pa = nodes[a]
+            if best[a] is None or pa >= pb:
+                continue
+            # free photos strictly between pa and pb >= unpinned shots strictly between ia and ib
+            if free_photos[pb] - free_photos[pa + 1] < free_shots[ib] - free_shots[ia + 1]:
+                continue
+            (n, d), _ = best[a]
+            cand = (n + real, d - (dev(ib, pb) if real else 0.0))
+            if best[b] is None or cand > best[b][0]:
+                best[b] = (cand, a)
+    chain, k = {}, best[-1][1]
+    while k:
+        chain[nodes[k][0]] = nodes[k][1]
+        k = best[k][1]
+    return chain
+
+
 def _align(score, locked, day):
     """Monotonic alignment. score: (M slots, N photos sorted by date); day: (N,) day number of each photo.
-    Shot i must take a later photo than shot i-1; taking another photo of the same day costs SAME_DAY."""
+    Shot i must take a later photo than shot i-1; taking another photo of the same day costs SAME_DAY.
+    Pinned shots (locked: shot -> photo) always keep their photo; a pin out of time order with the others is
+    left out of the ordering, so it only bends the order where it is."""
     M, N = score.shape
     if N < M:
         raise RuntimeError(f"There are fewer photos ({N}) than shots ({M}); widen the dates or people")
     NEG = -1e9
+    chain = _pin_chain(locked, M, N) if locked else {}
+    seq = [i for i in range(M) if i not in locked or i in chain]
+    taken = sorted(set(locked.values()))
     idx = np.arange(N)
     # first index of each photo's day (photos are sorted, so days are contiguous blocks)
     new_day = np.concatenate([[True], day[1:] != day[:-1]])
     day_start = np.maximum.accumulate(np.where(new_day, idx, 0))
-    dp = np.full((M, N), NEG)
-    back = np.zeros((M, N), dtype=int)
-    for i in range(M):
+    dp = np.full((len(seq), N), NEG)
+    back = np.zeros((len(seq), N), dtype=int)
+    for r, i in enumerate(seq):
         row = score[i].copy()
-        if i in locked:
-            keep = row[locked[i]]
+        if i in chain:
+            keep = row[chain[i]]
             row[:] = NEG
-            row[locked[i]] = keep
-        if i == 0:
+            row[chain[i]] = keep
+        else:
+            row[taken] = NEG  # pinned photos belong to their shots
+        if r == 0:
             dp[0] = row
             continue
-        prev = dp[i - 1]
+        prev = dp[r - 1]
         # best over all earlier photos (prefix max) ...
         acc = np.maximum.accumulate(prev)
         acc_pos = np.maximum.accumulate(np.where(prev >= acc, idx, 0))
@@ -233,12 +279,20 @@ def _align(score, locked, day):
         same = np.where(~new_day, np.concatenate([[NEG], seg[:-1]]) - SAME_DAY, NEG)
         same_pos = np.concatenate([[0], seg_pos[:-1]])
         use_same = same > other
-        dp[i] = row + np.where(use_same, same, other)
-        back[i] = np.where(use_same, same_pos, other_pos)
-    path = [int(np.argmax(dp[-1]))]
-    for i in range(M - 1, 0, -1):
-        path.append(int(back[i][path[-1]]))
-    return path[::-1]
+        dp[r] = row + np.where(use_same, same, other)
+        back[r] = np.where(use_same, same_pos, other_pos)
+    if not seq or dp[-1].max() < NEG / 2:  # no ordered fit (should not happen): pins first, the rest by score
+        print(f"[suggest] no ordered fit for {len(locked)} pins; placing shots without order", flush=True)
+        return _align_free(score, locked, day)
+    found = [int(np.argmax(dp[-1]))]
+    for r in range(len(seq) - 1, 0, -1):
+        found.append(int(back[r][found[-1]]))
+    path = [0] * M
+    for i, j in zip(seq, found[::-1]):
+        path[i] = j
+    for i, j in locked.items():
+        path[i] = j
+    return path
 
 
 def _expected_timeline(slots, first, last, lang=None):
@@ -292,6 +346,24 @@ def mentioned_people(lyric, names, project_people=()):
 def _tag_norm(t):
     t = t.lower().strip()
     return t[:-1] if t.endswith("s") and not t.endswith("ss") else t
+
+
+def _word_index(sets):
+    """[set of words per photo] -> {word: indices of the photos that have it}."""
+    idx = {}
+    for k, ws in enumerate(sets):
+        for w in ws:
+            idx.setdefault(w, []).append(k)
+    return {w: np.array(v, dtype=int) for w, v in idx.items()}
+
+
+def _has_any(index, words, n):
+    """Mask over the n photos of those having any of `words`."""
+    out = np.zeros(n, dtype=bool)
+    for w in words:
+        if w in index:
+            out[index[w]] = True
+    return out
 
 
 def _line_ai(slot, lines):
@@ -455,6 +527,9 @@ class Pool:
         self.stranger = np.array([bool(pp) and bool(p) and not (p & pp) for p in self.people])
         near = geo.place_words([i.get("latlon") for i in infos])
         self.places = [_place_words(i.get("place"), lang) | (nw - PLACE_STOP) for i, nw in zip(infos, near)]
+        self._people_idx = _word_index(self.people)
+        self._stranger_any = self.stranger & ~self.album  # the column for lines naming nobody
+        self._place_idx = _word_index(self.places)
         self.face = np.zeros(n)
         self.together = np.zeros(n, dtype=int)
         self.project_people = list(project_people or [])
@@ -494,6 +569,7 @@ class Pool:
                 continue
             self.has_q[k] = True
             self.tags[k] = set(rec.get("tags") or ())
+            self._tag_cache = None
             fs = scores.face_summary(rec, set(self.project_people))
             self.fsum[k] = fs
             if fs and fs.get("n"):
@@ -506,6 +582,13 @@ class Pool:
                 df[t] = df.get(t, 0) + 1
         self.tag_df = {t: c / len(tagged) for t, c in df.items()} if len(tagged) >= 50 else {}
         self._update_base()
+
+    def _tag_masks(self):
+        """(index of the normalised tags, mask of the photos with a sensitive tag), kept until the tags change."""
+        if getattr(self, "_tag_cache", None) is None or self._tag_cache[0] is not self.tags:
+            idx = _word_index([{_tag_norm(t) for t in ts} for ts in self.tags])
+            self._tag_cache = (self.tags, idx, np.array([bool(sensitive(ts)) for ts in self.tags], dtype=bool))
+        return self._tag_cache[1:]
 
     def wanted_tags(self, cue):
         """Normalised tags the shot asks for, minus those most photos have anyway."""
@@ -557,24 +640,32 @@ class Pool:
             cols["theme_clash"] = self.theme_z[subset] if self._theme_clashes(cue) else np.zeros(m)
         else:
             cols["season"] = cols["theme_clash"] = np.zeros(m)
+        n = len(self.ids)
+        tag_idx, flagged = self._tag_masks()
         want = self.wanted_tags(cue)
-        cols["tag"] = (np.array([float(bool(want & {_tag_norm(t) for t in self.tags[k]})) for k in subset])
-                       if want else np.zeros(m))
-        cols["place"] = (np.array([bool(cue["words"] & self.places[k]) for k in subset], dtype=float)
-                         if cue["words"] else np.zeros(m))
+        cols["tag"] = _has_any(tag_idx, want, n)[subset].astype(float) if want else np.zeros(m)
+        cols["place"] = _has_any(self._place_idx, cue["words"], n)[subset].astype(float) \
+            if cue["words"] else np.zeros(m)
         named = set(cue["people"])
         # everybody the line names should be in the photo: full signal only when all of them are
-        cols["person"] = (np.array([len(named & self.people[k]) / len(named) for k in subset])
-                          if named else np.zeros(m))
-        cols["stranger"] = np.array([float(self.stranger[k] and not (named & self.people[k]) and not self.album[k])
-                                     for k in subset])
+        stranger = self._stranger_any
+        if named:
+            has = np.zeros(n)
+            for name in named:
+                if name in self._people_idx:
+                    has[self._people_idx[name]] += 1
+            cols["person"] = has[subset] / len(named)
+            stranger = stranger & (has == 0)
+        else:
+            cols["person"] = np.zeros(m)
+        cols["stranger"] = stranger[subset].astype(float)
         vid = self.is_video[subset]
         fits = self.vdur[subset] >= cue.get("dur", 0) + VIDEO_MARGIN
         cols["video"] = np.where(vid & fits, self.video_bonus, 0.0)
         hard = np.where(vid & ~fits, -50.0, 0.0)  # clips only where they are long enough for the shot
         pen = SHIRTLESS_PENALTY.get(self.shirtless_mode, 0.0)
         if pen:  # the user's choice for this project, not something learned
-            hard = hard + pen * np.array([float(bool(sensitive(self.tags[k]))) for k in subset])
+            hard = hard + pen * flagged[subset]
         return np.column_stack([cols[k] for k in FEATURES]), lz, hard
 
     def row(self, cue, subset):
@@ -788,6 +879,8 @@ def _suggest(project, progress=None, score_missing=None):
         if order_mode == "strict":
             lo = path[i - 1] + 1 if i > 0 else 0
             hi = path[i + 1] if i + 1 < M else N
+            if not lo <= path[i] < hi:  # next to a pin out of order: only around this photo
+                lo, hi = path[i], path[i] + 1
             window = np.arange(min(lo, max(0, path[i] - 10)), max(hi, min(N, path[i] + 11)))
         elif order_mode == "free":
             window = np.arange(N)
@@ -801,9 +894,12 @@ def _suggest(project, progress=None, score_missing=None):
             def dup(j):
                 return chosen and float((emb[chosen] @ emb[reps[j]]).max()) > 0.92
             if dup(path[i]):
-                # a clip only where there was one already: the clip rules above stay true
+                # a clip only where there was one already: the clip rules above stay true; never another
+                # shot's photo (a later pin may sit anywhere)
+                taken = {int(j) for k, j in enumerate(path) if k != i}
                 for j in ranked:
-                    if not dup(j) and (not pool.is_video[reps[j]] or pool.is_video[reps[path[i]]]):
+                    if int(j) not in taken and not dup(j) and \
+                            (not pool.is_video[reps[j]] or pool.is_video[reps[path[i]]]):
                         path[i] = int(j)
                         break
         alt_js = [j for j in ranked if j != path[i]][:15]

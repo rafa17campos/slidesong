@@ -9,6 +9,8 @@ gets exactly what the review screen shows. Transitions are chosen from:
   5. Camera direction: pushes follow the outgoing shot's movement.
 User overrides (per boundary) always win.
 """
+import time
+
 import numpy as np
 
 from . import analyze, immich, scores
@@ -161,6 +163,30 @@ def partner_candidates(project, i):
                     "sensitive": suggest.sensitive((have.get(a) or {}).get("tags")), "q": q, "why": hints})
     out.sort(key=lambda x: (not x["burst"], not x["portrait"], x["date"] or ""))
     return out
+
+
+_vec_cache: dict = {}  # asset -> (time, unit vector or None): the plan is rebuilt on every view and edit
+VEC_TTL, VEC_KEEP = 600, 4000
+
+
+def _vectors(ids):
+    """immich.vectors(ids) (same result) remembering each photo's vector for a while, so rebuilding an unchanged
+    plan does not ask the database again."""
+    now = time.time()
+    need = list(dict.fromkeys(a for a in ids if a not in _vec_cache or now - _vec_cache[a][0] >= VEC_TTL))
+    if need:
+        emb = immich.vectors(need)
+        if emb is not None:  # none (no database, none processed yet): ask again next time
+            for a, v in zip(need, emb):
+                _vec_cache[a] = (now, v if float(v @ v) > 0.5 else None)
+            if len(_vec_cache) > VEC_KEEP:
+                for a in sorted(_vec_cache, key=lambda a: _vec_cache[a][0])[:len(_vec_cache) - VEC_KEEP]:
+                    _vec_cache.pop(a, None)
+    rows = [(_vec_cache.get(a) or (0, None))[1] for a in ids]
+    dim = next((len(v) for v in rows if v is not None), None)
+    if dim is None:
+        return None
+    return np.array([v if v is not None and len(v) == dim else np.zeros(dim, np.float32) for v in rows], np.float32)
 
 
 def day_partner(project, s, used):
@@ -501,7 +527,7 @@ def build(project):
     used = {s["asset"] for s in slots}
     local = {h: k for k, h in enumerate(heads)}  # project index of a shot's first slot -> position in `slots`
     burst_ids = sorted({a for s in slots for a in s.get("burst", [])} | used)
-    bemb = immich.vectors(burst_ids)
+    bemb = _vectors(burst_ids)
     bvec = {a: bemb[k] for k, a in enumerate(burst_ids)} if bemb is not None else {}
     partners, pair_from = {}, {}
     chosen = {}
@@ -575,7 +601,7 @@ def build(project):
             sh["caption_auto"] = [a not in own for a in ids]
     secs = slot_sections(project)
     ids = [s["asset"] for s in slots]
-    emb = immich.vectors(ids)
+    emb = _vectors(ids)
     vec = {a: emb[k] for k, a in enumerate(ids)} if emb is not None else {}
     overrides = project.get("transition_overrides") or {}
     conts = []
@@ -602,6 +628,12 @@ def build(project):
             beat = _beat_info(project, a["end"])[3]
             res["beats"] = 0 if o in ("cut", "flash") else max(1, res.get("beats") or 1)
             res["dur"] = 0.0 if o == "cut" else 0.3 if o == "flash" else round(res["beats"] * beat, 3)
+            if o not in ("cut", "flash"):  # the automatic limits too (<= 60 % of the shorter shot), keeping the kind
+                limit = 0.6 * min(a["end"] - a["start"], b["end"] - b["start"])
+                res["beats"] = max(1, min(res["beats"], int(limit / beat)))
+                res["dur"] = round(min(res["beats"] * beat, limit), 3)
+                if o == "whip":
+                    res["dur"] = min(res["dur"], 0.45)
         res["after_slot"] = ia
         boundaries.append(res)
     # boundaries inside a diptych (shown in the UI, not editable)
