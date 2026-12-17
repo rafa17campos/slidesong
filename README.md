@@ -101,6 +101,7 @@ services:
   slidesong:
     command: ["uvicorn", "slidesong.app:app", "--host", "127.0.0.1", "--port", "8096"]
 ```
+Keep port 8096 inside the container: Docker's health check asks `http://127.0.0.1:8096`.
 
 ## Updating
 If you open Slidesong by a domain name, or the GPU worker reaches it by one, and you have never set
