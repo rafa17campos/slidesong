@@ -116,3 +116,12 @@ def test_lively_slots_are_chorus_or_loud_parts_also_without_a_line(monkeypatch):
             {"kind": "intro", "mood": "low"}]
     monkeypatch.setattr(plan, "slot_sections", lambda p: secs)
     assert suggest._lively_slots({"slots": [{}] * 4}) == {1, 2}
+
+
+def test_strict_order_trims_a_clip_for_a_photo_between_the_neighbours():
+    is_video = np.array([i == 5 for i in range(12)])
+    s = np.zeros((3, 12))
+    s[0, 9], s[0, 2] = 4.0, 3.0  # photo 9 fits the first shot better, but it comes after shot 1's photo
+    path = suggest._trim_videos([5, 6, 7], s, is_video, set(), set(), np.arange(12), 1, ordered=[0, 1, 2])
+    assert path[0] == 2
+    assert suggest._trim_videos([5, 6, 7], s, is_video, set(), set(), np.arange(12), 1)[0] == 9  # any order
