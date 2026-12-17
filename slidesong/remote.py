@@ -88,9 +88,36 @@ def _h():
     return {"Authorization": f"Bearer {TOKEN}"}
 
 
+MAX_MISSES = 20  # answers in a row that are not the job (network errors, 5xx, a proxy's page) before giving up
+
+
+def _poll(jid):
+    """(the job, None) or (None, why it is not): WorkerGone when the worker no longer knows the job (it restarted:
+    404) or this client (the token changed: 401), or refuses it otherwise (another 4xx: the job is cancelled
+    first, it may still be running)."""
+    try:
+        r = httpx.get(f"{URL}/jobs/{jid}", headers=_h(), timeout=10)
+    except httpx.HTTPError:
+        return None, f"{NAME} stopped responding"
+    if 400 <= r.status_code < 500 and r.status_code not in (408, 429):
+        if r.status_code not in (401, 404):
+            _cancel(jid)
+        raise WorkerGone(f"{NAME} lost the job: {_detail(r)}")
+    if r.status_code != 200:  # 5xx, 408, 429: a proxy in between, or the worker for a moment
+        return None, f"{NAME} lost the job: {_detail(r)}"
+    try:
+        j = r.json()
+        if isinstance(j, dict) and isinstance(j["state"], str):
+            return j, None
+    except (ValueError, KeyError):
+        pass
+    return None, f"{NAME} answered something that is not a job: {r.text[:200]}"
+
+
 def _wait(jid, progress, out_path=None, limit=None):
     """The job's result once it is done; the job is deleted on the worker however it ends. WorkerGone when the
-    worker stops answering, no longer knows the job, or the job runs WAIT_SLACK s past `limit` (it is cancelled)."""
+    worker stops answering (MAX_MISSES times in a row), no longer knows the job, or the job runs WAIT_SLACK s past
+    `limit`; a job given up on while the worker may still run it is cancelled first."""
     misses = 0
     end = time.monotonic() + (limit or JOB_BASE) + WAIT_SLACK
     try:
@@ -99,21 +126,15 @@ def _wait(jid, progress, out_path=None, limit=None):
             if time.monotonic() > end:
                 _cancel(jid)
                 raise WorkerGone(f"{NAME} took too long")
-            try:
-                r = httpx.get(f"{URL}/jobs/{jid}", headers=_h(), timeout=10)
-            except httpx.HTTPError:
+            j, why = _poll(jid)
+            if j is None:
                 misses += 1
-                if misses > 20:
-                    raise WorkerGone(f"{NAME} stopped responding")
+                if misses > MAX_MISSES:
+                    _cancel(jid)
+                    raise WorkerGone(why)
                 continue
             misses = 0
-            if r.status_code != 200:  # restarted (404), or the token changed (401)
-                raise WorkerGone(f"{NAME} lost the job: {_detail(r)}")
-            try:
-                j = r.json()
-                state = j["state"]
-            except (ValueError, KeyError, TypeError):
-                raise WorkerGone(f"{NAME} answered something that is not a job: {r.text[:200]}")
+            state = j["state"]
             if progress:
                 try:
                     progress(j.get("progress", 0))

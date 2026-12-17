@@ -40,6 +40,59 @@ def test_a_job_the_worker_no_longer_knows_falls_back_here(worker):
     assert ("DELETE", "http://gpu:8097/jobs/j1") in calls
 
 
+def test_a_passing_proxy_error_does_not_abort_the_job(worker, monkeypatch):
+    states, calls = worker
+    states.extend([{"state": "running", "progress": 0.1}, httpx.Response(502, text="Bad Gateway"),
+                   httpx.Response(200, text="<html>maintenance</html>"), {"state": "running", "progress": 0.5},
+                   {"state": "done", "progress": 1.0}])
+    monkeypatch.setattr(httpx, "stream", lambda method, url, **kw: _Result([{"id": "a", "tags": []}]))
+    assert remote.tag([{"id": "a"}]) == [{"id": "a", "tags": []}]
+    assert ("POST", "http://gpu:8097/jobs/j1/cancel") not in calls
+
+
+def test_a_worker_answering_errors_for_good_is_given_up_and_its_job_cancelled(worker):
+    states, calls = worker
+    states.append(httpx.Response(503, json={"detail": "down for a moment"}))
+    with pytest.raises(remote.WorkerGone, match="down for a moment"):
+        remote.tag([{"id": "a"}])
+    assert len([c for c in calls if c[0] == "GET"]) == remote.MAX_MISSES + 1
+    assert ("POST", "http://gpu:8097/jobs/j1/cancel") in calls and calls[-1][0] == "DELETE"
+
+
+def test_a_refused_poll_cancels_the_job_unless_the_worker_does_not_know_it(worker):
+    states, calls = worker
+    states.append(httpx.Response(403, text="Forbidden"))
+    with pytest.raises(remote.WorkerGone, match="lost the job"):
+        remote.tag([{"id": "a"}])
+    assert ("POST", "http://gpu:8097/jobs/j1/cancel") in calls
+    calls.clear()
+    states[:] = [httpx.Response(401, json={"detail": "Unauthorized"})]
+    with pytest.raises(remote.WorkerGone):
+        remote.tag([{"id": "a"}])
+    assert [c for c in calls if c[0] == "GET"] == [("GET", "http://gpu:8097/jobs/j1")]
+    assert ("POST", "http://gpu:8097/jobs/j1/cancel") not in calls
+
+
+class _Result:
+    """httpx.stream standing in for the worker's result."""
+
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
+
+    def raise_for_status(self):
+        pass
+
+    def read(self):
+        import json
+        return json.dumps(self.body).encode()
+
+
 def test_a_failed_job_is_deleted_on_the_worker(worker):
     states, calls = worker
     states.append({"state": "error", "error": "tag.py failed", "progress": 0.2})
