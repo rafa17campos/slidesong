@@ -9,7 +9,7 @@ import type { Analysis, Plan, Project } from "@/api/types";
 import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
 import { locale } from "@/i18n";
-import { photoDate } from "@/lib/format";
+import { fmtUnit, photoDate } from "@/lib/format";
 import { isQualityWarning } from "@/lib/names";
 import { shotBySlot } from "@/lib/storyboard";
 
@@ -96,6 +96,13 @@ function SheetBody({
       ? t("sheet.refShot", { id, project: p.id, n: slot + 1 })
       : t("sheet.ref", { id, project: p.id });
   const size = a?.size ?? (meta ? [meta.w, meta.h] : null);
+  // «Photo of shot 12, 3 May 2024»
+  const alt = [
+    slot != null ? t("sheet.altShot", { n: slot + 1 }) : t("sheet.alt"),
+    photoDate(meta?.date ?? a?.date, { dateStyle: "long" }),
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   const copy = async () => {
     try {
@@ -114,7 +121,7 @@ function SheetBody({
             <VideoPart project={p} plan={plan} id={id} slot={inShot ? slot : null} readOnly={readOnly} />
           ) : (
             <div className="imgwrap">
-              <img src={assetUrl(id, "preview")} alt="" />
+              <img src={assetUrl(id, "preview")} alt={alt} />
               {faces &&
                 a?.faces.map((f, k) => (
                   <div
@@ -142,7 +149,7 @@ function SheetBody({
           {size && (
             <span className="tnum">
               {size[0]} × {size[1]} · {size[0] >= size[1] ? t("sheet.landscape") : t("sheet.portrait")}
-              {video && meta?.duration ? ` · ${Math.round(meta.duration)} s` : ""}
+              {video && meta?.duration ? ` · ${fmtUnit(Math.round(meta.duration), "seconds")}` : ""}
             </span>
           )}
           <span className="spacer" />
@@ -280,7 +287,7 @@ function SheetBody({
                     <div key={k} className="face card-sunken">
                       <b>{f.name ?? t("sheet.data.noName")}</b>
                       <div className="facts">
-                        <span>😁 {Math.round((f.smile ?? 0) * 100)} %</span>
+                        <span>😁 {fmtUnit(Math.round((f.smile ?? 0) * 100), "percent")}</span>
                         <span>
                           👁️ {(f.eyes_open ?? 1) < 0.25 ? t("sheet.gpu.eyesClosed") : t("sheet.gpu.eyesOpen")}
                         </span>

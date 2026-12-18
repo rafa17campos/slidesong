@@ -19,7 +19,8 @@ LOCAL_NAME = config.env("LOCAL_NAME", "this server")  # shown in the UI when a j
 
 
 def run_job(pid, name, fn):
-    with store.glock:
+    # under the project's lock too: a check made under it (deleting, a new song) holds until it is done
+    with store.lock(pid), store.glock:
         if pid in store.running:
             raise HTTPException(409, tr("A job is already running: {job}", job=i18n.JOB_NAME.get(store.running[pid], store.running[pid])))
         store.running[pid] = name
@@ -47,18 +48,24 @@ def run_job(pid, name, fn):
             raise remote.Cancelled()
     progress.check = check
 
-    def target():
-        set_job(state="running", progress=0, error=None, where=None, remote=None, waiting=False, started=clock.now())
+    def ended(**kw):
         try:
+            set_job(**kw)
+        except Exception as e:  # the project went away (deleted): nothing to tell
+            print("job state not saved:", e)
+
+    def target():
+        try:  # whatever fails, even the first write, the project is free again afterwards
+            set_job(state="running", progress=0, error=None, where=None, remote=None, waiting=False, started=clock.now())
             fn(progress)
             if stop.is_set():
                 raise remote.Cancelled()
             set_job(state="done", progress=1, finished=clock.now())
         except remote.Cancelled:
-            set_job(state="cancelled", error=None, finished=clock.now())
+            ended(state="cancelled", error=None, finished=clock.now())
         except Exception as e:
             traceback.print_exc()
-            set_job(state="error", error=str(e))
+            ended(state="error", error=str(e))
         finally:
             with store.glock:
                 store.running.pop(pid, None)
@@ -102,16 +109,13 @@ def job_analyze(pid):
         def f(p):
             p["song"].update(duration=dur, tempo=tempo, beats=bt, words=words, features=feats)
             p["lines"] = al
-            p["transition_overrides"] = {}
             new = analyze.plan_slots(dur, bt, al, p.get("pace", "normal"))
-            # keep the photos (and pins) already chosen, also those of before a new MP3 was uploaded
-            analyze.carry_over(p.get("slots") or p.get("slots_kept") or [], new)
+            # keep the photos (and pins) already chosen, with their choices, also those of before a new MP3
+            planning.reslot(p, p.get("slots") or p.get("slots_kept") or [], new)
             p.pop("slots_kept", None)
-            p["slots"] = new
-            if p.get("source") == "own":
-                own.spread(p)
-        store.update(pid, f)
-        history.clear(store.PROJECTS / pid)  # older shots do not fit the new analysis
+        with store.lock(pid):
+            store.update(pid, f)
+            history.clear(store.PROJECTS / pid)  # older shots do not fit the new analysis
     return fn
 
 
@@ -133,14 +137,19 @@ def score_missing(asset_ids, progress=None):
     items = [{"id": a, **({"faces": [{"box": f["box"], "name": f.get("person") or "", "person_id": f.get("person_id")}
                                      for f in immich._faces_cache[a]]} if a in immich._faces_cache else {})}
              for a in todo]
+    if not w.get("own_immich"):  # it cannot look them up (or is too old to say): asked again next time
+        items = [it for it in items if "faces" in it]
     done = 0
     for k in range(0, len(items), 500):
         chunk = items[k:k + 500]
         try:
             recs = remote.score(chunk, lambda x: progress and progress((k + x * len(chunk)) / len(items)))
-        except remote.WorkerGone as e:
+        except (remote.WorkerGone, remote.JobFailed) as e:  # the suggestion goes on without these scores
             print("scorer:", e)
             break
+        # a record of a photo whose faces were not known would say it has none, and be kept for good
+        sent = {it["id"] for it in chunk if "faces" in it}
+        recs = [r for r in recs if isinstance(r, dict) and ("faces" in r or r.get("id") in sent)]
         scores.put(recs)
         done += len(recs)
     tag_missing(asset_ids, progress)
@@ -156,7 +165,7 @@ def tag_missing(asset_ids, progress=None):
         chunk = [{"id": a} for a in todo[k:k + 500]]
         try:
             scores.add_tags(remote.tag(chunk, lambda x: progress and progress((k + x * len(chunk)) / len(todo))))
-        except remote.WorkerGone as e:
+        except (remote.WorkerGone, remote.JobFailed) as e:
             print("tagger:", e)
             break
     return len(todo)
@@ -309,7 +318,7 @@ def worker_takes(health, images):
 
 def job_render(pid, quality):
     def fn(progress):
-        p = planning.ensure_plan(pid)
+        p = planning.ensure_plan(pid)  # the shots its plan was built from (stored only if they did not change)
         rev = p.get("edit_rev", 0)  # the edits this video includes
         vhash = planning.video_hash(p)
         d = store.PROJECTS / pid

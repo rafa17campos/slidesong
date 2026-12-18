@@ -118,6 +118,8 @@ TEXTS: dict[str, str] = {
     "A video can't be the second photo": "La segunda foto no puede ser un vídeo",
     "That photo is already in another shot": "Esa foto ya está en otro plano",
     "The photo of that shot had already changed": "La foto de ese plano ya había cambiado",
+    "The photos of those shots had already changed": "Las fotos de esos planos ya habían cambiado",
+    "A backup is being made: wait until it is ready": "Se está haciendo una copia: espera a que esté lista",
     "Invalid transition": "Transición no válida",
     "That shot doesn't exist": "Ese plano no existe",
     "Invalid movement": "Movimiento no válido",
@@ -143,6 +145,12 @@ TEXTS: dict[str, str] = {
     "waiting for {worker}": "esperando a {worker}",
     "{worker} stopped responding": "{worker} dejó de responder",
     "{worker} refused the job: {detail}": "{worker} rechazó el trabajo: {detail}",
+    "{worker} took too long": "{worker} tardó demasiado",
+    "{worker} lost the job: {detail}": "{worker} perdió el trabajo: {detail}",
+    "{worker} answered something that is not a job: {detail}":
+        "{worker} respondió algo que no es un trabajo: {detail}",
+    "{worker} did not give the result: {detail}": "{worker} no entregó el resultado: {detail}",
+    "{worker} did not answer: {detail}": "{worker} no respondió: {detail}",
     "{worker}: {detail}": "{worker}: {detail}",
     "this server": "este servidor",
     "GPU computer": "el PC de la GPU",
@@ -160,10 +168,15 @@ TEXTS: dict[str, str] = {
     "There are fewer photos ({n}) than shots ({m}); widen the dates or people":
         "Hay menos fotos ({n}) que planos ({m}); amplía fechas o personas",
     "No photos with those filters": "No hay fotos con esos filtros",
+    "Every photo with those filters is excluded; bring some back or widen the dates or people":
+        "Todas las fotos con esos filtros están descartadas; recupera alguna o amplía fechas o personas",
     "the worker is busy with another job": "el worker está ocupado con otro trabajo",
     "{script} failed: {detail}": "{script} falló: {detail}",
     "scorer not installed on this worker": "scorer no instalado en este worker",
     "tagger not installed on this worker": "tagger no instalado en este worker",
+    "stopped after {n} min, the most this job may take": "parado a los {n} min, lo máximo que puede durar este trabajo",
+    "{worker}: stopped after {n} min, the most this job may take":
+        "{worker}: parado a los {n} min, lo máximo que puede durar este trabajo",
     # undo labels
     "suggest the photos": "sugerir las fotos",
     "change {what}": "cambiar {what}",

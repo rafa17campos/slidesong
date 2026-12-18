@@ -5,6 +5,7 @@ import { Trans, useTranslation } from "react-i18next";
 
 import { useCancelJob } from "@/api/queries";
 import type { Project } from "@/api/types";
+import { fmtUnit } from "@/lib/format";
 import { currentJob, fmtClock, fmtLeft, jobLabel, jobTiming, noticeKey } from "@/lib/jobs";
 
 const DISMISSED = "slidesong:dismissed-errors";
@@ -75,7 +76,8 @@ export function JobBar({ project: p }: { project: Project }) {
             <i style={{ width: `${Math.round(cur.job.progress * 100)}%` }} />
           </div>
           <span className="nums">
-            <span className="pct">{Math.round(cur.job.progress * 100)} %</span> <Timing project={p} />
+            <span className="pct">{fmtUnit(Math.round(cur.job.progress * 100), "percent")}</span>{" "}
+            <Timing project={p} />
           </span>
           <button
             type="button"

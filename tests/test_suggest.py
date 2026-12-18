@@ -31,6 +31,31 @@ def test_align_is_monotonic_and_respects_locks():
     assert path == sorted(path) and len(set(path)) == 6 and path[2] == 30
 
 
+def test_align_honours_pins_out_of_time_order():
+    for seed in range(20):
+        rng = np.random.default_rng(seed)
+        score = rng.normal(size=(6, 40))
+        day = np.sort(rng.integers(0, 15, 40))
+        path = suggest._align(score, {1: 30, 4: 5}, day)
+        assert path[1] == 30 and path[4] == 5 and len(set(path)) == 6
+        rest = [path[i] for i in range(6) if i != 4]  # the stray pin only bends the order where it is
+        assert rest == sorted(rest)
+
+
+def test_align_pin_without_room_around_it():
+    score = np.random.default_rng(3).normal(size=(6, 6))
+    day = np.arange(6)
+    assert suggest._align(score, {0: 5}, day) == [5, 0, 1, 2, 3, 4]
+    path = suggest._align(score, {0: 3, 5: 2}, day)
+    assert path[0] == 3 and path[5] == 2 and sorted(path) == list(range(6))
+
+
+def test_collapse_bursts_with_every_photo_excluded():
+    import pytest
+    with pytest.raises(RuntimeError, match="excluded"):
+        suggest._collapse_bursts([], [], None, np.zeros(0))
+
+
 def test_refine_flexible_stays_within_tolerance():
     rng = np.random.default_rng(2)
     score = rng.normal(size=(5, 60))

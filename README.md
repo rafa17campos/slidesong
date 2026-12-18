@@ -91,8 +91,9 @@ Two things keep other web sites from using it through your browser:
   `SLIDESONG_ALLOWED_HOSTS`**. Then only the listed ones work, so list every name and address in use: `localhost`,
   LAN addresses and the one in the worker's `SLIDESONG_IMAGES_URL` too. `*` answers to any name, without this
   protection against DNS rebinding.
-- **Changes are only accepted from its own page.** Scripts such as `curl` are not affected. A reverse proxy on plain
-  http must pass on the `Host` header with its port (in nginx, `proxy_set_header Host $http_host;`).
+- **Changes are only accepted from its own page**, and so are backups and the reads that cost a lot. Scripts such as
+  `curl` are not affected. A reverse proxy on plain http must pass on the `Host` header with its port (in nginx,
+  `proxy_set_header Host $http_host;`).
 
 It listens on every interface: behind a proxy on the same machine, firewall the port or make it listen on the machine
 only, with a `docker-compose.override.yml`:
@@ -101,6 +102,7 @@ services:
   slidesong:
     command: ["uvicorn", "slidesong.app:app", "--host", "127.0.0.1", "--port", "8096"]
 ```
+Keep port 8096 inside the container: Docker's health check asks `http://127.0.0.1:8096`.
 
 ## Updating
 If you open Slidesong by a domain name, or the GPU worker reaches it by one, and you have never set
@@ -136,8 +138,17 @@ first jobs download several gigabytes of models.
    jobs run locally; if it is busy, they wait for it (up to 15 minutes). The photo analysis waits for it. One job at
    a time. Firewall its port (8097) so only its clients reach it.
 
+Every job has a generous time limit (30 minutes plus a share per photo or per second of song, never over 24 hours):
+past it the worker stops the job, which ends in an error; a job stuck past it has its processes (ffmpeg, the
+analysers) killed 2 minutes later, and Slidesong gives up on it 10 minutes later (it then does the work itself, as
+when the worker is off; it also does after a run of errors from the worker, cancelling the job there first). A job
+is only seen by the client that started it, its files are deleted once its result is downloaded, and those left
+behind when the worker stops are deleted when it starts again.
+
 The scorer and the tagger are replaceable: any program that keeps the contract in
-[docs/analysers.md](docs/analysers.md) works (`SCORER_DIR`, `TAGGER_DIR`). The worker can serve other apps too,
+[docs/analysers.md](docs/analysers.md) works (`SCORER_DIR`, `TAGGER_DIR`); it gets the Immich key or the token in
+its environment (`ANALYSER_IMMICH_KEY`, `ANALYSER_TOKEN`), never in its input file when its `analyser.json` says
+`"credentials": "env"` (an older one still finds them there, for one release). The worker can serve other apps too,
 each with its own token (`WORKER_TOKENS`): with its own Immich key, a client
 only sends asset ids to `/score` and `/tag` and polls `/jobs/{id}`. A client that can wait may ask for
 `video_mode=deep`: videos are then analysed on frames of their own, not only on Immich's preview (see
@@ -186,8 +197,10 @@ With the lyrics model, songs in other languages work too, without the word lists
 ## Backups
 «Backup» (home page, or a project's ⋯ menu) downloads a zip laid out like the data folder: each project's
 `project.json`, undo history and song (and, if asked, the videos made), plus what was learned, the levels set by
-hand and the photo analysis for a whole backup. Photos stay in Immich. `backup-manifest.json` lists every file with its SHA-256
+hand and the photo analysis for a whole backup (one backup at a time). Photos stay in Immich. `backup-manifest.json` lists every file with its SHA-256
 (`python -c "from pathlib import Path; from slidesong import backup; print(backup.verify(Path('backup.zip')))"`).
+From a script it is a POST: `curl -X POST -o backup.zip 'http://slidesong:8096/api/backup?videos=true'` (`?project=<id>`
+for one project).
 To restore: stop Slidesong, unzip over the data folder (`unzip -o backup.zip -d data`), start it again. Projects
 from an older Slidesong are brought up to date when it starts; one saved by a newer Slidesong only opens there.
 
@@ -195,7 +208,8 @@ from an older Slidesong are brought up to date when it starts; one saved by a ne
 - Server: `uv sync`, then `set -a; . ./secrets.env; set +a; uv run uvicorn slidesong.app:app --port 8096 --reload`.
 - Interface: `cd frontend && npm install && npm run dev` (port 5196, proxies `/api` to 8096). To have the server
   serve it instead, `npm run build` and start the server with `SLIDESONG_WEB=frontend/dist`.
-- Checks, the ones CI runs: `uv run pytest` (no Immich needed); in `frontend/`, `npm run typecheck`, `npm run lint`,
+- Checks, the ones CI runs: `uv run pytest` (no Immich needed), `uvx ruff@0.14 check .` and `uv lock --check` (also
+  with `--project scorer` and `--project tagger`); in `frontend/`, `npm run typecheck`, `npm run lint`,
   `npm run format:check`, `npm test` and `npm run build`.
 - Code, comments and commits in English; every text people see goes through the translations (`frontend/src/i18n`,
   `slidesong/i18n.py` with `slidesong/languages/`).

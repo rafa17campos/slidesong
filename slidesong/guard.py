@@ -1,13 +1,15 @@
 """Slidesong has no login: these keep other web sites from using it through the browser of someone who can reach it.
 
 - SameOrigin: a change is only accepted from Slidesong's own page (a form or a script on another site could
-  otherwise create or alter things here).
+  otherwise create or alter things here, or have a backup made); so are the reads that cost a lot or write
+  (COSTLY_GETS).
 - LocalNames: without SLIDESONG_ALLOWED_HOSTS, only names that a stranger's site cannot point at this server are
   answered to (DNS rebinding, which would let it read the photos as if it were Slidesong's page).
 
 Programs that are not browsers (curl, scripts) send no Origin and are not affected by the first.
 """
 import ipaddress
+import re
 from urllib.parse import urlsplit
 
 from starlette.responses import JSONResponse, PlainTextResponse
@@ -18,6 +20,10 @@ from .i18n import tr
 # no one can register these on the internet: they only mean something inside a home network or a VPN
 LOCAL_SUFFIXES = (".localhost", ".local", ".lan", ".home", ".home.arpa", ".internal", ".ts.net")
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+# reads that cost a lot or write something (the plan, a burst looked up, a shot's second photos searched for, what
+# the photo analysis lacks, which queues it): from our page only too, or an <img> on any site could have them made.
+# A backup is a POST: an <img> with no Referer would pass here, a POST from another site always says where it is from
+COSTLY_GETS = re.compile(r"/api/projects/[^/]+/(plan|coverage|slots/[^/]+/(burst|partners))")
 
 
 def _headers(scope) -> dict[str, str]:
@@ -41,12 +47,13 @@ def local_name(name: str) -> bool:
         return bool(name) and ("." not in name or name.endswith(LOCAL_SUFFIXES))
 
 
-def same_origin(headers: dict[str, str]) -> bool:
-    """Whether a request that changes something comes from our own page, or from no page at all."""
+def same_origin(headers: dict[str, str], referer=False) -> bool:
+    """Whether a request that changes something comes from our own page, or from no page at all. `referer`: a GET
+    (an <img> or a link elsewhere sends no Origin, only where it comes from)."""
     site = headers.get("sec-fetch-site")  # what the browser says, whatever a proxy does to the other headers
     if site:
         return site in ("same-origin", "none")
-    origin = headers.get("origin")  # sent without the above over plain http
+    origin = headers.get("origin") or (referer and headers.get("referer"))  # sent without the above over plain http
     if not origin:
         return True
     o = urlsplit(origin)
@@ -65,7 +72,9 @@ class SameOrigin:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["method"] not in SAFE_METHODS and not same_origin(_headers(scope)):
+        if scope["type"] == "http" and (
+                scope["method"] not in SAFE_METHODS and not same_origin(_headers(scope))
+                or COSTLY_GETS.fullmatch(scope.get("path") or "") and not same_origin(_headers(scope), referer=True)):
             why = tr("Request refused: it does not come from Slidesong's own page. Behind a proxy, the proxy must "
                      "pass on the Host header.")
             await JSONResponse({"detail": why}, status_code=403)(scope, receive, send)

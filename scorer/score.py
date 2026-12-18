@@ -2,13 +2,15 @@
 
     python score.py input.json output.jsonl
 
-input.json: {"immich_url", "immich_key"} or {"images_url": "http://slidesong-host:8096", "token"}, "items": [{"id": uuid, "faces": [{"box": [x1,y1,x2,y2], "name": str, "person_id": uuid|null}]}]}
+input.json: {"immich_url"} or {"images_url": "http://slidesong-host:8096"}, "items": [{"id": uuid, "faces": [{"box": [x1,y1,x2,y2], "name": str, "person_id": uuid|null}]}]}
             an item with "image" (a local file: a frame of a video, without faces) is read from it instead of fetched
+environment: ANALYSER_IMMICH_KEY (with immich_url) or ANALYSER_TOKEN (with images_url)
 output.jsonl: one JSON per photo as soon as it is done (the worker reads the line count for progress):
   aesthetic   aesthetic-predictor v2.5 (SigLIP), roughly 1..10
   sharp       Laplacian variance of the whole photo (log10), higher = sharper
   bright      mean luminance 0..1; clip_hi / clip_lo = fraction of blown / crushed pixels
   faces[]     per Immich face: smile 0..1, eyes_open 0..1, frontal (bool), yaw/pitch (deg), sharp (log10), found,
+              (no faces[] at all when the item came without "faces": unknown, not none)
               focus: sharpness of the face itself (eyes/nose/mouth, same scale for every face); below ~1.8 the face
               looks soft. Only for faces at least 100 px wide (smaller ones always look soft). The older "sharp"
               includes the background around the face, so a sharp textured wall made a blurry face look sharp.
@@ -20,9 +22,11 @@ output.jsonl: one JSON per photo as soon as it is done (the worker reads the lin
               out when the input face did not say (an older client that sends faces without it) or sent
               something that is not a UUID.
 """
+import hashlib
 import io
 import json
 import math
+import os
 import sys
 import threading
 import urllib.request
@@ -42,7 +46,8 @@ pillow_heif.register_heif_opener()
 HERE = Path(__file__).resolve().parent
 LANDMARKER = HERE / "face_landmarker.task"
 LANDMARKER_URL = ("https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/"
-                  "float16/latest/face_landmarker.task")
+                  "float16/1/face_landmarker.task")
+LANDMARKER_SHA256 = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
 BATCH = 16
 VERSION = 4  # 4: faces[].person_id
 ORIGINAL_BELOW = 200
@@ -57,9 +62,25 @@ def load_aesthetic():
     return model.to(dtype).to(dev).eval(), prep, dtype, dev
 
 
+def download_checked(url, dest, sha256):
+    """Download to a temporary file next to `dest`, and only a file with the expected SHA-256 becomes `dest`."""
+    tmp = dest.with_name(dest.name + ".part")
+    try:
+        h = hashlib.sha256()
+        with urllib.request.urlopen(url, timeout=120) as r, open(tmp, "wb") as f:
+            while chunk := r.read(1 << 20):
+                h.update(chunk)
+                f.write(chunk)
+        if h.hexdigest() != sha256:
+            raise RuntimeError(f"{url} is not the file expected (SHA-256 {h.hexdigest()})")
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def load_landmarker():
     if not LANDMARKER.exists():
-        urllib.request.urlretrieve(LANDMARKER_URL, LANDMARKER)
+        download_checked(LANDMARKER_URL, LANDMARKER, LANDMARKER_SHA256)
     from mediapipe.tasks import python as mpt
     from mediapipe.tasks.python import vision
     opts = vision.FaceLandmarkerOptions(base_options=mpt.BaseOptions(model_asset_path=str(LANDMARKER)),
@@ -141,12 +162,13 @@ def face_entry(scores, face, focus):
 
 def _image_source(job):
     """(preview URL template, original URL template, client), templates with {id}: Immich itself when the worker
-    has a key, else the Slidesong app (which goes to Immich for it)."""
+    has a key, else the Slidesong app (which goes to Immich for it). The key or token comes in the environment."""
     if job.get("immich_url"):
+        key = os.environ.get("ANALYSER_IMMICH_KEY") or job.get("immich_key", "")
         base = job["immich_url"].rstrip("/") + "/api/assets/{id}"
         return (base + "/thumbnail?size=preview", base + "/original",
-                httpx.Client(timeout=120, headers={"x-api-key": job["immich_key"]}))
-    token = job.get("token", "")
+                httpx.Client(timeout=120, headers={"x-api-key": key}))
+    token = os.environ.get("ANALYSER_TOKEN") or job.get("token", "")
     base = job["images_url"].rstrip("/") + "/api/assets/{id}"
     return (base + "/preview", base + "/original",
             httpx.Client(timeout=120, headers={"Authorization": f"Bearer {token}"} if token else {}))
@@ -264,8 +286,9 @@ def main(inp, outp):
                 gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
                 rec = {"id": it["id"], "v": VERSION, "aesthetic": round(float(a), 3), "sharp": lap_sharp(gray),
                        "bright": round(float(gray.mean() / 255), 3),
-                       "clip_hi": round(float((gray > 250).mean()), 4), "clip_lo": round(float((gray < 5).mean()), 4),
-                       "faces": [face(i, f) for i, f in enumerate(it.get("faces", []))]}
+                       "clip_hi": round(float((gray > 250).mean()), 4), "clip_lo": round(float((gray < 5).mean()), 4)}
+                if "faces" in it:  # else unknown: no faces would say the photo has none
+                    rec["faces"] = [face(i, f) for i, f in enumerate(it["faces"])]
                 with lock:
                     fo.write(json.dumps(rec, ensure_ascii=False) + "\n")
                     fo.flush()

@@ -5,7 +5,6 @@ per song (cents), cached in the project.
 Uses ANTHROPIC_API_KEY (or any credential the Anthropic SDK resolves). Without it, or if the call fails, the
 local translator fills in the English and the visual description is just that translation.
 """
-import os
 
 from pydantic import BaseModel
 

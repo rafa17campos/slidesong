@@ -126,7 +126,7 @@ def test_copied_and_backed_up_with_the_project(project, tmp_path):
     aid = upload(c, pid, "red")["images"][0]
     new = c.post(f"/api/projects/{pid}/duplicate", json={"title": "Copy"}).json()["id"]
     assert (store.PROJECTS / new / "images" / f"{aid}.jpg").exists()
-    names = zipfile.ZipFile(io.BytesIO(c.get(f"/api/backup?project={pid}").content)).namelist()
+    names = zipfile.ZipFile(io.BytesIO(c.post(f"/api/backup?project={pid}").content)).namelist()
     assert f"projects/{pid}/images/{aid}.jpg" in names
 
 

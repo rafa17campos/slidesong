@@ -11,12 +11,14 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { assetUrl } from "@/api/client";
 import type { Project, Shot } from "@/api/types";
 import { useToast } from "@/components/ui/Toast";
+import { usePendingEdit } from "@/hooks/usePendingEdits";
+import { fmtUnit } from "@/lib/format";
 import { lookName, lookLabel, lookOptions, pairFrom } from "@/lib/names";
 import { moveState, type Group } from "@/lib/storyboard";
 
@@ -78,7 +80,7 @@ export function CameraSection({
     );
 
   const mv = moveState(shot);
-  const summary = `${lookLabel(shot)}${["polaroid", "polaroid_pair", "diptych"].includes(shot.kind) ? "" : ` · ${mv.value} %`}`;
+  const summary = `${lookLabel(shot)}${["polaroid", "polaroid_pair", "diptych"].includes(shot.kind) ? "" : ` · ${fmtUnit(mv.value, "percent")}`}`;
   const prints = shot.kind === "polaroid" ? [asset] : shot.kind === "polaroid_pair" ? [asset, shot.pair] : [];
   return (
     <Section
@@ -173,7 +175,12 @@ export function CameraSection({
         <MoveSlider
           key={first}
           shot={shot}
-          onCommit={(factor) => act.move.mutate({ slot: first, factor }, { onError: fail })}
+          onCommit={(factor) =>
+            act.move.mutateAsync({ slot: first, factor }).catch((e: Error) => {
+              fail(e);
+              throw e;
+            })
+          }
         />
       )}
       <Chooser
@@ -230,7 +237,22 @@ function CaptionField({
   );
 }
 
-function MoveSlider({ shot, onCommit }: { shot: Shot; onCommit: (f: number | null) => void }) {
+/** How long after the last arrow key the slider saves. */
+export const KEY_SAVE_MS = 400;
+/** the keys that move a range */
+const MOVE_KEYS = new Set([
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+]);
+const quiet = (p: Promise<unknown> | undefined) => void p?.catch(() => {}); // onCommit shows the error
+
+function MoveSlider({ shot, onCommit }: { shot: Shot; onCommit: (f: number | null) => Promise<unknown> }) {
   const { t } = useTranslation("storyboard");
   const st = moveState(shot);
   const [v, setV] = useState(st.value);
@@ -244,7 +266,38 @@ function MoveSlider({ shot, onCommit }: { shot: Shot; onCommit: (f: number | nul
   const track = `linear-gradient(90deg, var(--color-zone-ok) 0 ${pos(st.yellow)}, var(--color-zone-warn) ${pos(st.yellow)} ${pos(st.red)}, var(--color-zone-bad) ${pos(st.red)} 100%)`;
   const zone = v > st.red ? "red" : v > st.yellow ? "yellow" : "green";
   // read the control itself: the state may not have caught up yet when the key or pointer is released
-  const commit = (x: number) => x !== st.value && onCommit(x / 100);
+  // the save on its way: undo waits for its answer
+  const inflight = useRef<Promise<unknown> | null>(null);
+  const commit = (x: number) => {
+    if (x === st.value) return undefined;
+    const sent = onCommit(x / 100);
+    inflight.current = sent;
+    const done = () => {
+      if (inflight.current === sent) inflight.current = null;
+    };
+    sent.then(done, done);
+    return sent;
+  };
+  // keys: one save after the last press, not one per press (each a request and an undo step)
+  const pending = useRef<{ timer: number; value: number } | null>(null);
+  const later = (x: number) => {
+    if (pending.current) clearTimeout(pending.current.timer);
+    pending.current = { value: x, timer: window.setTimeout(() => quiet(now()), KEY_SAVE_MS) };
+  };
+  const now = (x?: number) => {
+    const value = x ?? pending.current?.value;
+    if (pending.current) clearTimeout(pending.current.timer);
+    pending.current = null;
+    return value != null ? commit(value) : undefined;
+  };
+  // undo / redo right after the keys (Ctrl+Z, the menu): the last value is saved first
+  usePendingEdit(() => now() ?? inflight.current ?? undefined);
+  // leaving the shot (or the editor) right after the keys: the last value is still saved
+  const flush = useRef(now);
+  useEffect(() => {
+    flush.current = now;
+  });
+  useEffect(() => () => quiet(flush.current()), []);
   return (
     <div className="field">
       <div className="row">
@@ -253,7 +306,7 @@ function MoveSlider({ shot, onCommit }: { shot: Shot; onCommit: (f: number | nul
         {st.auto ? (
           <span className="badge">{t("move.auto")}</span>
         ) : (
-          <button type="button" className="btn xs ghost" onClick={() => onCommit(null)}>
+          <button type="button" className="btn xs ghost" onClick={() => quiet(onCommit(null))}>
             <RotateCcw className="ico ico-sm" aria-hidden /> {t("move.auto")}
           </button>
         )}
@@ -268,17 +321,22 @@ function MoveSlider({ shot, onCommit }: { shot: Shot; onCommit: (f: number | nul
           value={v}
           style={{ ["--track" as string]: track }}
           aria-label={t("move.label")}
-          aria-valuetext={`${v} %`}
+          aria-valuetext={fmtUnit(v, "percent")}
           onChange={(e) => setV(+e.target.value)}
-          onPointerUp={(e) => commit(+e.currentTarget.value)}
-          onKeyUp={(e) => commit(+e.currentTarget.value)}
+          onPointerUp={(e) => quiet(now(+e.currentTarget.value))}
+          // Ctrl+Z and the like: the value goes in first
+          onKeyDown={(e) => (e.ctrlKey || e.metaKey) && quiet(now())}
+          onKeyUp={(e) => MOVE_KEYS.has(e.key) && later(+e.currentTarget.value)}
+          onBlur={() => quiet(now())}
         />
-        <span className="mv-val">{v} %</span>
+        <span className="mv-val">{fmtUnit(v, "percent")}</span>
       </div>
       <div className="mv-scale" style={{ position: "relative", height: 14, marginRight: 58 }}>
         <span style={{ position: "absolute", left: 0 }}>{t("move.still")}</span>
-        <span style={{ position: "absolute", left: "66.6%", transform: "translateX(-50%)" }}>100 %</span>
-        <span style={{ position: "absolute", right: 0 }}>150 %</span>
+        <span style={{ position: "absolute", left: "66.6%", transform: "translateX(-50%)" }}>
+          {fmtUnit(100, "percent")}
+        </span>
+        <span style={{ position: "absolute", right: 0 }}>{fmtUnit(150, "percent")}</span>
       </div>
       {zone === "red" ? (
         <span className="zone danger-text">

@@ -34,7 +34,7 @@ def test_records_are_used_as_this_apps_own(service):
     answer(body={"items": {"a": rec(5.0, ["dog"]), "b": rec(4.0, ["lawn"])}, "missing": [], "queued": 0})
     assert insights.pull(["a", "b"]) == 0
     url, kw = calls[0]
-    assert url == "http://library/api/gallery/insights/lookup" and kw["timeout"] == 2.0
+    assert url == "http://library/api/gallery/insights/lookup" and 1.5 < kw["timeout"] <= 2.0
     assert kw["headers"] == {"Authorization": "Bearer lib_t"}
     assert kw["json"] == {"assetIds": ["a", "b"]}
     assert scores.get(["a", "b"])["a"]["tags"] == ["dog"]
@@ -53,6 +53,22 @@ def test_photos_already_analysed_here_are_not_asked(service):
     answer(body={"items": {}, "missing": ["b"], "queued": 1})
     insights.pull(["a", "b"])
     assert calls[0][1]["json"]["assetIds"] == ["b"]
+
+
+def test_the_two_seconds_are_for_all_the_chunks(service, monkeypatch, capsys):
+    answer, calls = service
+    answer(body={"items": {}, "missing": [], "queued": 0})
+    clock = [100.0]
+    monkeypatch.setattr(insights.time, "monotonic", lambda: clock[0])
+    real = httpx.post
+
+    def slow(url, **kw):  # each chunk takes 1.5 s
+        clock[0] += 1.5
+        return real(url, **kw)
+    monkeypatch.setattr(httpx, "post", slow)
+    assert insights.pull([f"id{k}" for k in range(9000)]) is None
+    assert [c[1]["timeout"] for c in calls] == [2.0, 0.5]  # the third chunk is not even asked
+    assert "TimeoutException" in capsys.readouterr().out
 
 
 def test_big_requests_go_in_chunks(service):

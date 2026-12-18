@@ -298,3 +298,136 @@ def test_layout_starts_a_clip_around_its_best_frame(monkeypatch):
     assert plan.layout(slots, [{**clip, "best_at": 59}])[0]["clip_start"] == 56.0
     slots[0]["clip_start"] = 10.0  # the user's choice wins
     assert plan.layout(slots, [{**clip, "best_at": 41}])[0]["clip_start"] == 10.0
+
+
+def test_a_video_that_cannot_be_downloaded_leaves_no_temp_file(monkeypatch, tmp_path):
+    import tempfile
+
+    import pytest
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(render.immich, "video_to_file", lambda aid, path: False)
+    with pytest.raises(RuntimeError):
+        render.VideoClip("v", 64, 36, 1.78, 0.0, 0.0, 0.0, 2.0)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_render_clips_closes_a_clip_when_it_fails(monkeypatch, tmp_path):
+    import pytest
+    closed = []
+
+    class Clip:
+        def __init__(self, *a):
+            pass
+
+        def frame_at(self, t):
+            raise RuntimeError("cancelled")
+
+        def close(self):
+            closed.append(True)
+    monkeypatch.setattr(render, "VideoClip", Clip)
+    shot = {"kind": "video", "slots": [0], "start": 0.0, "end": 2.0, "clip_start": 0.0}
+    project = {"slots": [{"asset": "v", "start": 0.0, "end": 2.0}], "song": {"duration": 2.0},
+               "plan": {"shots": [shot], "boundaries": []}}
+    with pytest.raises(RuntimeError, match="cancelled"):
+        render.render_clips(project, {}, tmp_path, size=(64, 36))
+    assert closed == [True]
+
+
+def test_a_photo_from_its_preview_is_measured_against_the_preview(monkeypatch):
+    import io
+
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (1440, 960), "gray").save(buf, "JPEG")
+    monkeypatch.setattr(render.immich, "fetch", lambda aid, kind: (buf.getvalue(), "image/jpeg") if kind == "preview" else None)
+    ph = render.Photo("p", {"aspect": 1.5, "w": 6000, "h": 4000}, True)
+    img = ph.image(1440)
+    assert render._src_k(ph, img) == 1.0  # not 6000 / 1440: the original was never read
+
+
+def _plain_build(monkeypatch, vectors=lambda ids: None):
+    from slidesong import immich
+    monkeypatch.setattr(immich, "asset_meta", lambda ids, people=None: {a: {"faces": [], "w": 1600, "h": 900} for a in ids})
+    monkeypatch.setattr(immich, "vectors", vectors)
+    monkeypatch.setattr(immich, "_info_one", lambda a: {})
+    monkeypatch.setattr(plan, "aspect_of", lambda a, m: m.setdefault("aspect", 1.6))
+    monkeypatch.setattr(plan, "_vec_cache", {})
+
+
+def test_a_transition_chosen_by_hand_keeps_to_the_short_shot(monkeypatch):
+    _plain_build(monkeypatch)
+    slots = [{"asset": f"a{k}", "start": 1.0 * k, "end": 1.0 * k + 1} for k in range(3)]
+    song = {"tempo": 60}  # 1 s beats: a whole beat would be all of the 1 s shot
+    pl = plan.build({"slots": slots, "lines": [], "song": song, "transition_overrides": {"0": "fade", "1": "push"}})
+    for b in pl["boundaries"]:
+        assert b["override"] and b["kind"] in ("fade", "push") and 0 < b["dur"] <= 0.6
+        assert b["beats"] == 0  # less than one beat, as its length says
+
+
+def test_transition_lengths_fit_the_shots():
+    assert plan._fit("fade", 2, 0.5, 4.0) == (2, 1.0)
+    assert plan._fit("fade", 4, 0.5, 2.0) == (2, 1.0)  # 60 % of 2 s: two beats
+    assert plan._fit("fade", 1, 1.0, 1.0) == (0, 0.0)  # not even a beat: the automatic cuts
+    assert plan._fit("fade", 1, 1.0, 1.0, keep=True) == (0, 0.6)  # the user's pick stays, shorter than a beat
+    assert plan._fit("whip", 1, 1.0, 4.0) == (1, 0.45) and plan._fit("whip", 1, 1.0, 0.5, keep=True) == (0, 0.3)
+    assert plan._fit("cut", 3, 0.5, 4.0) == (0, 0.0) and plan._fit("flash", 0, 0.5, 0.2) == (0, 0.3)
+
+
+def test_the_vector_cache_keeps_what_it_was_just_asked_for(monkeypatch):
+    def vectors(ids):
+        v = np.zeros((len(ids), 4), np.float32)
+        v[:, 0] = 1
+        return v
+    monkeypatch.setattr(plan.immich, "vectors", vectors)
+    monkeypatch.setattr(plan, "_vec_cache", {})
+    monkeypatch.setattr(plan, "VEC_KEEP", 3)
+    plan._vectors(["o1", "o2", "o3"])
+    got = plan._vectors(["n1", "n2", "o1"])  # over the cap: the oldest go, but not these three
+    assert got[:, 0].tolist() == [1, 1, 1] and set(plan._vec_cache) == {"n1", "n2", "o1"}
+    assert all(v.base is None for _, v in plan._vec_cache.values())  # own copies, not views of the whole fetch
+    many = [f"m{k}" for k in range(5)]
+    assert plan._vectors(many)[:, 0].tolist() == [1] * 5  # more than the cap at once: none is lost
+
+
+def test_plans_built_at_once_share_the_vector_cache(monkeypatch):
+    import threading
+    import time
+
+    def vectors(ids):
+        time.sleep(0.001)
+        v = np.zeros((len(ids), 4), np.float32)
+        v[:, 0] = 1
+        return v
+    monkeypatch.setattr(plan.immich, "vectors", vectors)
+    monkeypatch.setattr(plan, "_vec_cache", {})
+    monkeypatch.setattr(plan, "VEC_TTL", 0)  # always ask again: the cache is written all the time
+    monkeypatch.setattr(plan, "VEC_KEEP", 50)
+    errors = []
+
+    def build(k):
+        try:
+            for r in range(30):
+                assert plan._vectors([f"{k}-{r}-{j}" for j in range(20)])[:, 0].min() == 1
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+    threads = [threading.Thread(target=build, args=(k,)) for k in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+
+
+def test_rebuilding_a_plan_does_not_ask_for_the_vectors_again(monkeypatch):
+    asked = []
+
+    def vectors(ids):
+        asked.append(list(ids))
+        v = np.zeros((len(ids), 4), np.float32)
+        v[:, 0] = 1
+        return v
+    _plain_build(monkeypatch, vectors)
+    project = {"slots": [{"asset": f"a{k}", "start": 3.0 * k, "end": 3.0 * k + 3} for k in range(4)], "lines": []}
+    first = plan.build(project)
+    n = len(asked)
+    assert n and plan.build(project) == first and len(asked) == n

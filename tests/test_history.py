@@ -123,6 +123,6 @@ def test_toast_undo_only_undoes_its_own_edit(tmp_path, client):
     client.post(f"/api/projects/{pid}/shots/0/move", json={"factor": 0.4})  # another edit after it
     resp = client.post(f"/api/projects/{pid}/undo?expect_rev={rev}")
     assert resp.status_code == 409 and "another change" in resp.json()["detail"]
-    r2 = client.post(f"/api/projects/{pid}/shots/0/move", json={"factor": 0.6})
+    client.post(f"/api/projects/{pid}/shots/0/move", json={"factor": 0.6})
     rev2 = client.get(f"/api/projects/{pid}").json()["edit_rev"]
     assert client.post(f"/api/projects/{pid}/undo?expect_rev={rev2}").status_code == 200

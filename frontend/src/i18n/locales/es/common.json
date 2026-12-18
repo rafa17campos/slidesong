@@ -21,7 +21,8 @@
     "video": "Vídeo"
   },
   "toast": {
-    "close": "Cerrar aviso"
+    "close": "Cerrar aviso",
+    "actionHint": "{{action}} disponible: {{key}}"
   },
   "language": {
     "label": "Idioma",
@@ -57,6 +58,7 @@
     "play": "Ver el plano con música",
     "undo": "Deshacer",
     "redo": "Rehacer",
+    "toast": "Ir al Deshacer o Rehacer del aviso (no mientras escribes)",
     "help": "Ver estos atajos",
     "keyEnter": "Intro",
     "keyRedo": "Ctrl Mayús Z"
@@ -72,5 +74,12 @@
     "key": "Immich rechaza la clave de API. Revisa IMMICH_API_KEY.",
     "permission": "A la clave de API le falta un permiso. Necesita asset.read, asset.view, asset.download, album.read, person.read y face.read.",
     "error": "En IMMICH_URL responde algo, pero no como Immich. Revisa la dirección."
+  },
+  "units": {
+    "seconds": "{{n}} s",
+    "minutes": "{{n}} min",
+    "mb": "{{n}} MB",
+    "gb": "{{n}} GB",
+    "percent": "{{n}} %"
   }
 }

@@ -30,6 +30,16 @@ FONT_DIR = next((d for d in (Path(__file__).resolve().parent / "fonts",
                 Path(__file__).resolve().parent / "fonts")
 
 
+spawned = None  # the GPU worker's hook, told of every process started here (it kills those of a job that hangs)
+
+
+def _popen(cmd, **kw):
+    p = subprocess.Popen(cmd, **kw)
+    if spawned:
+        spawned(p)
+    return p
+
+
 def _open(data):
     return Image.open(io.BytesIO(data))
 
@@ -57,15 +67,19 @@ def to_srgb(im):
         return im.convert("RGB")
 
 
-def load_image(meta, need_px, use_original=True):
-    """Return an oriented RGB uint8 array (fetched from the Immich API). need_px = desired long side."""
+def load_image(meta, need_px, use_original=True, src=None):
+    """Return an oriented RGB uint8 array (fetched from the Immich API). need_px = desired long side.
+    `src` (a dict) gets "px": the long side of the image it was made from (the original, or the preview)."""
     im = None
     pv = immich.fetch(meta["id"], "preview")
     if use_original:
         got = immich.fetch(meta["id"], "original")
-        if got:
+        if not got:
+            print(f"photo {meta['id']}: no original, using the preview", flush=True)
+        else:
             try:
                 im = _open(got[0])
+                full = max(im.size)  # before draft() decodes it smaller
                 if im.format == "JPEG":
                     im.draft("RGB", (need_px, need_px))
                 icc = im.info.get("icc_profile")
@@ -77,13 +91,19 @@ def load_image(meta, need_px, use_original=True):
                 if pv:
                     pw, ph = _open(pv[0]).size
                     if (pw > ph) != (im.width > im.height) and abs(pw - ph) > 10:
+                        print(f"photo {meta['id']}: the original is turned unlike its preview, using the preview",
+                              flush=True)
                         im = None
-            except Exception:
+            except Exception as e:
+                print(f"photo {meta['id']}: can't read the original ({e}), using the preview", flush=True)
                 im = None
     if im is None:
         if not pv:
             raise RuntimeError(f"Can't read photo {meta['id']}")
         im = _open(pv[0]).convert("RGB")
+        full = max(im.size)
+    if src is not None:
+        src["px"] = full
     scale = need_px / max(im.size)
     if scale < 1:
         im = im.resize((max(1, round(im.width * scale)), max(1, round(im.height * scale))), Image.LANCZOS)
@@ -94,8 +114,11 @@ MAX_MAG, REF_W = 1.15, 1920  # never magnify the original photo more than this, 
 
 
 def _src_k(photo, img):
-    """Original pixels per loaded pixel: images are loaded smaller than the original, the limit is about the
-    original's resolution."""
+    """Source pixels per loaded pixel: images are loaded smaller than the original, the limit is about the
+    resolution of what was loaded (the original, or the preview when the original could not be read)."""
+    px = getattr(photo, "src_px", None)
+    if px:
+        return max(1.0, px / max(img.shape[:2]))
     m = getattr(photo, "meta", None) or {}
     w, h = m.get("w"), m.get("h")
     return max(1.0, max(w, h) / max(img.shape[:2])) if w and h else 1.0
@@ -138,10 +161,13 @@ class Photo:
             self.aspect = w / h
         self.box = face_box(meta)
         self._img = None
+        self.src_px = None  # long side of what the image was loaded from
 
     def image(self, px):
         if self._img is None:
-            self._img = cv2.cvtColor(load_image(self.meta, px, self.use_original), cv2.COLOR_RGB2BGR)
+            src = {}
+            self._img = cv2.cvtColor(load_image(self.meta, px, self.use_original, src), cv2.COLOR_RGB2BGR)
+            self.src_px = src.get("px")
         return self._img
 
     @property
@@ -507,7 +533,7 @@ class Diptych:
         self.t0, self.ts, self.t1 = t0, t_split, t1
 
     def frame_at(self, t):
-        W, H, g, pw = self.W, self.H, self.g, self.pw
+        W, g, pw = self.W, self.g, self.pw
         out = self.bg.copy()
         out[:, :pw] = self.left.frame((t - self.t0) / (self.t1 - self.t0))
         # the second photo slides in shortly after the first, so the right half is never left empty for long
@@ -530,9 +556,11 @@ class VideoClip:
         import tempfile
         self.W, self.H, self.fps = W, H, fps
         self.shot_start = shot_start
+        self.proc = None
         self.tmp = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
         self.tmp.close()
         if not immich.video_to_file(asset_id, self.tmp.name):
+            self.close()
             raise RuntimeError(f"Can't download video {asset_id}")
         self.t0 = max(0.0, clip_start - pre)  # clip time of the first decoded frame
         self.offset = clip_start - shot_start  # clip time = song time + offset
@@ -543,7 +571,7 @@ class VideoClip:
             graph = (f"[0:v]split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
                      f"boxblur={blur}:3,eq=brightness=-0.18[bg];[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];"
                      f"[bg][fg]overlay=(W-w)/2:(H-h)/2,fps={fps}[o]")
-        self.proc = subprocess.Popen(
+        self.proc = _popen(
             ["ffmpeg", "-v", "error", "-ss", f"{self.t0:.3f}", "-t", f"{length + pre + 1.0:.3f}", "-i", self.tmp.name,
              "-filter_complex", graph, "-map", "[o]", "-an", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -863,7 +891,7 @@ def render(project, assets, song_path, out_path, size=(1920, 1080), progress=Non
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS),
            "-i", "-", *audio_cut, "-i", str(song_path), "-map", "0:v", "-map", "1:a", *video_codec_args(W, fps), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
            "-shortest", "-movflags", "+faststart", str(tmp)]
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    proc = _popen(cmd, stdin=subprocess.PIPE)
     k = 0
     try:
         for f in range(f0, f1):
@@ -936,7 +964,8 @@ def render(project, assets, song_path, out_path, size=(1920, 1080), progress=Non
 def render_clips(project, assets, out_dir, size=(1920, 1080), progress=None, use_original=True, handle=0.5):
     """One video file per shot of the plan, with its camera move and `handle` extra seconds before and after
     (so an editor can lay its own transitions over the cut). No audio, no title. Returns
-    [{"file", "start", "end", "head", "tail", "kind", "slots"}]: head/tail = seconds of handle actually present."""
+    [{"file", "start", "end", "head", "tail", "frames", "kind", "slots"}]: head/tail = seconds of handle actually
+    present, whole frames; the clip's frames are those of the song from round(start) - head to round(end) + tail."""
     W, H = size
     plan = project.get("plan")
     if not plan or not plan.get("shots"):
@@ -953,14 +982,17 @@ def render_clips(project, assets, out_dir, size=(1920, 1080), progress=None, use
     total = sum(sh.end - sh.start for sh in shots) + 2 * handle * len(shots)
     done, info = 0.0, []
     for n, (sh, sp) in enumerate(zip(shots, plan["shots"])):
-        head, tail = min(handle, sh.start), min(handle, dur - sh.end)
-        sh.pre, sh.post, sh.obj = head, tail, None  # the move spans the clip including its handles
+        # on whole frames of the song, as the export cuts them: the shot is frames round(start)..round(end), and
+        # its handles round(head) and round(tail) frames around them
+        hf, tf = round(min(handle, sh.start) * FPS), round(min(handle, dur - sh.end) * FPS)
+        fa, fb = round(sh.start * FPS) - hf, round(sh.end * FPS) + tf
+        a, b = fa / FPS, fb / FPS
+        sh.pre, sh.post, sh.obj = sh.start - a, b - sh.end, None  # the move spans the clip including its handles
         name = f"shot_{n + 1:03d}.mp4"
         cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS),
                "-i", "-", *video_codec_args(W), "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out_dir / name)]
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
-        a, b = sh.start - head, sh.end + tail
-        nf = int(round((b - a) * FPS))
+        proc = _popen(cmd, stdin=subprocess.PIPE)
+        nf = fb - fa
         try:
             for f in range(nf):
                 proc.stdin.write(np.ascontiguousarray(sh.frame(a + f / FPS)).tobytes())
@@ -972,13 +1004,13 @@ def render_clips(project, assets, out_dir, size=(1920, 1080), progress=None, use
         finally:
             if proc.poll() is None:
                 proc.kill()
-        if isinstance(sh.obj, VideoClip):
-            sh.obj.close()
-        sh.obj = None
-        for ph in sh.photos:
-            ph._img = None
+            if isinstance(sh.obj, VideoClip):  # its decoder and downloaded video, also on cancel or failure
+                sh.obj.close()
+            sh.obj = None
+            for ph in sh.photos:
+                ph._img = None
         done += b - a
-        info.append({"file": name, "start": sh.start, "end": sh.end, "head": head, "tail": tail, "frames": nf,
+        info.append({"file": name, "start": sh.start, "end": sh.end, "head": hf / FPS, "tail": tf / FPS, "frames": nf,
                      "kind": sh.kind, "slots": sp["slots"]})
     return info
 

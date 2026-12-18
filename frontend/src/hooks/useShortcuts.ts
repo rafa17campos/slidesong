@@ -16,7 +16,8 @@ export function shortcutName(e: KeyboardEvent): string {
   return `${mod}${shift}${key}`;
 }
 
-function typing(t: EventTarget | null): boolean {
+/** The target takes text (a field, a select, contenteditable); a range or a checkbox does not. */
+export function typing(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
   if (!el || !el.tagName) return false;
   if (el.isContentEditable) return true;
@@ -65,5 +66,6 @@ export const shortcutHelp = (): [string, string][] => [
   ["P", i18n.t("common:shortcuts.play")],
   ["Ctrl Z", i18n.t("common:shortcuts.undo")],
   [i18n.t("common:shortcuts.keyRedo"), i18n.t("common:shortcuts.redo")],
+  ["Alt N", i18n.t("common:shortcuts.toast")],
   ["?", i18n.t("common:shortcuts.help")],
 ];

@@ -111,6 +111,13 @@ describe("useSettings", () => {
     expect(sameValue(null, {})).toBe(false);
   });
 
+  it("is the same object from render to render while nothing changes (memoized contexts rely on it)", () => {
+    const { hook } = setup();
+    const first = hook.result.current;
+    hook.rerender();
+    expect(hook.result.current).toBe(first);
+  });
+
   it("saves non-text changes immediately", async () => {
     const { bodies, hook } = setup();
     await act(async () => {

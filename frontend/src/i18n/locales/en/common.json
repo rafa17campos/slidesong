@@ -21,7 +21,8 @@
     "video": "Video"
   },
   "toast": {
-    "close": "Close notice"
+    "close": "Close notice",
+    "actionHint": "{{action}} available: {{key}}"
   },
   "language": {
     "label": "Language",
@@ -57,6 +58,7 @@
     "play": "Play the shot with music",
     "undo": "Undo",
     "redo": "Redo",
+    "toast": "Go to the notice's Undo or Redo (not while typing)",
     "help": "Show these shortcuts",
     "keyEnter": "Enter",
     "keyRedo": "Ctrl Shift Z"
@@ -72,5 +74,12 @@
     "key": "Immich refuses the API key. Check IMMICH_API_KEY.",
     "permission": "The API key lacks a permission. It needs asset.read, asset.view, asset.download, album.read, person.read and face.read.",
     "error": "Something answers at IMMICH_URL, but not as Immich does. Check the address."
+  },
+  "units": {
+    "seconds": "{{n}} s",
+    "minutes": "{{n}} min",
+    "mb": "{{n}} MB",
+    "gb": "{{n}} GB",
+    "percent": "{{n}}%"
   }
 }

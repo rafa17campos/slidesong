@@ -172,7 +172,8 @@
   },
   "tile": {
     "shot": "Shot {{n}}, {{time}}",
-    "hasWarnings": "has warnings",
+    "warnings": "warnings: {{list}}",
+    "reviewedWarnings": "reviewed warnings (you pinned it): {{list}}",
     "pinned": "pinned",
     "noPhoto": "no photo",
     "reviewed": "{{text}} (reviewed: you pinned it)",
@@ -191,6 +192,8 @@
   "sheet": {
     "title": "Photo details",
     "shot": "· shot {{n}}",
+    "alt": "Photo",
+    "altShot": "Photo of shot {{n}}",
     "ref": "photo {{id}} · project {{project}}",
     "refShot": "photo {{id}} · project {{project}} · shot {{n}}",
     "copied": "Copied: paste it into your chat with Claude, with your question",

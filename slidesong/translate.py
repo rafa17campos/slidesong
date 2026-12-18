@@ -1,9 +1,7 @@
 """Lyrics translation to English, fully local (CTranslate2 int8 models in data/models, converted once from the
 official Helsinki-NLP / Meta checkpoints). English matches photos better with the multilingual CLIP model and is
 the language of the RAM++ tags."""
-import os
 import threading
-from pathlib import Path
 from . import config, lexicon
 
 DATA = config.DATA

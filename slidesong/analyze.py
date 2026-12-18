@@ -5,7 +5,6 @@ import os
 import re
 import subprocess
 import unicodedata
-from pathlib import Path
 
 import numpy as np
 from . import config
@@ -175,8 +174,14 @@ def align(lyrics_lines, words, dur):
             j += 1
         t0 = out[i - 1]["end"] if i > 0 else (words[0]["start"] if words else 0.0)
         t1 = out[j]["start"] if j < len(out) else (words[-1]["end"] if words else dur)
-        if t1 <= t0:
-            t1 = min(dur, t0 + 2.0 * (j - i))
+        if t1 <= t0:  # no time between its neighbours: ~2 s each, never past the next line nor the song's end
+            t1 = max(t0, min(out[j]["start"] if j < len(out) else dur, t0 + 2.0 * (j - i)))
+            if t1 - t0 < 0.5 * (j - i) and i > 0:  # still none: the line before gives up to half its time
+                prev = out[i - 1]
+                t0 = max(prev["start"] + (prev["end"] - prev["start"]) / 2, t1 - 2.0 * (j - i))
+                prev["end"] = round(t0, 2)
+        if i == 0 and t1 - t0 < 0.5 * j:  # before the first line sung: the time before it, ~2 s each
+            t0 = max(0.0, min(t0, t1 - 2.0 * j))
         weights = [max(1, len(out[k]["text"].split())) for k in range(i, j)]
         tot = sum(weights)
         t = t0
@@ -316,10 +321,11 @@ def assign_lines(slots, lines):
     return slots
 
 
-def carry_over(old, new):
+def carry_over(old, new, moved=None):
     """Keep the photos of re-planned shots (new pace or re-analysis): each old photo goes to the new shot it
     overlaps most in time, pinned ones first; a new shot takes at most one. Photos with no free shot are
-    dropped (the next suggestion fills the gaps). Returns how many pinned photos had to be dropped."""
+    dropped (the next suggestion fills the gaps). Returns how many pinned photos had to be dropped; `moved`
+    (a dict) gets old slot index -> new slot index of every photo kept."""
     taken, lost = set(), 0
     olds = sorted([s for s in old if s.get("asset")], key=lambda s: not s.get("locked"))
     for s in olds:
@@ -332,6 +338,8 @@ def carry_over(old, new):
             lost += bool(s.get("locked"))
             continue
         taken.add(best)
+        if moved is not None:
+            moved[next(k for k, o in enumerate(old) if o is s)] = best
         n = new[best]
         n["asset"], n["locked"] = s["asset"], bool(s.get("locked"))
         for key in ("clip_start", "why", "alts", "burst", "burst_best"):

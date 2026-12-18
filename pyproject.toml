@@ -34,3 +34,11 @@ gpu = [
 dev = [
     "pytest>=9.2.0",
 ]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["frontend"]
+
+[tool.ruff.lint]
+# real mistakes only (unused names, undefined names…); the code's own style is kept
+select = ["F"]

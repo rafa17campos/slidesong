@@ -1,4 +1,5 @@
 import json
+import shutil
 import os
 import time
 
@@ -148,13 +149,102 @@ def test_frames_are_cached_between_jobs(tmp_path):
     assert len(ex2.calls) == n
 
 
-def test_frames_the_key_goes_in_a_header_and_reads_are_small(tmp_path):
+def test_frames_the_key_is_not_on_the_command_line_and_reads_are_small(tmp_path):
     ex = FakeExtractor(tmp_path)
-    ex.frames("v", "s", [1])
+    try:
+        ex.frames("v", "s", [1])
+    finally:
+        ex.close()
     cmd = ex.calls[-1]
-    assert cmd[cmd.index("-headers") + 1] == "x-api-key: k\r\n"
-    assert cmd[cmd.index("-i") + 1] == "http://immich/api/assets/v/video/playback"
+    assert "k" not in cmd and not any("x-api-key" in c for c in cmd)  # other processes can read a command line
+    assert cmd[cmd.index("-i") + 1].startswith("http://127.0.0.1:") and cmd[cmd.index("-i") + 1].endswith("/v")
     assert cmd.index("-ss") < cmd.index("-i") and "-recv_buffer_size" in cmd  # seek in the stream, not decode to it
+
+
+class _FakeImmich:
+    """Immich serving one video's playback stream with HTTP Range, for the key "k" only; the requests it got."""
+
+    def __init__(self, video):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        data, seen = video.read_bytes(), []
+        self.seen = seen
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("x-api-key"), self.headers.get("range")))
+                if self.headers.get("x-api-key") != "k" or self.path != "/api/assets/v/video/playback":
+                    self.send_error(401)
+                    return
+                start, end = 0, len(data) - 1
+                rng = self.headers.get("range")
+                if rng:
+                    a, _, b = rng.removeprefix("bytes=").partition("-")
+                    start, end = int(a or 0), int(b) if b else len(data) - 1
+                    self.send_response(206)
+                    self.send_header("content-range", f"bytes {start}-{end}/{len(data)}")
+                else:
+                    self.send_response(200)
+                self.send_header("content-type", "video/mp4")
+                self.send_header("accept-ranges", "bytes")
+                self.send_header("content-length", str(end - start + 1))
+                self.end_headers()
+                try:
+                    self.wfile.write(data[start:end + 1])
+                except OSError:
+                    pass
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg and ffprobe")
+def test_frames_are_read_through_immich_with_the_key_in_a_header_only(tmp_path):
+    import subprocess
+    video = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=8:size=320x240:rate=10",
+                    "-pix_fmt", "yuv420p", str(video)], check=True)
+    immich = _FakeImmich(video)
+    cmds = []
+
+    class Spy(vf.Extractor):
+        def _run(self, cmd, timeout):
+            cmds.append(cmd)
+            return super()._run(cmd, timeout)
+    ex = Spy(immich.url, "k", tmp_path / "cache")
+    try:
+        got = ex.frames("v", "c", [1, 6])
+        port = ex._playback.server.server_address[1]
+        assert ex.frames("w", "c", [1]) == [] and "w" in ex.unreadable  # Immich refuses it: unreadable, as before
+    finally:
+        ex.close()
+        immich.close()
+    assert [t for t, _ in got] == [1, 6] and all(f.stat().st_size > 0 for _, f in got)
+    assert all(key == "k" for _, key, _ in immich.seen) and any(rng for _, _, rng in immich.seen)
+    assert not any("k" == c or "x-api-key" in c for cmd in cmds for c in cmd)
+    import httpx
+    with pytest.raises(httpx.ConnectError):  # closed with the job
+        httpx.get(f"http://127.0.0.1:{port}/", timeout=2)
+
+
+def test_playback_serves_only_at_its_path_and_this_jobs_videos(tmp_path):
+    import httpx
+    pb = vf.Playback("http://127.0.0.1:9", "k")
+    try:
+        url = pb.url("v")
+        base = url.rsplit("/", 2)[0]
+        assert httpx.get(f"{base}/wrong/v", timeout=5).status_code == 404
+        assert httpx.get(url[:-1] + "w", timeout=5).status_code == 404
+        assert httpx.get(url, timeout=5).status_code == 502  # Immich does not answer
+    finally:
+        pb.close()
 
 
 def test_frames_unreadable_are_left_out_and_tried_again_next_job(tmp_path):

@@ -4,5 +4,6 @@
   "version": 4,
   "script": "score.py",
   "local_images": true,
+  "credentials": "env",
   "face_focus": { "blurry": 1.6, "soft": 1.8 }
 }

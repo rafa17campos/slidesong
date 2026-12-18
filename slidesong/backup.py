@@ -10,9 +10,12 @@ Left out, as they are made again on demand: caches, snippets, photo exports, mod
 """
 import hashlib
 import json
+import os
 import sqlite3
 import tempfile
+import time
 import zipfile
+from contextlib import ExitStack
 from pathlib import Path
 
 from . import clock
@@ -45,16 +48,22 @@ def videos_size(d: Path, p: dict) -> int:
     return sum(f.stat().st_size for f in project_files(d, p, True) if f.parent.name == "renders")
 
 
-def _add(zf: zipfile.ZipFile, src: Path, name: str, files: list):
+def _add(zf: zipfile.ZipFile, src, name: str, files: list):
+    """Add a file: a path, or one already open (what it held then, even if it was replaced or removed since).
+    The manifest gets the bytes actually read."""
     h = hashlib.sha256()
-    method = zipfile.ZIP_STORED if src.suffix.lower() in STORED else zipfile.ZIP_DEFLATED
-    info = zipfile.ZipInfo.from_file(src, name)
-    info.compress_type = method
-    with src.open("rb") as fi, zf.open(info, "w", force_zip64=True) as fo:
-        while chunk := fi.read(1 << 20):
-            h.update(chunk)
-            fo.write(chunk)
-    files.append({"path": name, "size": src.stat().st_size, "sha256": h.hexdigest()})
+    size = 0
+    with (src if hasattr(src, "read") else open(src, "rb")) as fi:
+        st = os.fstat(fi.fileno())
+        info = zipfile.ZipInfo(name, max(time.localtime(st.st_mtime)[:6], (1980, 1, 1, 0, 0, 0)))
+        info.external_attr = (st.st_mode & 0xFFFF) << 16
+        info.compress_type = zipfile.ZIP_STORED if Path(name).suffix.lower() in STORED else zipfile.ZIP_DEFLATED
+        with zf.open(info, "w", force_zip64=True) as fo:
+            while chunk := fi.read(1 << 20):
+                h.update(chunk)
+                size += len(chunk)
+                fo.write(chunk)
+    files.append({"path": name, "size": size, "sha256": h.hexdigest()})
 
 
 def _add_bytes(zf: zipfile.ZipFile, data: bytes, name: str, files: list):
@@ -66,19 +75,37 @@ def build(dest: Path, *, data: Path, projects: list[tuple[str, Path]], videos: b
           project_lock, learn_lock, scores_lock, scores_db: Path, app_version: str = "") -> dict:
     """Write the backup zip to `dest`; returns its manifest.
 
-    `projects` are (id, folder); each is read under its own lock (project_lock(pid)), so an edit in flight is
-    either fully in or out. `whole` adds the learning and the photo scores."""
+    `projects` are (id, folder); each project.json and its undo history are read, and the song, images and videos
+    they name opened, under the project's lock (project_lock(pid)), so an edit in flight is either fully in or out
+    and a song uploaded meanwhile does not go with the old analysis. They are read after, without holding up edits:
+    an open file keeps what it had when replaced or removed. One already gone is left out. `whole` adds the learning
+    and the photo scores."""
     files: list[dict] = []
     done = []
     with zipfile.ZipFile(dest, "w", allowZip64=True) as zf:
         for pid, d in projects:
-            with project_lock(pid):
-                raw = (d / "project.json").read_bytes()  # one read: the files listed are the ones it names
-                p = json.loads(raw)
-                _add_bytes(zf, raw, f"projects/{pid}/project.json", files)
-                for f in project_files(d, p, videos):
-                    if f.name != "project.json":
-                        _add(zf, f, f"projects/{pid}/{f.relative_to(d).as_posix()}", files)
+            raw = {}
+            with ExitStack() as opened:
+                with project_lock(pid):
+                    for n in PROJECT_FILES:
+                        try:
+                            raw[n] = (d / n).read_bytes()
+                        except FileNotFoundError:
+                            pass
+                    if "project.json" not in raw:  # deleted meanwhile
+                        continue
+                    p = json.loads(raw["project.json"])  # one read: the files listed are the ones it names
+                    held = []
+                    for f in project_files(d, p, videos):
+                        if f.parent != d or f.name not in PROJECT_FILES:
+                            try:
+                                held.append((opened.enter_context(open(f, "rb")), f))
+                            except FileNotFoundError:  # a video removed meanwhile
+                                pass
+                for n, b in raw.items():
+                    _add_bytes(zf, b, f"projects/{pid}/{n}", files)
+                for fh, f in held:
+                    _add(zf, fh, f"projects/{pid}/{f.relative_to(d).as_posix()}", files)
             done.append({"id": pid, "title": p.get("title"), "frozen": bool(p.get("frozen"))})
         if whole:
             with learn_lock:

@@ -3,6 +3,7 @@ import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { assetUrl } from "@/api/client";
+import { Pic } from "@/components/ui/Pic";
 import type { Candidate } from "@/api/types";
 import { photoDate } from "@/lib/format";
 import { isQualityWarning } from "@/lib/names";
@@ -59,7 +60,8 @@ export function PickCard({
         // while its question is open the card behind it does nothing: only «Yes» places the photo
         onClick={() => !confirming && onPut()}
       >
-        <div className="photo frame-43" style={{ backgroundImage: `url(${assetUrl(x.id)})` }}>
+        <div className="photo frame-43">
+          <Pic src={assetUrl(x.id)} />
           <span className="d">{fmtDay(x.date)}</span>
           <span className="fls">
             {x.sensitive && (

@@ -9,5 +9,6 @@
   "never": "never backed up",
   "includeVideos": "Include the videos made",
   "restore": "To restore it: with Slidesong stopped, unzip the .zip inside the <code>data</code> folder.",
-  "preparing": "Preparing the backup: the download starts in a few seconds"
+  "preparing": "Preparing the backup: the download starts in a few seconds",
+  "failed": "The backup could not be made"
 }

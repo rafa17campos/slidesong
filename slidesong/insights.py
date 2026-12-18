@@ -23,7 +23,7 @@ TOKEN = config.env("INSIGHTS_TOKEN", "") or ""
 BATCH = 3000
 REASK = 600  # s: a video with a preview record here is asked again for the frame-by-frame one at most this often
 _reasked: dict[str, float] = {}
-TIMEOUT = 2.0  # it is asked before every suggestion: never wait long for it
+TIMEOUT = 2.0  # s for a whole lookup, every chunk: it is asked before every suggestion, never wait long for it
 _warned = [0.0]
 
 
@@ -77,10 +77,14 @@ def pull(asset_ids) -> int | None:
     for a in again:  # the other app may lack them too: not on every call
         _reasked[a] = now
     todo = [a for a in asset_ids if "tags" not in (have.get(a) or {}) or a in again]
+    end = time.monotonic() + TIMEOUT
     for k in range(0, len(todo), BATCH):
         chunk = todo[k:k + BATCH]
         try:
-            r = httpx.post(f"{URL}/api/gallery/insights/lookup", headers=_h(), timeout=TIMEOUT,
+            left = end - time.monotonic()
+            if left <= 0:
+                raise httpx.TimeoutException("more than TIMEOUT s in all")
+            r = httpx.post(f"{URL}/api/gallery/insights/lookup", headers=_h(), timeout=left,
                            json={"assetIds": chunk})
             if r.status_code != 200:
                 _warn(f"status {r.status_code}")

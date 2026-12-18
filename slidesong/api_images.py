@@ -1,7 +1,6 @@
 """API: the images of a project of its own images (own.py)."""
 
 from fastapi import File, HTTPException, UploadFile
-from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from . import own
@@ -45,10 +44,10 @@ def _add_images(pid, items):
 
 
 @router.post("/api/projects/{pid}/images")
-async def api_add_images(pid: str, files: list[UploadFile] = File(...)):
+def api_add_images(pid: str, files: list[UploadFile] = File(...)):
     _check_room(pid, len(files))
     items = ((f.file.read(own.MAX_BYTES + 1), f.filename) for f in files)  # one in memory at a time
-    return await run_in_threadpool(_add_images, pid, items)
+    return _add_images(pid, items)
 
 
 class ImageLink(BaseModel):

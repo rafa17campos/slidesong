@@ -8,7 +8,7 @@ interface Ask {
   body?: ReactNode;
   confirm: string;
   tone?: "primary" | "danger" | "warning";
-  /** the focus starts on «Cancel»: a second Enter must not go ahead */
+  /** the focus starts on «Cancel»: a second Enter must not go ahead (the default for «danger») */
   safe?: boolean;
 }
 
@@ -29,6 +29,7 @@ export function useConfirm(): [(a: Ask) => Promise<boolean>, ReactNode] {
     resolve.current(v);
     setCur(null);
   };
+  const safe = cur?.safe ?? cur?.tone === "danger";
   const dialog = (
     <Dialog open={!!cur} onClose={() => done(false)} title={cur?.title ?? ""}>
       {cur?.body && (
@@ -41,7 +42,7 @@ export function useConfirm(): [(a: Ask) => Promise<boolean>, ReactNode] {
           type="button"
           className="btn ghost"
           onClick={() => done(false)}
-          data-autofocus={cur?.safe ? "" : undefined}
+          data-autofocus={safe ? "" : undefined}
         >
           {t("actions.cancel")}
         </button>
@@ -49,7 +50,7 @@ export function useConfirm(): [(a: Ask) => Promise<boolean>, ReactNode] {
           type="button"
           className={`btn ${cur?.tone ?? "primary"}`}
           onClick={() => done(true)}
-          data-autofocus={cur?.safe ? undefined : ""}
+          data-autofocus={safe ? undefined : ""}
         >
           {cur?.confirm}
         </button>

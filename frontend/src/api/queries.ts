@@ -46,6 +46,30 @@ export const useWorker = () =>
     refetchInterval: 30_000,
   });
 
+/**
+ * What reads Immich (photos, people, albums, candidate lists): asked again when Immich is back. Not what makes
+ * something each time it runs (a snippet is a video cut by ffmpeg, «choose-alts» ranks on the server), unless
+ * it failed: see retryWhenImmichBack.
+ */
+const FROM_IMMICH = new Set([
+  "project",
+  "projects",
+  "people",
+  "albums",
+  "coverage",
+  "burst",
+  "partners",
+  "choose-options",
+  "choose-search",
+  "analysis",
+  "learning-events",
+]);
+export const readsImmich = (key: readonly unknown[]) => FROM_IMMICH.has(String(key[0]));
+
+/** Immich is back: ask again what reads it, and whatever failed (a ranking that read Immich), not what worked. */
+export const retryWhenImmichBack = (q: { queryKey: readonly unknown[]; state: { status: string } }) =>
+  readsImmich(q.queryKey) || q.state.status === "error";
+
 export const useImmich = () =>
   useQuery({
     queryKey: ["immich"],
@@ -179,14 +203,26 @@ export const usePlan = (pid: string, enabled = true) =>
     staleTime: Infinity,
   });
 
-/** A change that answers with the new plan (camera move, transition, second photo, caption, amount of move). */
+/**
+ * A change that answers with the new plan (camera move, transition, second photo, caption, amount of move).
+ * Only the answer to the latest call is shown: an older one arriving after it (a slider moved twice) would bring
+ * back the plan it replaced.
+ */
 export function usePlanMutation<V>(pid: string, call: (v: V) => Promise<Plan>) {
   const qc = useQueryClient();
+  const latest = useRef(0);
   return useMutation({
     mutationFn: call,
-    onSuccess: (plan) => {
+    onMutate: () => ({ seq: ++latest.current }),
+    onSuccess: (plan, _v, ctx) => {
+      if (ctx.seq !== latest.current) return; // a newer one is on its way
       qc.setQueryData(planKey(pid), plan);
       void qc.invalidateQueries({ queryKey: keys.project(pid) }); // overrides + undo label
+    },
+    // the server may have applied the calls before it: what is shown may no longer be what it has
+    onError: () => {
+      void qc.invalidateQueries({ queryKey: planKey(pid) });
+      void qc.invalidateQueries({ queryKey: keys.project(pid) });
     },
   });
 }

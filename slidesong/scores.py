@@ -6,11 +6,9 @@ project needs them and the worker is online. Each record is kept with the identi
 scoring again, never mixing scales.
 """
 import json
-import os
 import sqlite3
 import threading
 from datetime import datetime
-from pathlib import Path
 
 import numpy as np
 from . import config

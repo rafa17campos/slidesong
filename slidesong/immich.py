@@ -12,7 +12,6 @@ import os
 import re
 import threading
 import time
-import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
@@ -30,8 +29,12 @@ CLIP_MODEL = os.environ.get("IMMICH_CLIP_MODEL", "nllb-clip-large-siglip__mrl")
 
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
+# retries: a connection that fails to open is tried again (twice), never a request that was sent
 _client = httpx.Client(base_url=IMMICH_URL + "/api", headers={"x-api-key": API_KEY}, timeout=60,
-                       limits=httpx.Limits(max_connections=32, max_keepalive_connections=16))
+                       transport=httpx.HTTPTransport(retries=2, limits=httpx.Limits(max_connections=32,
+                                                                                    max_keepalive_connections=16)))
+# GPU worker without an Immich key of its own: photos through the Slidesong app (one client, its connections reused)
+_images_client = httpx.Client(timeout=120, transport=httpx.HTTPTransport(retries=2))
 _pool = ThreadPoolExecutor(max_workers=12)
 
 
@@ -143,6 +146,24 @@ def parse_duration(d):
 # ---------- people ----------
 _people_cache = {"t": 0, "data": []}
 _cand_cache: dict = {}  # (people, from, to) -> (time, result); the swap dialog reuses it
+# one-day pools (the edit plan's same-day partners, a hand-picked photo's burst): many small ones, kept apart so they
+# do not push the project's big pool out of _cand_cache
+_day_cand_cache: dict = {}
+CAND_TTL = 300
+DAY_CAND_KEEP, DAY_CAND_PHOTOS = 64, 20000  # one-day pools kept: so many, with so many photos (and vectors) in all
+
+
+def _cand_trim(cache, keep, photos=None):
+    """Drop the pools past CAND_TTL, then the oldest while more than `keep` (or than `photos` photos) are left."""
+    now = time.time()
+    for k, (t, _) in list(cache.items()):
+        if now - t >= CAND_TTL:
+            cache.pop(k, None)
+    while cache:
+        items = list(cache.items())
+        if len(items) <= keep and (photos is None or sum(len(v[1][0]) for _, v in items) <= photos):
+            break
+        cache.pop(min(items, key=lambda kv: kv[1][0])[0], None)
 
 
 def people(limit=80):
@@ -299,8 +320,13 @@ def candidates(people_names, date_from=None, date_to=None, videos=False, togethe
     if people_names and not groups:
         return [], [], np.zeros(0, bool), None
     key = (tuple(sorted(people_names or [])), date_from, date_to, videos, together)
-    hit = _cand_cache.get(key)
-    if hit and time.time() - hit[0] < 300:
+    day = bool(date_from and date_from == date_to)
+    cache, keep, photos = (_day_cand_cache, DAY_CAND_KEEP, DAY_CAND_PHOTOS) if day else (_cand_cache, 4, None)
+    # expired pools go on every look (at either cache), not only when another one comes in
+    _cand_trim(_day_cand_cache, DAY_CAND_KEEP, DAY_CAND_PHOTOS)
+    _cand_trim(_cand_cache, 4)
+    hit = cache.get(key)
+    if hit and time.time() - hit[0] < CAND_TTL:
         return hit[1]
     name_of = {p["id"]: p["name"] for p in _people_cache["data"]}
     groups = groups or [None]
@@ -326,12 +352,8 @@ def candidates(people_names, date_from=None, date_to=None, videos=False, togethe
     favs = np.array([bool(seen[a].get("isFavorite")) for a in ids])
     result = (ids, dates, favs, vectors(ids))
     # each entry holds the pool's CLIP vectors (tens of MB for big pools): keep only a few, fresh ones
-    now = time.time()
-    for k in [k for k, (t, _) in _cand_cache.items() if now - t >= 300]:
-        _cand_cache.pop(k, None)
-    while len(_cand_cache) >= 4:
-        _cand_cache.pop(min(_cand_cache, key=lambda k: _cand_cache[k][0]), None)
-    _cand_cache[key] = (now, result)
+    cache[key] = (time.time(), result)
+    _cand_trim(cache, keep, photos)
     return result
 
 
@@ -458,8 +480,8 @@ def fetch(asset_id: str, kind: str) -> tuple[bytes, str] | None:
     if own.is_own(asset_id):
         return own.fetch(asset_id, kind)
     if IMAGES_URL:  # GPU worker: go through the Slidesong app so the Immich API key never leaves its host
-        r = httpx.get(f"{IMAGES_URL}/api/assets/{asset_id}/{kind}", timeout=120,
-                      headers={"Authorization": f"Bearer {os.environ.get('WORKER_TOKEN', '')}"})
+        r = _images_client.get(f"{IMAGES_URL}/api/assets/{asset_id}/{kind}",
+                               headers={"Authorization": f"Bearer {os.environ.get('WORKER_TOKEN', '')}"})
         return (r.content, r.headers.get("content-type", "")) if r.status_code == 200 else None
     path = {"original": f"/assets/{asset_id}/original", "video": f"/assets/{asset_id}/video/playback"}.get(
         kind, f"/assets/{asset_id}/thumbnail")
@@ -475,7 +497,7 @@ def video_to_file(asset_id: str, dest) -> bool:
         return False
     if IMAGES_URL:
         url, headers, client = (f"{IMAGES_URL}/api/assets/{asset_id}/video",
-                                {"Authorization": f"Bearer {os.environ.get('WORKER_TOKEN', '')}"}, httpx)
+                                {"Authorization": f"Bearer {os.environ.get('WORKER_TOKEN', '')}"}, _images_client)
     else:
         url, headers, client = (f"/assets/{asset_id}/video/playback", {}, _client)
     with client.stream("GET", url, headers=headers, timeout=600) as r:

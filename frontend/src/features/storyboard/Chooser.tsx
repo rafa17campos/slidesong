@@ -1,22 +1,17 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpDown,
   Calendar,
   ChevronDown,
   ExternalLink,
   ListFilter,
-  Plus,
   Search,
   Sparkles,
-  Star,
-  TriangleAlert,
   Users,
-  X,
 } from "lucide-react";
 import { useMemo, useRef, useState, type ClipboardEvent } from "react";
-import { Trans, useTranslation } from "react-i18next";
-import { api } from "@/api/client";
+import { useTranslation } from "react-i18next";
 import { useConfig, usePeople } from "@/api/queries";
+import { useOneAtATime } from "@/hooks/useOneAtATime";
 import { useUndoToast } from "@/hooks/useUndoToast";
 import type { Candidate, Project } from "@/api/types";
 import { Dialog } from "@/components/ui/Dialog";
@@ -24,16 +19,9 @@ import { useToast } from "@/components/ui/Toast";
 import {
   activeFilters,
   ALL_MAX,
-  altsServe,
-  chooserView,
   DAYS,
-  daysHint,
   daysLabel,
   DEFAULT_SHOW,
-  MARGINS,
-  pickKeep,
-  pickSearchSize,
-  SEARCH_WIDE,
   sortName,
   type Days,
   type Margin,
@@ -42,17 +30,19 @@ import {
 } from "@/lib/chooser";
 import { dayRange } from "@/lib/format";
 import { SECTION_COLOR, sectionName } from "@/lib/names";
-import { radioKeys } from "@/lib/radio";
-import { fmtTime, photoDays, shiftDay, type Group } from "@/lib/storyboard";
-import { immichIdFrom, usePartners, useShotActions } from "./actions";
+import { fmtTime, photoDays, type Group } from "@/lib/storyboard";
+import { immichIdFrom, useShotActions } from "./actions";
 
 import { BurstNow } from "./BurstNow";
-import { MarginSelect, Seg, Toggle } from "./ChooserControls";
+import { ChooserFilters } from "./ChooserFilters";
 import { PickCard } from "./PickCard";
+import { useChooserResults } from "./useChooserResults";
 
 const PAGE = 120;
 
 export type ChooserMode = "change" | "pair";
+
+export { pairable } from "./useChooserResults";
 
 /**
  * "Change photo" (and "Second photo"): search or paste an Immich link, the burst on top, filters for dates,
@@ -154,10 +144,7 @@ function ChooserBody({
 
   const [q, setQ] = useState("");
   const [query, setQuery] = useState(""); // the search actually run
-  // a second photo starts with the same moment and day; with none there, on the weeks around
-  const partners = usePartners(p.id, i, mode === "pair");
   const [daysSet, setDays] = useState<Days | null>(null);
-  const noneThatDay = !!partners.data && !pairable(partners.data, p, i).length;
   // «This part»: from the first to the last of the part's other photos (the one being replaced is often the stray
   // one), widened before and after as chosen
   const part = group
@@ -166,9 +153,6 @@ function ChooserBody({
         group.slots.filter((k) => k !== i),
       )
     : null;
-  // the part may lose its photos while the chooser is open: then not «any date» (days: null), but the same time
-  const days: Days =
-    daysSet && (daysSet !== "part" || part) ? daysSet : mode !== "pair" || noneThatDay ? "same" : "day";
   const [before, setBefore] = useState<Margin>("none");
   const [after, setAfter] = useState<Margin>("none");
   // people named in the line join the filter («With Nico and Lía»), unless the user changes it; not for a second
@@ -199,117 +183,13 @@ function ChooserBody({
   // desktop: straight to the search box; phones: no keyboard popping up over the photos
   const [fine] = useState(() => window.matchMedia("(pointer: fine)").matches);
 
-  const back: { months?: number; days?: number } = MARGINS[before];
-  const range =
-    days === "part" && part
-      ? {
-          from: shiftDay(part.from, { months: -(back.months ?? 0), days: -(back.days ?? 0) }),
-          to: shiftDay(part.to, MARGINS[after]),
-        }
-      : null;
-  const between = range && { date_from: range.from, date_to: range.to };
-
-  const samePeople = people.length === (p.people ?? []).length && people.every((n) => p.people?.includes(n));
-  const source: "alts" | "options" | "search" | "partners" = query
-    ? "search"
-    : mode === "pair" && days === "day" && samePeople && !together && !all
-      ? "partners"
-      : mode === "change" && days === "same" && samePeople && !together && !all && altsServe(sort)
-        ? "alts"
-        : "options";
-  // the moment-and-day list comes already in order and without fit or distance in days
-  const effSort: Sort =
-    source === "search" && sort === "fit"
-      ? "query"
-      : source === "partners" && (sort === "fit" || sort === "near")
-        ? "fit"
-        : sort;
-
-  // ---- data ----
-  const altIds = useMemo(() => (s.alts ?? []).filter((a) => !p.excluded.includes(a)), [s.alts, p.excluded]);
-  const alts = useQuery({
-    queryKey: ["choose-alts", p.id, i, altIds],
-    queryFn: async () => {
-      const got = altIds.length
-        ? await api.post<Candidate[]>(`/api/projects/${p.id}/slots/${i}/rank`, { ids: altIds })
-        : [];
-      const by = new Map(got.map((x) => [x.id, x]));
-      return altIds.map((id, n) => ({ ...by.get(id), id, why: s.why?.[id] ?? by.get(id)?.why, rank: n }));
-    },
-    enabled: source === "alts",
-    staleTime: 60_000,
-    refetchOnWindowFocus: false,
-  });
-  const dayValue = DAYS.find((d) => d.id === days)!.value;
-  const queryClient = useQueryClient();
-  const optionsKey = [
-    "choose-options",
-    p.id,
+  const { days, range, source, effSort, keep, current, found, items, visible, hidden } = useChooserResults(
+    p,
     i,
     mode,
-    samePeople ? null : people,
-    together,
-    dayValue,
-    between,
-    all,
-  ];
-  const keep = pickKeep(
-    all,
-    effSort,
-    (k) => queryClient.getQueryData<Candidate[]>([...optionsKey, k])?.length,
+    { query, people, together, all, sort, show, daysSet, part, before, after },
   );
-  const options = useQuery({
-    queryKey: [...optionsKey, keep],
-    queryFn: () =>
-      api.post<Candidate[]>(`/api/projects/${p.id}/slots/${i}/options`, {
-        people: samePeople ? null : people,
-        together,
-        days: dayValue,
-        ...between,
-        all,
-        order: keep,
-        pair: mode === "pair",
-      }),
-    enabled: source === "options",
-    staleTime: 60_000,
-    refetchOnWindowFocus: false,
-  });
-  // a search covers the project's dates until a window is chosen here
-  const searchDays = daysSet && daysSet !== "any" ? dayValue : null;
-  // Immich orders a search by likeness only: sorting by date gets a wider net of matches to sort
-  const searchKey = ["choose-search", p.id, i, mode, query, people, together, daysSet, between];
-  const searchSize = pickSearchSize(sort, !!queryClient.getQueryData([...searchKey, SEARCH_WIDE]));
-  const search = useQuery({
-    queryKey: [...searchKey, searchSize],
-    queryFn: () => {
-      const qs = new URLSearchParams({
-        q: query,
-        slot: String(i),
-        only_people: String(people.length > 0),
-        only_dates: String(daysSet !== "any"),
-        pair: String(mode === "pair"),
-        together: String(together),
-        size: String(searchSize),
-        ...between,
-      });
-      if (searchDays != null) qs.set("days", String(searchDays));
-      for (const n of people) qs.append("people", n);
-      return api.get<Candidate[]>(`/api/projects/${p.id}/search?${qs}`);
-    },
-    enabled: source === "search",
-    staleTime: 60_000,
-    refetchOnWindowFocus: false,
-  });
-  const current = { alts, options, search, partners }[source];
-  const found: Candidate[] = useMemo(() => {
-    if (source === "partners")
-      return (partners.data ?? []).map((x, n) => ({ ...x, quality: x.q, landscape: !x.portrait, rank: n }));
-    const raw = current.data ?? [];
-    return source === "search" ? raw.map((x) => ({ ...x, why: [`🔎 ${query}`, ...(x.why ?? [])] })) : raw;
-  }, [source, partners.data, current.data, query]);
-  // the server already leaves these out; this also covers lists cached before the last change
-  const items = useMemo(() => (mode === "pair" ? pairable(found, p, i) : found), [mode, found, p, i]);
-  const { visible, hidden } = useMemo(() => chooserView(items, effSort, show), [items, effSort, show]);
+
   const usedAt = useMemo(() => new Map(p.slots.map((x, k) => [x.asset, k])), [p.slots]);
 
   // ---- actions ----
@@ -319,26 +199,32 @@ function ChooserBody({
     undoToast(text, result);
   };
   const fail = (e: Error) => toast({ text: e.message, tone: "error" });
-  const put = (x: Candidate, src: string = source) => {
-    if (mode === "pair")
-      return act.pair.mutate(
-        { i, asset: x.id },
-        { onSuccess: (r) => done(t("done.pair", { n: i + 1 }), r), onError: fail },
-      );
-    act.slot.mutate(
-      {
-        i,
-        change: {
-          action: "set",
-          asset: x.id,
-          why: x.why,
-          source: src,
-          shown: visible.slice(0, 12).map((y) => y.id),
-        },
-      },
-      { onSuccess: (r) => done(t("done.changed", { n: i + 1 }), r), onError: fail },
+  // one at a time, and saying which photo it replaces: a double tap must not put a photo twice
+  const once = useOneAtATime();
+  const busy = act.slot.isPending || act.pair.isPending;
+  const put = (x: Candidate, src: string = source) =>
+    !busy &&
+    once((settled) =>
+      mode === "pair"
+        ? act.pair.mutate(
+            { i, asset: x.id },
+            { onSuccess: (r) => done(t("done.pair", { n: i + 1 }), r), onError: fail, onSettled: settled },
+          )
+        : act.slot.mutate(
+            {
+              i,
+              change: {
+                action: "set",
+                asset: x.id,
+                why: x.why,
+                source: src,
+                shown: visible.slice(0, 12).map((y) => y.id),
+                expect: s.asset ?? undefined,
+              },
+            },
+            { onSuccess: (r) => done(t("done.changed", { n: i + 1 }), r), onError: fail, onSettled: settled },
+          ),
     );
-  };
   const tryPut = (x: Candidate) => (x.sensitive && confirm !== x.id ? setConfirm(x.id) : put(x));
   const fromLink = (text: string) => {
     const id = immichIdFrom(text);
@@ -393,205 +279,42 @@ function ChooserBody({
     "old",
   ] as Sort[];
   const side = (
-    <aside ref={sideRef} className={`side ${filtersOpen ? "open" : ""}`} aria-label={t("filters")}>
-      <div>
-        <h3 data-filter="days">{t("days.label")}</h3>
-        <div
-          role="radiogroup"
-          aria-label={t("days.label")}
-          onKeyDown={radioKeys(
-            dayChoices.map((d) => d.id),
-            // none chosen (dates of a song part): the arrows start from the first option, where Tab lands
-            unchosen || !dayChoices.some((x) => x.id === days) ? dayChoices[0]!.id : days,
-            (id) => (setDays(id), reset()),
-          )}
-        >
-          {dayChoices.map((d, k) => (
-            <button
-              key={d.id}
-              type="button"
-              className="opt"
-              role="radio"
-              aria-checked={!unchosen && days === d.id}
-              // Tab stops on the group once: on the chosen option, or the first when none is
-              tabIndex={
-                (unchosen || !dayChoices.some((x) => x.id === days) ? k === 0 : days === d.id) ? 0 : -1
-              }
-              onClick={() => (setDays(d.id), reset())}
-            >
-              <span className="radio" />
-              {d.id === "part" && part ? (
-                <span className="two-lines">
-                  {daysLabel(d.id)}
-                  <span className="sub tnum">{dayRange(part, "2-digit")}</span>
-                </span>
-              ) : (
-                daysLabel(d.id)
-              )}
-              {daysHint(d.id) && <span className="hint">{daysHint(d.id)}</span>}
-            </button>
-          ))}
-        </div>
-        {range && !unchosen && (
-          <div className="margins" role="group" aria-label={t("margin.label")}>
-            <MarginSelect label={t("margin.before")} value={before} set={(m) => (setBefore(m), reset())} />
-            <MarginSelect label={t("margin.after")} value={after} set={(m) => (setAfter(m), reset())} />
-          </div>
-        )}
-      </div>
-      <div>
-        <h3 data-filter="people">{t("people.label")}</h3>
-        <div className="row wrap" style={{ gap: 6 }}>
-          {people.map((n) => (
-            <button
-              key={n}
-              type="button"
-              className="chip on"
-              aria-label={t("people.remove", { name: n })}
-              onClick={() => (setPeople(people.filter((x) => x !== n)), reset())}
-            >
-              {n} <X className="ico ico-sm x" aria-hidden />
-            </button>
-          ))}
-          <label className="chip" style={{ position: "relative" }}>
-            <Plus className="ico ico-sm" aria-hidden />
-            {t("people.add")}
-            <select
-              aria-label={t("people.addPerson")}
-              value=""
-              onChange={(e) => e.target.value && (setPeople([...people, e.target.value]), reset())}
-              style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }}
-            >
-              <option value="">{t("people.addPlaceholder")}</option>
-              {addable.map((x) => (
-                <option key={x.name} value={x.name}>
-                  {x.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {people.length > 1 && (
-          <Seg
-            label={t("people.match")}
-            value={match}
-            options={[
-              ["any", t("people.matchAny")],
-              ["all", t("people.matchAll")],
-            ]}
-            set={(v) => (setMatch(v), reset())}
-          />
-        )}
-        <p className="text-caption muted" style={{ margin: "8px 0 0" }}>
-          {together ? t("people.together") : people.length ? t("people.any") : t("people.none")}
-        </p>
-      </div>
-      <div>
-        <h3 data-filter="sort">{t("sort.label")}</h3>
-        <div
-          role="radiogroup"
-          aria-label={t("sort.label")}
-          onKeyDown={radioKeys(sortChoices, effSort, (k) => (setSort(k), reset()))}
-        >
-          {sortChoices.map((k, n) => (
-            <button
-              key={k}
-              type="button"
-              className="opt"
-              role="radio"
-              aria-checked={effSort === k}
-              tabIndex={(sortChoices.includes(effSort) ? effSort === k : n === 0) ? 0 : -1}
-              onClick={() => (setSort(k), reset())}
-            >
-              <span className="radio" />
-              {orderName(k)}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div>
-        <h3 data-filter="show">{t("show.label")}</h3>
-        {mode === "change" && (
-          <Toggle
-            label={t("show.hideUsed")}
-            on={show.hideUsed}
-            set={(v) => setShow({ ...show, hideUsed: v })}
-          />
-        )}
-        <Toggle
-          label={
-            <Trans
-              t={t}
-              i18nKey="show.hideSensitive"
-              components={{ icon: <TriangleAlert className="ico ico-sm warn-text" aria-hidden /> }}
-            />
-          }
-          on={show.hideSensitive}
-          set={(v) => setShow({ ...show, hideSensitive: v })}
-        />
-        <Toggle
-          label={
-            <Trans
-              t={t}
-              i18nKey="show.onlyFav"
-              components={{ icon: <Star className="ico ico-sm" aria-hidden /> }}
-            />
-          }
-          on={show.onlyFav}
-          set={(v) => setShow({ ...show, onlyFav: v })}
-        />
-        <Seg
-          label={t("show.shape")}
-          value={show.shape}
-          options={[
-            ["all", t("show.shapeAll")],
-            ["portrait", t("show.portrait")],
-            ["landscape", t("show.landscape")],
-          ]}
-          set={(v) => setShow({ ...show, shape: v })}
-        />
-        {mode === "change" && (
-          <Seg
-            label={t("show.type")}
-            value={show.type}
-            options={[
-              ["all", t("show.typeAll")],
-              ["photo", t("show.photos")],
-              ["video", t("show.videos")],
-            ]}
-            set={(v) => setShow({ ...show, type: v })}
-          />
-        )}
-      </div>
-      <div>
-        <h3>{t("howMany.label")}</h3>
-        <Seg
-          label={t("howMany.label")}
-          value={all ? "all" : "fit"}
-          options={[
-            ["fit", t("howMany.fit")],
-            ["all", t("howMany.all")],
-          ]}
-          set={(v) => {
-            setAll(v === "all");
-            setQuery("");
-            if (v === "all" && sort === "fit") setSort("near");
-            if (v === "fit" && sort === "near") setSort("fit");
-            reset();
-          }}
-        />
-        <p className="text-caption muted" style={{ margin: "8px 0 0" }}>
-          {t("howMany.hint")}
-        </p>
-      </div>
-      <button
-        type="button"
-        className="btn primary only-mobile see-photos"
-        onClick={() => setFiltersOpen(false)}
-      >
-        {t("seePhotos")}
-      </button>
-    </aside>
+    <ChooserFilters
+      sideRef={sideRef}
+      open={filtersOpen}
+      onDone={() => setFiltersOpen(false)}
+      mode={mode}
+      dayChoices={dayChoices}
+      days={days}
+      unchosen={unchosen}
+      onDays={(id) => (setDays(id), reset())}
+      part={part}
+      range={range}
+      before={before}
+      after={after}
+      onBefore={(m) => (setBefore(m), reset())}
+      onAfter={(m) => (setAfter(m), reset())}
+      people={people}
+      addable={addable}
+      onPeople={(list) => (setPeople(list), reset())}
+      match={match}
+      onMatch={(v) => (setMatch(v), reset())}
+      together={together}
+      sortChoices={sortChoices}
+      effSort={effSort}
+      onSort={(k) => (setSort(k), reset())}
+      orderName={orderName}
+      show={show}
+      setShow={setShow}
+      all={all}
+      onHowMany={(v) => {
+        setAll(v === "all");
+        setQuery("");
+        if (v === "all" && sort === "fit") setSort("near");
+        if (v === "fit" && sort === "near") setSort("fit");
+        reset();
+      }}
+    />
   );
 
   return (
@@ -667,12 +390,16 @@ function ChooserBody({
               type="button"
               className="btn"
               onClick={() =>
-                act.pair.mutate(
-                  { i, asset: null },
-                  {
-                    onSuccess: (r) => done(t("done.auto", { n: i + 1 }), r),
-                    onError: fail,
-                  },
+                !busy &&
+                once((settled) =>
+                  act.pair.mutate(
+                    { i, asset: null },
+                    {
+                      onSuccess: (r) => done(t("done.auto", { n: i + 1 }), r),
+                      onError: fail,
+                      onSettled: settled,
+                    },
+                  ),
                 )
               }
             >
@@ -728,17 +455,6 @@ function ChooserBody({
       </section>
     </div>
   );
-}
-
-/** The photos that can be the second photo of shot i. */
-export function pairable<T extends Pick<Candidate, "id" | "used" | "video">>(
-  items: T[],
-  p: Project,
-  i: number,
-): T[] {
-  const taken = new Set(p.slots.map((x) => x.asset));
-  for (const [k, id] of Object.entries(p.pair_overrides ?? {})) if (Number(k) !== i) taken.add(id);
-  return items.filter((x) => !taken.has(x.id) && !x.used && !x.video && !p.assets[x.id]?.video);
 }
 
 /** Immich people named in a lyric line, as whole words with a capital letter («With Nico and Lía»). */
