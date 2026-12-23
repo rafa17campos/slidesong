@@ -1,0 +1,87 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":separateMajorReleases"
+  ],
+  "minimumReleaseAge": "3 days",
+  "constraints": {
+    "npm": "<12"
+  },
+  "ignorePaths": [
+    "**/node_modules/**",
+    "scorer/**",
+    "tagger/**"
+  ],
+  "packageRules": [
+    {
+      "description": "Group all non-major updates",
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "all non-major dependencies",
+      "groupSlug": "minor-patch"
+    },
+    {
+      "description": "Pin the base images to a digest: their tags float, so a patched image only shows up as a new digest",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "pinDigests": true
+    },
+    {
+      "description": "Digest changes go in one PR of their own. A digest has no release date to wait on, so they skip the release-age hold",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchUpdateTypes": [
+        "pin",
+        "pinDigest",
+        "digest"
+      ],
+      "minimumReleaseAge": null,
+      "groupName": "docker base images",
+      "groupSlug": "docker-base-images"
+    },
+    {
+      "description": "npm 12 refuses the registry tarball of a package with bundled dependencies (npm/cli#9800), and the lockfile has some, so the constraint above stays until that is fixed",
+      "matchManagers": [
+        "renovate-config"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "typescript-eslint does not support TypeScript 6.1 or later yet, and the lint step needs it",
+      "matchPackageNames": [
+        "typescript"
+      ],
+      "allowedVersions": "<6.1.0"
+    },
+    {
+      "description": "react-i18next asks for the matching i18next major",
+      "matchPackageNames": [
+        "i18next",
+        "react-i18next"
+      ],
+      "groupName": "i18next",
+      "matchUpdateTypes": [
+        "major"
+      ]
+    },
+    {
+      "description": "Capped on purpose: only the Windows GPU worker uses it, and CI does not run it",
+      "matchPackageNames": [
+        "nvidia-cublas-cu12"
+      ],
+      "enabled": false
+    }
+  ],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on monday"
+    ]
+  },
+  "osvVulnerabilityAlerts": true
+}
