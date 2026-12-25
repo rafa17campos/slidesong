@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import guard, schema, insight, remote
+from . import guard, schema, insight, own, remote
 from . import config
 from . import api_images, api_learning, api_media, api_projects, api_shots, api_system, store, web
 
@@ -43,8 +43,8 @@ def cleanup_after_restart():
                 shutil.rmtree(d, ignore_errors=True)
             continue
         try:
-            p = json.loads(f.read_text())
-        except (OSError, ValueError):
+            p = {**json.loads(f.read_text()), "id": d.name}
+        except (OSError, ValueError, TypeError):
             continue
         try:
             changed = schema.upgrade(p)  # older projects, a restored backup: stored up to date
@@ -82,6 +82,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1024, exclude_content_types=DEFA
     "video/mp4", "video/quicktime", "audio/mpeg", "audio/wav", "audio/mp4", "audio/ogg", "audio/flac",
     "image/jpeg", "image/webp", "image/png", "image/avif", "image/heic", "image/heif", "application/zip",
     "font/woff2", "application/octet-stream"))
+app.add_middleware(guard.BodyLimit, files=api_projects.MAX_SONG + own.MAX_IMAGES * own.MAX_BYTES)
 app.add_middleware(guard.SameOrigin)  # inside Language: its refusal is in the request's language
 app.add_middleware(web.Language)
 _redirects = dict(x.split("=", 1) for x in (config.env("HOST_REDIRECTS", "") or "").replace(" ", "").split(",")

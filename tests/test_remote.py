@@ -88,9 +88,18 @@ class _Result:
     def raise_for_status(self):
         pass
 
-    def read(self):
+    def iter_bytes(self, size):
         import json
-        return json.dumps(self.body).encode()
+        yield json.dumps(self.body).encode()
+
+
+def test_a_result_that_is_too_big_is_not_kept(worker, monkeypatch):
+    states, calls = worker
+    states.append({"state": "done"})
+    monkeypatch.setattr(remote, "MAX_JSON", 10)
+    monkeypatch.setattr(httpx, "stream", lambda method, url, **kw: _Result([{"id": "a", "tags": []}]))
+    with pytest.raises(remote.WorkerGone, match="too big"):
+        remote.tag([{"id": "a"}])
 
 
 def test_the_client_waits_as_long_as_the_worker_gives_the_job(worker, monkeypatch):

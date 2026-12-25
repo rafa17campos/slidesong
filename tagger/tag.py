@@ -61,7 +61,8 @@ def main(inp, outp):
     from ram.models import ram_plus
     job = json.loads(Path(inp).read_text(encoding="utf-8"))
     base, client = _image_source(job)
-    ckpt = hf_hub_download("xinyu1205/recognize-anything-plus-model", "ram_plus_swin_large_14m.pth")  # worker.TAGGER_MODEL
+    ckpt = hf_hub_download("xinyu1205/recognize-anything-plus-model", "ram_plus_swin_large_14m.pth",
+                           revision="84d4aee3a0265c4e0df1f714f0572011d1bf2ec3")
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     model = ram_plus(pretrained=ckpt, image_size=384, vit="swin_l").eval().to(dev)
     transform = get_transform(image_size=384)

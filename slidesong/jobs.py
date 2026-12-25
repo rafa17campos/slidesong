@@ -407,7 +407,7 @@ def job_export(pid):
                     remote.clips(light, tmp / "clips.zip", lambda x: progress(0.85 * x), images)
                     with zipfile.ZipFile(tmp / "clips.zip") as z:
                         z.extractall(tmp / "clips")
-                    clips = json.loads((tmp / "clips" / "clips.json").read_text())
+                    clips = export.checked_clips(json.loads((tmp / "clips" / "clips.json").read_text()))
                 except remote.WorkerGone as e:
                     print("worker:", e, "-> rendering the clips locally")
             if clips is None:

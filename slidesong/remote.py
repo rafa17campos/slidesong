@@ -1,6 +1,8 @@
 """Client for the GPU worker. If it does not answer, the app does the work locally."""
+import hashlib
+import hmac
 import json
-import os
+import secrets
 import time
 from pathlib import Path
 
@@ -9,7 +11,7 @@ from . import config
 from .limits import JOB_BASE, WAIT_SLACK, finite, job_limit, song_limit
 
 URL = config.env("WORKER_URL", "").rstrip("/")
-TOKEN = os.environ.get("WORKER_TOKEN", "")
+TOKEN = config.token("WORKER_TOKEN")
 NAME = config.env("WORKER_NAME", "GPU computer")
 
 
@@ -46,15 +48,38 @@ def warn_if_half_configured():
               f"{'SLIDESONG_WORKER_URL' if URL else 'WORKER_TOKEN'} is set")
 
 
+def proof(token: str, nonce: str) -> str:
+    """What only somebody with the token can answer to `nonce`, without saying the token."""
+    return hmac.new(token.encode(), f"slidesong-worker:{nonce}".encode(), hashlib.sha256).hexdigest()
+
+
+_unproven = False  # said once, not at every look
+
+
 def health() -> dict | None:
-    """The worker's /health (with `busy`), or None when it does not answer."""
+    """The worker's /health (with `busy`), or None when it does not answer or does not prove that it has the token:
+    the GPU machine is often off, and whoever had its address meanwhile would be sent the token, songs and photos."""
+    global _unproven
     if not configured():
         return None
+    nonce = secrets.token_hex(16)
     try:
-        r = httpx.get(URL + "/health", timeout=1.5)
-        return r.json() if r.status_code == 200 else None
+        r = httpx.get(URL + "/health", params={"nonce": nonce}, timeout=1.5)
+        h = r.json() if r.status_code == 200 else None
+        if not isinstance(h, dict):
+            return None
+        given = h.pop("proofs", None) or []
+        want = proof(TOKEN, nonce)
+        if any(isinstance(p, str) and hmac.compare_digest(p.encode(), want.encode()) for p in given):
+            _unproven = False
+            return h
     except Exception:
         return None
+    if not _unproven:
+        _unproven = True
+        print(f"{NAME} left aside: it does not prove that it has WORKER_TOKEN. Update the worker's files to this "
+              "version of Slidesong and check that both have the same token")
+    return None
 
 
 def available() -> dict | None:
@@ -88,6 +113,7 @@ def _h():
     return {"Authorization": f"Bearer {TOKEN}"}
 
 
+MAX_JSON = 64 * 2 ** 20  # a result kept in memory (words, scores, tags)
 MAX_MISSES = 20  # answers in a row that are not the job (network errors, 5xx, a proxy's page) before giving up
 
 
@@ -161,7 +187,12 @@ def _wait(jid, progress, out_path=None, limit=None):
                             f.write(chunk)
                     tmp.replace(out_path)
                     return out_path
-                return json.loads(r.read())
+                got = bytearray()
+                for chunk in r.iter_bytes(1 << 20):
+                    got += chunk
+                    if len(got) > MAX_JSON:
+                        raise WorkerGone(f"{NAME} gave a result that is too big")
+                return json.loads(got)
         except httpx.HTTPError as e:
             raise WorkerGone(f"{NAME} did not give the result: {type(e).__name__}")
     finally:  # done, failed, cancelled or given up: nothing of it is wanted on the worker any more

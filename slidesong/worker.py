@@ -35,13 +35,13 @@ if sys.platform == "win32":
             os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ["PATH"]
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
-from . import analyze, render, videoframes, own
+from . import analyze, guard, remote, render, videoframes, own
 from . import config
 from .limits import GRACE, MAX, deep_limit, finite, job_limit, song_limit
 
-TOKEN = os.environ.get("WORKER_TOKEN", "")  # Slidesong's (it also lets the worker fetch photos through Slidesong)
+TOKEN = config.token("WORKER_TOKEN")  # Slidesong's (it also lets the worker fetch photos through Slidesong)
 
 
 def _tokens() -> dict[str, str]:
@@ -50,7 +50,9 @@ def _tokens() -> dict[str, str]:
     out = {"slidesong": TOKEN} if TOKEN else {}
     for part in os.environ.get("WORKER_TOKENS", "").split(","):
         name, _, tok = part.partition(":")
-        if name.strip() and tok.strip():
+        if tok.strip().startswith("change-me"):
+            print(f"WORKER_TOKENS: the token of {name.strip()} is still the example's: left aside until it is changed")
+        elif name.strip() and tok.strip():
             out[name.strip()] = tok.strip()
     return out
 
@@ -84,6 +86,7 @@ async def lifespan(_app):
 app = FastAPI(title="Slidesong worker", lifespan=lifespan)
 _jobs: dict[str, dict] = {}
 _busy = threading.Lock()
+SONG_BYTES = 512 * 2 ** 20  # with a job, at most (as api_projects.MAX_SONG)
 
 
 def auth(authorization: str = Header("")) -> str:
@@ -93,6 +96,26 @@ def auth(authorization: str = Header("")) -> str:
         if hmac.compare_digest(given, f"Bearer {tok}".encode()):
             return name
     raise HTTPException(401)
+
+
+class TokenFirst:
+    """No token, no reading: the endpoints check it too, but only once the body (a song, images) has been taken in."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"] != "/health":
+            given = next((v.decode("latin-1") for k, v in scope["headers"] if k.lower() == b"authorization"), "")
+            try:
+                auth(given)
+            except HTTPException:
+                return await JSONResponse({"detail": "Unauthorized"}, status_code=401)(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(guard.BodyLimit, files=SONG_BYTES + own.MAX_IMAGES * own.MAX_BYTES)
+app.add_middleware(TokenFirst)
 
 
 def _immich_client():
@@ -296,10 +319,12 @@ def _own_job(jid, client):
 
 
 @app.get("/health")
-def health():
+def health(nonce: str = ""):
+    """What this worker can do. It needs no token; `nonce` has it prove that it has the client's (remote.health)."""
     import shutil as sh
     sc, tg = analyser(SCORER_DIR), analyser(TAGGER_DIR)
-    return {"ok": True, "busy": _busy.locked(), "scorer": bool(_scorer_python()),
+    proofs = [remote.proof(t, nonce) for t in TOKENS.values()] if re.fullmatch(r"[0-9a-f]{32}", nonce) else []
+    return {"ok": True, "proofs": proofs, "busy": _busy.locked(), "scorer": bool(_scorer_python()),
             "tagger": bool(_venv_python(TAGGER_DIR)),
             "vcodec": config.env("VCODEC", "libx264"),
             "whisper": os.environ.get("WHISPER_DEVICE", "cpu"), "ffmpeg": bool(sh.which("ffmpeg")),
@@ -331,6 +356,12 @@ def analyser(folder) -> dict:
         return {}
 
 
+def _song_ext(song):
+    """The song's extension, for the file it is written to here: the client's name is not trusted with more."""
+    ext = Path(song.filename or "").suffix.lower()
+    return ext if re.fullmatch(r"\.[a-z0-9]{1,5}", ext) else ".mp3"
+
+
 async def _read_images(images):
     """The project's own images sent with a job: {file name: bytes}, only names that are their ids."""
     return {f.filename: await f.read() for f in images
@@ -354,7 +385,7 @@ async def post_render(project: str = Form(...), quality: str = Form("preview"), 
     size = render.SIZES.get(quality, render.SIZES["preview"])
     data = await song.read()
     sent = await _read_images(images)
-    ext = Path(song.filename or "song.mp3").suffix or ".mp3"
+    ext = _song_ext(song)
 
     def fn(d, prog):
         (d / f"song{ext}").write_bytes(data)
@@ -389,7 +420,7 @@ async def post_transcribe(lines: str = Form(...), song: UploadFile = File(...), 
                           client: str = Depends(auth)):
     lyrics = json.loads(lines)
     data = await song.read()
-    ext = Path(song.filename or "song.mp3").suffix or ".mp3"
+    ext = _song_ext(song)
 
     def fn(d, prog):
         (d / f"song{ext}").write_bytes(data)

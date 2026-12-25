@@ -11,6 +11,7 @@ import numpy as np
 from . import immich
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from . import config
+from .analyze import SONG_ONLY
 
 try:
     import pillow_heif
@@ -889,7 +890,8 @@ def render(project, assets, song_path, out_path, size=(1920, 1080), progress=Non
         audio_cut = ["-ss", f"{f0 / FPS:.3f}", "-t", f"{(f1 - f0) / FPS:.3f}"]
     tmp = Path(str(out_path) + ".part.mp4")
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS),
-           "-i", "-", *audio_cut, "-i", str(song_path), "-map", "0:v", "-map", "1:a", *video_codec_args(W, fps), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+           "-i", "-", *audio_cut, *SONG_ONLY, "-i", str(song_path), "-map", "0:v", "-map", "1:a",
+           *video_codec_args(W, fps), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
            "-shortest", "-movflags", "+faststart", str(tmp)]
     proc = _popen(cmd, stdin=subprocess.PIPE)
     k = 0

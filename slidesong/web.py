@@ -82,4 +82,7 @@ def web_index(path: str = ""):
     f = WEB / "index.html"
     if not f.exists():
         raise HTTPException(404, tr("The interface is not built (cd frontend && npm run build)"))
-    return FileResponse(f, media_type="text/html", headers={"Cache-Control": "no-cache"})
+    return FileResponse(f, media_type="text/html", headers={
+        "Cache-Control": "no-cache",
+        # not inside another site's page ('self': a backup is downloaded through a frame of our own)
+        "Content-Security-Policy": "frame-ancestors 'self'", "X-Frame-Options": "SAMEORIGIN"})

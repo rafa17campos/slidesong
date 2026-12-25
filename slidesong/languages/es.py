@@ -70,6 +70,8 @@ TEXTS: dict[str, str] = {
     "This project was saved by a newer Slidesong: update Slidesong to open it":
         "Este proyecto lo guardó un Slidesong más nuevo: actualiza Slidesong para abrirlo",
     "Project not found": "Proyecto no encontrado",
+    "This project's song is not a file of its own": "La canción de este proyecto no es un archivo suyo",
+    "The song is too big (512 MB at most)": "La canción es demasiado grande (512 MB como máximo)",
     "The image is too big (30 MB at most)": "La imagen es demasiado grande (30 MB como máximo)",
     "That file is not an image that can be read": "Ese archivo no es una imagen que se pueda leer",
     "Couldn't download that link": "No se ha podido descargar ese enlace",

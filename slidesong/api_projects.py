@@ -14,6 +14,7 @@ from fastapi import APIRouter
 from . import api_learning, api_system, jobs, planning, store, views
 
 router = APIRouter()
+MAX_SONG = 512 * 2 ** 20  # bytes: more than an hour of WAV
 
 
 @router.post("/api/projects/{pid}/cancel")
@@ -315,8 +316,13 @@ def api_song(pid: str, file: UploadFile = File(...)):
     try:
         try:
             with open(tmp, "wb") as fh:
-                shutil.copyfileobj(file.file, fh, 1 << 20)
+                while chunk := file.file.read(1 << 20):
+                    if fh.tell() + len(chunk) > MAX_SONG:
+                        raise HTTPException(413, tr("The song is too big (512 MB at most)"))
+                    fh.write(chunk)
             dur = analyze.duration(tmp)
+        except HTTPException:
+            raise
         except Exception:
             raise HTTPException(400, tr("That file doesn't look like a song that can be read"))
         name = "song" + ext
