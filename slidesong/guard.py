@@ -3,6 +3,7 @@
 - SameOrigin: a change is only accepted from Slidesong's own page (a form or a script on another site could
   otherwise create or alter things here, or have a backup made); so are the reads that cost a lot or write
   (COSTLY_GETS).
+- BodyLimit: no request is read past a size no real one has.
 - LocalNames: without SLIDESONG_ALLOWED_HOSTS, only names that a stranger's site cannot point at this server are
   answered to (DNS rebinding, which would let it read the photos as if it were Slidesong's page).
 
@@ -12,6 +13,7 @@ import ipaddress
 import re
 from urllib.parse import urlsplit
 
+from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse, PlainTextResponse
 
 from . import i18n
@@ -80,6 +82,33 @@ class SameOrigin:
             await JSONResponse({"detail": why}, status_code=403)(scope, receive, send)
             return
         await self.app(scope, receive, send)
+
+
+class BodyLimit:
+    """Refuses bodies over `files` bytes when they carry files (multipart), over `other` when not: those are read
+    into memory. Counted as they come, whatever Content-Length says."""
+
+    def __init__(self, app, files: int, other: int = 32 * 2 ** 20):
+        self.app, self.files, self.other = app, files, other
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = _headers(scope)
+        limit = self.files if headers.get("content-type", "").lower().startswith("multipart/") else self.other
+        length = headers.get("content-length", "")
+        if length.isdigit() and int(length) > limit:
+            return await JSONResponse({"detail": "Too big"}, status_code=413)(scope, receive, send)
+        seen = 0
+
+        async def counted():
+            nonlocal seen
+            message = await receive()
+            seen += len(message.get("body", b""))
+            if seen > limit:
+                raise HTTPException(413, "Too big")
+            return message
+        await self.app(scope, counted, send)
 
 
 class LocalNames:

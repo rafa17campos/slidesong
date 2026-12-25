@@ -17,15 +17,29 @@ PACES = {"slow": 5.5, "normal": 4.0, "fast": 2.0,  # target seconds per shot (be
          "parts": 24.0}  # one image per part of the song (videos made with a few images)
 
 
+# before the "-i" of any song: FFmpeg goes by what a file holds, not by its name, and a playlist (DASH, HLS, concat)
+# called song.mp3 would have it open whatever other files and addresses it lists
+SONG_ONLY = ("-format_whitelist", "mp3,aac,wav,mov,ogg,flac", "-protocol_whitelist", "file")
+
+
 def duration(path) -> float:
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)],
+    out = subprocess.run(["ffprobe", "-v", "error", *SONG_ONLY, "-show_entries", "format=duration", "-of", "json",
+                          "-i", str(path)],
                          capture_output=True, text=True, check=True).stdout
     return float(json.loads(out)["format"]["duration"])
 
 
+def _load(path):
+    """The song's samples. Some versions of librosa hand what they cannot read to FFmpeg, without SONG_ONLY: checked
+    with it first."""
+    import librosa
+    duration(path)
+    return librosa.load(str(path), sr=22050, mono=True)
+
+
 def beats(path):
     import librosa
-    y, sr = librosa.load(str(path), sr=22050, mono=True)
+    y, sr = _load(path)
     tempo, bt = librosa.beat.beat_track(y=y, sr=sr, units="time")
     tempo = float(np.atleast_1d(tempo)[0])
     return tempo, [round(float(b), 3) for b in bt]
@@ -81,7 +95,7 @@ def lyric_sections(text: str):
 def audio_features(path, beat_times):
     """Per-beat onset strength and loudness (0..1 percentiles) and the downbeat phase (bar of 4)."""
     import librosa
-    y, sr = librosa.load(str(path), sr=22050, mono=True)
+    y, sr = _load(path)
     hop = 512
     onset = librosa.onset.onset_strength(y=y, sr=sr, hop_length=hop)
     rms = librosa.feature.rms(y=y, hop_length=hop)[0]
@@ -117,7 +131,8 @@ def transcribe(path, lyrics_lines, progress=None, language=None):
                          compute_type="float16" if dev == "cuda" else "int8", download_root=str(MODELS_DIR))
     prompt = " ".join(lyrics_lines)[:400]
     # decode with ffmpeg (avoids depending on the PyAV version)
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+    raw = subprocess.run(["ffmpeg", "-v", "error", *SONG_ONLY, "-i", str(path), "-ac", "1", "-ar", "16000",
+                          "-f", "f32le", "-"],
                          capture_output=True, check=True).stdout
     audio = np.frombuffer(raw, dtype=np.float32)
     segs, info = model.transcribe(audio, language=language or None, word_timestamps=True, initial_prompt=prompt,

@@ -8,6 +8,7 @@ relative to the package (it can be unzipped anywhere), so an editor may ask to r
 in transitions.txt with the app's choice, so they can be redone with the editor's own effects.
 """
 import json
+import re
 import zipfile
 from pathlib import Path
 
@@ -151,6 +152,17 @@ def srt(subs):
         ms = int(round(x * 1000))
         return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
     return "\n".join(f"{n}\n{ts(s['start'])} --> {ts(s['end'])}\n{s['text']}\n" for n, s in enumerate(subs, 1))
+
+
+CLIP = re.compile(r"shot_\d{3,6}\.mp4")
+
+
+def checked_clips(clips) -> list[dict]:
+    """The clips.json of the worker: its file names become paths here, so only the ones render_clips gives."""
+    if not (isinstance(clips, list) and all(isinstance(c, dict) and isinstance(c.get("file"), str)
+                                            and CLIP.fullmatch(c["file"]) for c in clips)):
+        raise ValueError("the worker's clips.json is not a list of clips")
+    return clips
 
 
 def write_package(zip_path, project, clips_dir, clips, song_path, photos, title, subs=()):

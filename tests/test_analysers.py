@@ -92,6 +92,12 @@ def test_the_face_model_is_only_kept_when_it_is_the_one_expected(download_checke
     assert dest.read_bytes() == b"model bytes" and sorted(tmp_path.iterdir()) == [dest, src]
 
 
+def test_the_other_models_are_pinned():
+    score, tag = ((ROOT / f).read_text(encoding="utf-8") for f in ("scorer/score.py", "tagger/tag.py"))
+    assert "/raw/main/" not in score and "AESTHETIC_SHA256)" in score and "revision=SIGLIP_REVISION" in score
+    assert "trust_remote_code" not in score and 'revision="' in tag
+
+
 def test_the_face_model_is_pinned():
     src = (ROOT / "scorer" / "score.py").read_text(encoding="utf-8")
     assert "/latest/" not in src and 'LANDMARKER_SHA256 = "' in src

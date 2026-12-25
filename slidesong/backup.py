@@ -29,19 +29,23 @@ WHOLE_FILES = ("feedback.jsonl", "learning.json", "weights.json", "tuning.json",
 STORED = {".mp3", ".mp4", ".m4a", ".wav", ".ogg", ".flac", ".aac", ".mov"}
 
 
+def _own(folder: Path, name) -> Path | None:
+    """The file `name` of `folder` itself: not one elsewhere, by a path or by a link. A restored project.json may say
+    anything, and what it names would go in the next backup."""
+    if not isinstance(name, str) or not name or Path(name).name != name or "\\" in name:
+        return None
+    f = folder / name
+    return f if f.is_file() and not f.is_symlink() else None
+
+
 def project_files(d: Path, p: dict, videos: bool) -> list[Path]:
     """The files of one project that go in a backup."""
-    out = [d / n for n in PROJECT_FILES if (d / n).exists()]
-    song = (p.get("song") or {}).get("file")
-    if song and (d / song).exists():
-        out.append(d / song)
-    out += sorted(d.glob("images/*"))  # the project's own images: there is no other copy
+    out = [_own(d, n) for n in PROJECT_FILES]
+    out.append(_own(d, (p.get("song") or {}).get("file")))
+    out += [_own(d / "images", f.name) for f in sorted(d.glob("images/*"))]  # there is no other copy
     if videos:
-        for r in p.get("renders") or []:
-            f = d / "renders" / r.get("file", "")
-            if r.get("file") and f.is_file():
-                out.append(f)
-    return out
+        out += [_own(d / "renders", r.get("file")) for r in p.get("renders") or []]
+    return [f for f in out if f]
 
 
 def videos_size(d: Path, p: dict) -> int:

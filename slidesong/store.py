@@ -55,9 +55,17 @@ def pdir(pid) -> Path:
     return d
 
 
+SONG = re.compile(r"song\.\w+")  # a project's song, always in its own folder
+
+
 def load(pid) -> dict:
-    """A project, brought up to date in memory (its next save stores it so; schema.py)."""
+    """A project, brought up to date in memory (its next save stores it so; schema.py). It may come from a backup
+    somebody else made: what in it says where to read or write is checked, not believed."""
     p = json.loads((pdir(pid) / "project.json").read_text())
+    p["id"] = pid
+    song = (p.get("song") or {}).get("file")
+    if song and not SONG.fullmatch(str(song)):
+        raise HTTPException(409, tr("This project's song is not a file of its own"))
     try:
         schema.upgrade(p)
     except schema.TooNew:
@@ -126,8 +134,8 @@ def read_all():
         f = d / "project.json"
         if f.exists():
             try:
-                yield d, json.loads(f.read_text())
-            except (OSError, ValueError) as e:
+                yield d, {**json.loads(f.read_text()), "id": d.name}
+            except (OSError, ValueError, TypeError) as e:
                 print(f"project {d.name} unreadable:", e)
 
 

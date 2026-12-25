@@ -48,6 +48,12 @@ LANDMARKER = HERE / "face_landmarker.task"
 LANDMARKER_URL = ("https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/"
                   "float16/1/face_landmarker.task")
 LANDMARKER_SHA256 = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+# the weights of the aesthetic predictor and of the model under it, exactly these
+AESTHETIC = HERE / "aesthetic_predictor_v2_5.pth"
+AESTHETIC_URL = ("https://github.com/discus0434/aesthetic-predictor-v2-5/raw/3125a9e1f275092432ffc336f2908eda812c373c/"
+                 "models/aesthetic_predictor_v2_5.pth")
+AESTHETIC_SHA256 = "a6caf256b3dc434273c98dcb12f6bf17c5d4fc647d8df11f038386923dd06220"
+SIGLIP_REVISION = "9fdffc58afc957d1a03a25b10dba0329ab15c2a3"  # google/siglip-so400m-patch14-384
 BATCH = 16
 VERSION = 4  # 4: faces[].person_id
 ORIGINAL_BELOW = 200
@@ -56,7 +62,11 @@ ORIGINALS_AT_ONCE = 2  # decoded originals in memory at the same time
 
 def load_aesthetic():
     from aesthetic_predictor_v2_5 import convert_v2_5_from_siglip
-    model, prep = convert_v2_5_from_siglip(low_cpu_mem_usage=True, trust_remote_code=True)
+    if not AESTHETIC.exists():
+        download_checked(AESTHETIC_URL, AESTHETIC, AESTHETIC_SHA256)
+    # given its file, the package reads it with torch.load, which takes tensors only; left to download it itself, it
+    # would take the latest one and unpickle whatever is in it
+    model, prep = convert_v2_5_from_siglip(str(AESTHETIC), low_cpu_mem_usage=True, revision=SIGLIP_REVISION)
     dtype = torch.float16 if torch.cuda.is_available() else torch.float32  # Turing has no bfloat16
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     return model.to(dtype).to(dev).eval(), prep, dtype, dev

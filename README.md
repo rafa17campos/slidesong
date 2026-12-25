@@ -112,7 +112,8 @@ Make a [backup](#backups) first. Then:
 ```sh
 git pull && docker compose up -d --build
 ```
-With a [GPU worker](#gpu-worker-optional), copy its files again too and restart it, so both run the same code.
+With a [GPU worker](#gpu-worker-optional), copy its files again too and restart it, so both run the same code. An
+older worker that cannot prove that it has the token is left aside, and the work is done on the Slidesong machine.
 
 ## GPU worker (optional)
 `slidesong/worker.py` runs the heavy jobs on a machine with an NVIDIA GPU: Whisper large-v3 on CUDA, rendering
@@ -128,15 +129,18 @@ first jobs download several gigabytes of models.
    `worker/start-worker.sh` (Linux) to a folder on the GPU machine; run `uv sync --extra gpu` there. For the
    scores and tags, copy `scorer/` and `tagger/` next to it and run `uv sync` inside each. (Tested on Windows with
    an RTX 2070; on Linux you also need CUDA 12 and cuDNN 9 for faster-whisper.)
-2. `worker.env` next to the start script (see `worker/worker.env.example`): a token, and a read-only Immich key of
+2. `worker.env` next to the start script (see `worker/worker.env.example`): a token (`openssl rand -hex 32` makes a
+   good one; `change-me` is not accepted), and a read-only Immich key of
    its own (`asset.read`, `asset.view`, `asset.download`, `face.read`) so it fetches photos and faces itself
    (`asset.download` is for the originals the scorer measures small faces on). Without that key it
    gets them through Slidesong (`SLIDESONG_IMAGES_URL`).
 3. In Slidesong's `secrets.env`: `SLIDESONG_WORKER_URL` and the same `WORKER_TOKEN`. If the worker reaches
    Slidesong (`SLIDESONG_IMAGES_URL`) by a domain name, or you set `SLIDESONG_ALLOWED_HOSTS`, include that name in it.
-4. Start it by hand when you make videos. Before each job Slidesong checks `GET /health`; if the worker is off,
+4. Start it by hand when you make videos. Before each job Slidesong checks `GET /health`, where the worker
+   proves that it has the same token (Slidesong sends it nothing otherwise); if the worker is off,
    jobs run locally; if it is busy, they wait for it (up to 15 minutes). The photo analysis waits for it. One job at
-   a time. Firewall its port (8097) so only its clients reach it.
+   a time. Firewall its port (8097) so only its clients reach it: it is plain http, so
+   whoever can read the network between them can read the token.
 
 Every job has a generous time limit (30 minutes plus a share per photo or per second of song, never over 24 hours):
 past it the worker stops the job, which ends in an error; a job stuck past it has its processes (ffmpeg, the
@@ -201,7 +205,7 @@ hand and the photo analysis for a whole backup (one backup at a time). Photos st
 (`python -c "from pathlib import Path; from slidesong import backup; print(backup.verify(Path('backup.zip')))"`).
 From a script it is a POST: `curl -X POST -o backup.zip 'http://slidesong:8096/api/backup?videos=true'` (`?project=<id>`
 for one project).
-To restore: stop Slidesong, unzip over the data folder (`unzip -o backup.zip -d data`), start it again. Projects
+Only restore backups you made. To restore: stop Slidesong, unzip over the data folder (`unzip -o backup.zip -d data`), start it again. Projects
 from an older Slidesong are brought up to date when it starts; one saved by a newer Slidesong only opens there.
 
 ## Development
