@@ -14,7 +14,13 @@ function Probe() {
   return <button type="button">page</button>;
 }
 
-const frame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
+// jsdom paints frames on setTimeout: with fake timers they have to be moved on by hand
+const frame = () =>
+  act(async () => {
+    const painted = new Promise<void>((r) => requestAnimationFrame(() => r()));
+    if (vi.isFakeTimers()) vi.advanceTimersByTime(20);
+    await painted;
+  });
 const toastEl = () => document.querySelector<HTMLElement>(".toast");
 
 async function setup(action?: () => void) {

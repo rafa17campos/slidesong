@@ -59,6 +59,16 @@
       "allowedVersions": "<6.1.0"
     },
     {
+      "description": "opentimelineio has no wheel for Python 3.14 (its source needs a compiler the image does not have) and onnxruntime has none for 3.15. Raise this when https://pypi.org/project/OpenTimelineIO/#files lists a cp314 one, or a cp315 one there and in onnxruntime",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchPackageNames": [
+        "python"
+      ],
+      "allowedVersions": "<3.14"
+    },
+    {
       "description": "react-i18next asks for the matching i18next major",
       "matchPackageNames": [
         "i18next",
