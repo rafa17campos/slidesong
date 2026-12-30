@@ -2,9 +2,12 @@
 # Immich via the API (read-only key) and, optionally, its smart_search vectors through a read-only role.
 services:
   slidesong:
-    build: .
-    image: slidesong:local
+    # published by the CI on every change to main that passes its tests; another one:
+    # SLIDESONG_IMAGE=ghcr.io/rafa17campos/slidesong:sha-<commit> (or one built here, see the README)
+    image: ${SLIDESONG_IMAGE:-ghcr.io/rafa17campos/slidesong:main}
     container_name: slidesong
+    labels:
+      wud.watch.digest: "true"  # for WUD, if you use it: main moves with every change
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"   # the owner of the data folder (set them in .env)
     network_mode: host          # reach Immich (API, Postgres) and its ML service on the host network

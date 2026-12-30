@@ -40,7 +40,7 @@ How to use it, step by step: the [user guide](docs/user-guide.md) ([en español]
 git clone https://github.com/rafa17campos/slidesong.git && cd slidesong
 cp secrets.env.example secrets.env && chmod 600 secrets.env   # then set IMMICH_URL and IMMICH_API_KEY
 mkdir -p data                                                  # yours: if Docker creates it, it is root's
-docker compose up -d --build                                   # http://localhost:8096
+docker compose up -d                                           # http://localhost:8096
 ```
 The container runs as user 1000:1000. If yours is another (`id -u`, `id -g`), put `PUID=…` and `PGID=…` in a `.env`
 file next to `docker-compose.yml`. That file also takes `TZ` and `SLIDESONG_DATA`, to keep the data (projects, songs,
@@ -110,8 +110,12 @@ If you open Slidesong by a domain name, or the GPU worker reaches it by one, and
 
 Make a [backup](#backups) first. Then:
 ```sh
-git pull && docker compose up -d --build
+git pull && docker compose pull && docker compose up -d
 ```
+Every change to `main` that passes the CI is published as `ghcr.io/rafa17campos/slidesong:main` and as `:sha-<commit>`
+(the last five are kept; amd64). To go back to one: `SLIDESONG_IMAGE=ghcr.io/rafa17campos/slidesong:sha-<commit> docker
+compose up -d`.
+
 With a [GPU worker](#gpu-worker-optional), copy its files again too and restart it, so both run the same code. An
 older worker that cannot prove that it has the token is left aside, and the work is done on the Slidesong machine.
 
@@ -212,6 +216,8 @@ from an older Slidesong are brought up to date when it starts; one saved by a ne
 - Server: `uv sync`, then `set -a; . ./secrets.env; set +a; uv run uvicorn slidesong.app:app --port 8096 --reload`.
 - Interface: `cd frontend && npm install && npm run dev` (port 5196, proxies `/api` to 8096). To have the server
   serve it instead, `npm run build` and start the server with `SLIDESONG_WEB=frontend/dist`.
+- The image: `docker build -t slidesong:local . && SLIDESONG_IMAGE=slidesong:local docker compose up -d`; back to the
+  published one with `docker compose up -d`.
 - Checks, the ones CI runs: `uv run pytest` (no Immich needed), `uvx ruff@0.17 check .` and `uv lock --check` (also
   with `--project scorer` and `--project tagger`); in `frontend/`, `npm run typecheck`, `npm run lint`,
   `npm run format:check`, `npm test` and `npm run build`.
@@ -250,7 +256,9 @@ point `SLIDESONG_SOURCE_URL` to it (the «Source code» link at the bottom of th
 
 ## Third-party software, models and data
 Nothing third-party is included in this repository except the two fonts burnt into videos (`slidesong/fonts/`,
-with their licences). Everything else is installed or downloaded by whoever runs Slidesong, under its own licence:
+with their licences). The published image also holds, unmodified, Debian's packages (FFmpeg among them:
+**GPL-2.0-or-later**) and the Python and JavaScript dependencies, with their licences inside. Everything else is
+installed or downloaded by whoever runs Slidesong, under its own licence:
 - [aesthetic-predictor-v2-5](https://github.com/discus0434/aesthetic-predictor-v2-5) in the worker's `scorer/`:
   **AGPL-3.0**.
 - [Recognize Anything (RAM++)](https://github.com/xinyu1205/recognize-anything) in `tagger/`, code and weights:
