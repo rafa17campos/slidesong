@@ -800,20 +800,42 @@ def _font(size):
     return font
 
 
-def subtitle_overlay(text, W, H):
-    """A lyric line as a subtitle band at the bottom: (BGR float band, alpha band, top row). Long lines wrap."""
-    size = int(H * 0.058)
-    font = _font(size)
-    probe = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+_probe = ImageDraw.Draw(Image.new("RGBA", (8, 8)))  # only to measure text
+
+
+def _wrap(text, font, width):
+    """The rows of a text, as many words in each as fit in `width`."""
     rows, cur = [], ""
-    for w in text.split():  # greedy wrap to 86 % of the width
+    for w in text.split():
         t = f"{cur} {w}".strip()
-        if cur and probe.textlength(t, font=font) > W * 0.86:
+        if cur and _probe.textlength(t, font=font) > width:
             rows.append(cur)
             cur = w
         else:
             cur = t
-    rows.append(cur)
+    return [*rows, cur]
+
+
+def _fit_text(text, size, width, height, spacing):
+    """(size, font, rows): the text wrapped to `width`, smaller than `size` only when its rows (`spacing` × the size
+    each) would not fit in `height` or a word in `width`. What does not fit at the smallest size is left out."""
+    least = max(6, size // 5)
+    while True:
+        font = _font(size)
+        rows = _wrap(text, font, width)
+        room = max(1, int(height // int(size * spacing)))
+        if size <= least or (len(rows) <= room and max(_probe.textlength(r, font=font) for r in rows) <= width):
+            break
+        size = max(least, int(size * 0.93))
+    if len(rows) > room:
+        rows = [*rows[:room - 1], rows[room - 1] + "…"]
+    return size, font, rows
+
+
+def subtitle_overlay(text, W, H):
+    """A lyric line as a subtitle band at the bottom: (BGR float band, alpha band, top row). Long lines wrap, and very
+    long ones are smaller too: the band never takes more than half the picture."""
+    size, font, rows = _fit_text(text, int(H * 0.058), W * 0.86, H * 0.45, 1.25)
     line_h = int(size * 1.25)
     pad = int(size * 0.5)
     bh = line_h * len(rows) + 2 * pad
@@ -821,7 +843,7 @@ def subtitle_overlay(text, W, H):
     sh = Image.new("RGBA", (W, bh), (0, 0, 0, 0))
     ds, d = ImageDraw.Draw(sh), ImageDraw.Draw(ov)
     for n, r in enumerate(rows):
-        x, y = (W - probe.textlength(r, font=font)) / 2, pad + n * line_h
+        x, y = (W - _probe.textlength(r, font=font)) / 2, pad + n * line_h
         ds.text((x, y), r, font=font, fill=(0, 0, 0, 220), stroke_width=max(2, size // 12), stroke_fill=(0, 0, 0, 220))
         d.text((x, y), r, font=font, fill=(255, 255, 255, 255))
     sh = sh.filter(ImageFilter.GaussianBlur(size * 0.08))
@@ -832,21 +854,30 @@ def subtitle_overlay(text, W, H):
 
 
 def title_overlay(text, W, H):
-    if not text:
+    """The opening text over the whole picture: (BGR float, alpha). One row if it fits; else rows of a similar width,
+    the last one where the only one would be."""
+    if not text or not text.strip():
         return None
-    size = int(H * 0.11)
-    font = _font(size)
+    size, font, rows = _fit_text(text, int(H * 0.11), W * 0.92, H * 0.55, 1.15)
+    width = W * 0.92
+    while len(rows) > 1 and len(even := _wrap(text, font, width - W * 0.02)) == len(rows) \
+            and max(_probe.textlength(r, font=font) for r in even) <= W * 0.92:
+        rows, width = even, width - W * 0.02  # no last row with a single word
+    at = []
+    for n, r in enumerate(rows):
+        bb = _probe.textbbox((0, 0), r, font=font)
+        up = (len(rows) - 1 - n) * int(size * 1.15)
+        at.append(((W - (bb[2] - bb[0])) / 2 - bb[0], H * 0.80 - (bb[3] - bb[1]) - bb[1] - up, r))
     ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(ov)
-    bb = d.textbbox((0, 0), text, font=font)
-    tw, th = bb[2] - bb[0], bb[3] - bb[1]
-    x, y = (W - tw) / 2 - bb[0], H * 0.80 - th - bb[1]
     sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(sh).text((x + size * 0.04, y + size * 0.05), text, font=font, fill=(0, 0, 0, 170))
+    d = ImageDraw.Draw(sh)
+    for x, y, r in at:
+        d.text((x + size * 0.04, y + size * 0.05), r, font=font, fill=(0, 0, 0, 170))
     sh = sh.filter(ImageFilter.GaussianBlur(size * 0.06))
     ov = Image.alpha_composite(sh, ov)
     d = ImageDraw.Draw(ov)
-    d.text((x, y), text, font=font, fill=(255, 255, 255, 255))
+    for x, y, r in at:
+        d.text((x, y), r, font=font, fill=(255, 255, 255, 255))
     a = np.asarray(ov).astype(np.float32)
     rgb = a[..., :3][..., ::-1]  # BGR
     alpha = a[..., 3:4] / 255.0

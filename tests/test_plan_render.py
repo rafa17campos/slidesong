@@ -81,6 +81,32 @@ def test_subtitle_overlay_wraps_long_lines():
     assert rgb.shape[0] > short[0].shape[0] and y0 + rgb.shape[0] <= 360 and alpha.max() > 0.9
 
 
+def test_a_very_long_subtitle_stays_inside_the_picture():
+    from slidesong import render
+    for n in (30, 120, 2500):
+        rgb, alpha, y0 = render.subtitle_overlay("palabra " * n, 640, 360)
+        assert y0 >= 180 and y0 + rgb.shape[0] <= 360 and alpha.max() > 0.9, n
+
+
+def _rows_with_text(alpha):
+    """How many separate bands of solid text there are, from top to bottom."""
+    solid = (alpha[..., 0] > 0.95).any(axis=1)
+    return int(solid[0]) + int((solid[1:] & ~solid[:-1]).sum())
+
+
+def test_a_long_title_wraps_inside_the_picture():
+    from slidesong import render
+    _, short = render.title_overlay("Our summer", 960, 540)
+    _, long = render.title_overlay("Our summer in the mountains with all the cousins and grandma", 960, 540)
+    _, huge = render.title_overlay("palabra " * 60, 960, 540)
+    assert _rows_with_text(short) == 1 and _rows_with_text(long) > 1
+    for alpha in (short, long, huge):
+        solid = alpha[..., 0] > 0.95
+        assert not solid[:, :20].any() and not solid[:, -20:].any() and not solid[0].any()
+        assert solid[int(540 * 0.7):int(540 * 0.82)].any()  # the last row is where a single one goes
+    assert render.title_overlay("  ", 960, 540) is None
+
+
 def test_move_overrides_and_style(monkeypatch):
     from slidesong import plan
     monkeypatch.setattr(plan, "_same_scene", lambda a, b: True)
