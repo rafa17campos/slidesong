@@ -142,7 +142,7 @@ first jobs download several gigabytes of models.
    Slidesong (`SLIDESONG_IMAGES_URL`) by a domain name, or you set `SLIDESONG_ALLOWED_HOSTS`, include that name in it.
 4. Start it by hand when you make videos. Before each job Slidesong checks `GET /health`, where the worker
    proves that it has the same token (Slidesong sends it nothing otherwise); if the worker is off,
-   jobs run locally; if it is busy, they wait for it (up to 15 minutes). The photo analysis waits for it. One job at
+   jobs run locally; if it is busy, they wait for it (up to 15 minutes; a suggestion, 10). The photo analysis waits for it. One job at
    a time. Firewall its port (8097) so only its clients reach it: it is plain http, so
    whoever can read the network between them can read the token.
 

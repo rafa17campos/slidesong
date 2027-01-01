@@ -4,7 +4,8 @@ import { Trans, useTranslation } from "react-i18next";
 import { useCoverage } from "@/api/queries";
 import type { Project } from "@/api/types";
 
-/** The candidate photos and how many are analysed on the GPU; a warning when some are not and the GPU worker is off. */
+/** The candidate photos and how many are analysed on the GPU; a warning when some are not and the GPU worker is off
+ *  or cannot analyse photos. */
 export function Candidates({ project: p }: { project: Project }) {
   const { t } = useTranslation("photos");
   const filtered = !!(p.people?.length || p.date_from || p.date_to || p.album_id);
@@ -63,7 +64,7 @@ export function Candidates({ project: p }: { project: Project }) {
           <div>
             <Trans
               t={t}
-              i18nKey="pool.offline"
+              i18nKey={c!.worker ? "pool.cannot" : "pool.offline"}
               values={{ name: c!.name, n: c!.pending }}
               components={{ b: <b /> }}
             />
@@ -76,7 +77,11 @@ export function Candidates({ project: p }: { project: Project }) {
       ) : (
         <p className="text-caption muted" style={{ margin: "6px 0 0" }}>
           {t("pool.note")}
-          {prep ? ` ${t("pool.analyzingNow")}` : c && c.pending > 0 ? ` ${t("pool.onSuggest")}` : ""}
+          {prep
+            ? ` ${t("pool.analyzingNow")}`
+            : c && c.pending > 0
+              ? ` ${c.busy ? t("pool.busy", { name: c.name }) : t("pool.onSuggest")}`
+              : ""}
         </p>
       )}
     </section>

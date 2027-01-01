@@ -66,18 +66,19 @@ def api_create(title: str = Form(..., min_length=1, max_length=120), source: str
 @router.get("/api/projects/{pid}/coverage")
 def api_coverage(pid: str):
     """How many of the project's candidate photos are not analysed on the GPU yet (quality scores and RAM++ tags,
-    which the sensitive-photo warnings come from), and whether the GPU worker is there to do it."""
+    which the sensitive-photo warnings come from), and whether the GPU worker is there to do it (`worker`: it answers;
+    `busy`: with another job, which a suggestion waits for; `can_analyse`: it has what it takes)."""
     p = store.load(pid)
     ids = jobs.pool_ids(p)
     if insights.configured():
         insights.pull(ids)  # what the other app already has (insights.py); it queues what it lacks
     pending = set(scores.missing(ids)) | set(scores.untagged(ids))
-    w = remote.available() or {}
+    w = remote.health() or {}
     other = insights.status()
     if other is not None and not w:  # the other app drives its own worker: it can analyse when that one is on
-        return {"pool": len(ids), "pending": len(pending), "worker": bool(other.get("workerOnline")),
+        return {"pool": len(ids), "pending": len(pending), "worker": bool(other.get("workerOnline")), "busy": False,
                 "name": localize(remote.NAME), "can_analyse": bool(other.get("workerOnline")), "configured": True}
-    return {"pool": len(ids), "pending": len(pending), "worker": bool(w), "name": localize(remote.NAME),
+    return {"pool": len(ids), "pending": len(pending), "worker": bool(w), "busy": bool(w.get("busy")), "name": localize(remote.NAME),
             "can_analyse": bool(w.get("scorer") and w.get("tagger")), "configured": api_system.analysis_configured()}
 
 

@@ -157,6 +157,9 @@ TEXTS: dict[str, str] = {
     "this server": "este servidor",
     "GPU computer": "el PC de la GPU",
     "no GPU worker": "sin worker de GPU",
+    "the GPU worker is busy": "el worker de GPU está ocupado",
+    "{worker} stayed busy: some photos were chosen without being analyzed":
+        "{worker} siguió ocupado: algunas fotos se han elegido sin analizar",
     "chosen by you": "elegida por ti",
     "{reason} (short shot)": "{reason} (plano corto)",
     "Photos": "Fotos",

@@ -68,7 +68,8 @@ opcional. Sin él no se reconoce ninguna foto como sensible: revisa tú el monta
 
 El panel de la derecha resume el vídeo (planos con foto, fijadas, vídeos, avisos) y las **fotos candidatas**:
 cuántas hay y cuántas están analizadas con la GPU (calidad y etiquetas). Si cambias ajustes después de sugerir, te
-lo recuerda: **Volver a sugerir** respeta las fotos que fijaste y puede cambiar las demás.
+lo recuerda: **Volver a sugerir** respeta las fotos que fijaste y puede cambiar las demás. Si el PC de la GPU está
+ocupado, al sugerir se espera a que termine (10 minutos como mucho), para que las fotos se analicen antes.
 
 Mientras dura un paso largo, una barra bajo el título enseña cómo va y permite cancelarlo.
 

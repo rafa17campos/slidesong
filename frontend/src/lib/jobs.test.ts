@@ -67,6 +67,17 @@ describe("currentJob", () => {
   });
 });
 
+describe("a job that ended well with a warning", () => {
+  it("is shown until it is dismissed, for a day", () => {
+    const j = job({ started: ago(300), finished: ago(200), warning: "w" });
+    const p = project({ jobs: { export: j } });
+    expect(currentJob(p)).toEqual({ kind: "export", job: j });
+    expect(currentJob(p, [noticeKey("p1", "export", j)])).toBeNull();
+    const old = job({ started: ago(90_000), finished: ago(89_000), warning: "w" });
+    expect(currentJob(project({ jobs: { export: old } }))).toBeNull();
+  });
+});
+
 describe("isStale", () => {
   it("is false with no video", () => {
     expect(isStale(project({ edit_rev: 5 }))).toBe(false);

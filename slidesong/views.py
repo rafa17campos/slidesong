@@ -28,7 +28,7 @@ def reply(p):
     q = dict(p)
     q["slots"] = [{**s, "why": {a: [localize(w) for w in ws] for a, ws in s["why"].items()}} if s.get("why") else s
                   for s in p.get("slots") or []]
-    q["jobs"] = {k: {**j, "error": localize(j.get("error")), "where": localize(j.get("where")),
+    q["jobs"] = {k: {**j, "error": localize(j.get("error")), "warning": localize(j.get("warning")), "where": localize(j.get("where")),
                      **{t: clock.aware(j[t]) for t in ("started", "finished") if t in j}}
                  for k, j in (p.get("jobs") or {}).items()}
     for k in ("created", "updated"):

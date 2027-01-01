@@ -37,6 +37,9 @@
     "checking": "Comprobando qué fotos están analizadas…",
     "noGpu": {
       "title": "¿Sugerir sin {{name}}?",
+      "cannot_one": "{{name}} está encendido, pero no tiene instalado todo el análisis de fotos, y <b>{{pending}}</b> de las {{pool}} fotos candidatas no está analizada en la GPU.",
+      "cannot_other": "{{name}} está encendido, pero no tiene instalado todo el análisis de fotos, y <b>{{pending}}</b> de las {{pool}} fotos candidatas no están analizadas en la GPU.",
+      "riskCannot": "Esas fotos pueden salir <b>sin el aviso de foto sensible</b> (y «Evitarlas» no las filtra), y su calidad (ojos, sonrisa, enfoque) no cuenta.",
       "pending_one": "{{name}} está apagado y <b>{{pending}}</b> de las {{pool}} fotos candidatas no está analizada en la GPU.",
       "pending_other": "{{name}} está apagado y <b>{{pending}}</b> de las {{pool}} fotos candidatas no están analizadas en la GPU.",
       "risk": "Esas fotos pueden salir <b>sin el aviso de foto sensible</b> (y «Evitarlas» no las filtra), y su calidad (ojos, sonrisa, enfoque) no cuenta. Si enciendes {{name}}, se analizan solas al sugerir.",
@@ -138,6 +141,7 @@
     "unchanged": "todo sigue como antes",
     "closeNotice": "Cerrar este aviso",
     "failed": "{{job}}: no se pudo terminar",
+    "doneWith": "{{job}}: hecho, pero",
     "details": "Detalles",
     "prep": "Analizando las fotos<span> del proyecto en la GPU</span>:",
     "prepSaid": "Analizando las fotos de este proyecto",

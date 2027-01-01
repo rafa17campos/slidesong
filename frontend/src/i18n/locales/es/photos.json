@@ -193,6 +193,8 @@
     "analyzed": "Analizadas en la GPU",
     "progress": "{{done, number}} de {{total, number}}",
     "offline": "<b>{{name}} está apagado: {{n, number}} sin analizar.</b> Esas fotos pueden salir sin el aviso de foto sensible, y su calidad (ojos, sonrisa, enfoque) no cuenta al elegir. Enciéndelo y se analizan solas.",
+    "cannot": "<b>{{name}} está encendido, pero no tiene instalado todo el análisis de fotos: {{n, number}} sin analizar.</b> Esas fotos pueden salir sin el aviso de foto sensible, y su calidad (ojos, sonrisa, enfoque) no cuenta al elegir.",
+    "busy": "{{name}} está ocupado: al sugerir se espera a que termine y se analiza lo que falta.",
     "note": "Calidad, caras y etiquetas (de ahí salen los avisos de fotos sensibles).",
     "analyzingNow": "Analizando ahora.",
     "onSuggest": "Lo que falte se hace al sugerir.",
