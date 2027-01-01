@@ -156,6 +156,8 @@ def _build(pid, p):
 def _store(pid, p, pl, feats):
     """Store what `_build` made (under the project's lock, with nothing it was made from changed)."""
     q = store.load(pid)
+    if q.get("frozen"):  # blocked before it had a plan: made every time, as it is not written to
+        return {**p, "plan": pl}
     same = lambda a, b: json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
     assets = json.loads(json.dumps(q.get("assets") or {}, default=str))
     for a, m in (p.get("assets") or {}).items():  # aspect / faces cached by the planner

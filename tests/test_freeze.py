@@ -107,6 +107,39 @@ def test_looking_at_the_plan_does_not_touch_the_project(tmp_path, monkeypatch):
     assert q["plan"]["shots"] == [{"slots": [0]}] and q["updated"] == "2026-11-01T10:00:00"
 
 
+@pytest.mark.parametrize("blocked", [True, False])
+def test_looking_at_a_shots_burst(tmp_path, client, monkeypatch, blocked):
+    """An older pick's burst is looked up once and remembered, but never written to a blocked project."""
+    from slidesong import immich, scores, suggest
+    monkeypatch.setattr(suggest, "burst_for", lambda p, a: ["a", "a2"])
+    monkeypatch.setattr(scores, "get", lambda ids: {})
+    monkeypatch.setattr(immich, "_info", {})
+    pid = _project(tmp_path)
+    p = store.load(pid)
+    p.update(updated="2026-11-01T10:00:00", **({"frozen": {"at": "2026-11-01T10:00:00"}} if blocked else {}))
+    store.save(p, touch=False)
+    before = (tmp_path / pid / "project.json").read_bytes()
+    assert [x["id"] for x in client.get(f"/api/projects/{pid}/slots/0/burst").json()] == ["a", "a2"]
+    if blocked:
+        assert (tmp_path / pid / "project.json").read_bytes() == before
+    else:
+        q = store.load(pid)
+        assert q["slots"][0]["burst"] == ["a", "a2"] and q["updated"] == "2026-11-01T10:00:00"  # keeps its place on home
+
+
+def test_a_project_blocked_without_a_plan_is_not_written_to(tmp_path, monkeypatch):
+    from slidesong import plan
+    monkeypatch.setattr(store, "PROJECTS", tmp_path)
+    monkeypatch.setattr(plan, "build", lambda p: {"shots": [{"slots": [0]}], "boundaries": []})
+    monkeypatch.setattr(planning, "repeated_photos", lambda p: [])
+    pid = _project(tmp_path)
+    p = store.load(pid)
+    store.save({**p, "frozen": {"at": "2026-11-01T10:00:00"}}, touch=False)
+    before = (tmp_path / pid / "project.json").read_bytes()
+    assert planning.ensure_plan(pid)["plan"]["shots"] == [{"slots": [0]}]
+    assert (tmp_path / pid / "project.json").read_bytes() == before
+
+
 def test_restart_marks_interrupted_jobs_and_removes_partial_files(tmp_path, monkeypatch):
     from slidesong import app as A
     monkeypatch.setattr(store, "PROJECTS", tmp_path)

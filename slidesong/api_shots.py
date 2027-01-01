@@ -382,10 +382,11 @@ def api_burst(pid: str, i: int):
     if s.get("asset") and not s.get("burst"):  # older picks: look the burst up now and remember it
         b = suggest.burst_for(p, s["asset"])
         if b:
-            def keep(q):  # only if that shot still shows that photo (the shots may have changed meanwhile)
-                if i < len(q.get("slots") or []) and q["slots"][i].get("asset") == s["asset"]:
+            with store.lock(pid):  # only if that shot still shows that photo (the shots may have changed meanwhile)
+                q = store.load(pid)  # looking at a project is no change to it, and a blocked one is never written to
+                if not q.get("frozen") and i < len(q.get("slots") or []) and q["slots"][i].get("asset") == s["asset"]:
                     q["slots"][i]["burst"] = b
-            store.update(pid, keep)
+                    store.save(q, touch=False)
             s["burst"] = b
     ids = [a for a in s.get("burst", []) if a not in set(p.get("excluded", [])) or a == s.get("asset")]
     have = scores.get(ids)
