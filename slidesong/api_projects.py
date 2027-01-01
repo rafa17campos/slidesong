@@ -333,11 +333,12 @@ def api_song(pid: str, file: UploadFile = File(...)):
         name = "song" + ext
 
         def f(p):
+            planning.set_lines(p, [])  # first: the videos made are compared with the song as it was
             if any(s.get("asset") for s in p.get("slots") or []):
                 p["slots_kept"] = p["slots"]  # the next analysis carries these photos over
             p["song"] = {"file": name, "name": file.filename, "duration": dur,
                          "uploaded": clock.now()}
-            p["lines"], p["slots"] = [], []
+            p["slots"] = []
         with store.lock(pid):  # a job starts under it too (jobs.run_job)
             _no_job(pid)
             for old in d.glob("song.*"):

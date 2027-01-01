@@ -52,13 +52,14 @@ def video_hash_now(p):
     return last if last and last == _old_video_hash(p) else video_hash(p)
 
 
-def renew_hashes(p):
-    """Before the text or the times of the lyrics change: give the videos that are up to date the hash that knows
-    them, so they show as outdated if they do change."""
+def set_lines(p, lines):
+    """Other lyric lines (a new song, a new analysis). Before, the videos that are up to date by the old hash get the
+    one that knows the text and times of the subtitles, so they show as outdated if those do change."""
     old = _old_video_hash(p)
     for r in p.get("renders") or []:
         if r.get("vhash") == old:
             r["vhash"] = video_hash(p)
+    p["lines"] = lines
 
 
 def plan_reply(pid, rev=None):

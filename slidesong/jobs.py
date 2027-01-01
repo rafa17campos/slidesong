@@ -115,9 +115,8 @@ def job_analyze(pid):
                 line["ai"] = ai
 
         def f(p):
-            planning.renew_hashes(p)
+            planning.set_lines(p, al)  # first: the videos made are compared with the song as it was
             p["song"].update(duration=dur, tempo=tempo, beats=bt, words=words, features=feats)
-            p["lines"] = al
             new = analyze.plan_slots(dur, bt, al, p.get("pace", "normal"))
             # keep the photos (and pins) already chosen, with their choices, also those of before a new MP3
             planning.reslot(p, p.get("slots") or p.get("slots_kept") or [], new)

@@ -69,6 +69,31 @@ def test_other_subtitles_make_the_video_outdated(video, made):
 
 
 @pytest.mark.parametrize("made", [planning.video_hash, hash_of_before], ids=["new", "old"])
+def test_the_song_uploaded_again_with_other_subtitles_makes_the_video_outdated(video, made):
+    """The upload leaves the project without lines nor shots until the next analysis."""
+    def upload():
+        r = TestClient(app.app).post(f"/api/projects/{PID}/song", files={"file": ("song.mp3", b"ID3 the same song")})
+        assert r.status_code == 200 and not store.load(PID)["lines"]
+    video(made)
+    upload()
+    video.analyse("uno", 1.0)
+    assert not outdated()  # the same song and lyrics: the same video
+    upload()
+    video.analyse("one", 1.0)
+    assert outdated()
+
+
+def test_an_edit_answers_with_the_hash_the_last_video_is_compared_with(video, monkeypatch):
+    """The reply of an edit replaces the page's hash: an edit undone by hand leaves the video up to date."""
+    monkeypatch.setattr(planning, "ensure_plan", lambda pid: {**store.load(pid), "plan": {"shots": [], "boundaries": []}})
+    video(hash_of_before)
+    vhash = store.load(PID)["renders"][0]["vhash"]
+    assert planning.plan_reply(PID)["video_hash"] == vhash
+    store.update(PID, lambda p: p.update(motion="calm"))
+    assert planning.plan_reply(PID)["video_hash"] != vhash
+
+
+@pytest.mark.parametrize("made", [planning.video_hash, hash_of_before], ids=["new", "old"])
 def test_lyrics_that_are_not_shown_do_not_count(video, made):
     video(made, subtitles="off")
     video.analyse("one", 2.0)
