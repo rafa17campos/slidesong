@@ -858,10 +858,11 @@ def title_overlay(text, W, H):
     if not text or not text.strip():
         return None
     size, font, rows = _fit_text(text, int(H * 0.11), W * 0.92, H * 0.55, 1.15)
-    width = W * 0.92
-    while len(rows) > 1 and len(even := _wrap(text, font, width - W * 0.02)) == len(rows) \
-            and max(_probe.textlength(r, font=font) for r in even) <= W * 0.92:
-        rows, width = even, width - W * 0.02  # no last row with a single word
+    width, step = W * 0.92, W * 0.02
+    least = max(_probe.textlength(w, font=font) for w in text.split())
+    # narrower while it takes no more rows, so the last one is not left with a single word; never than a word
+    while width - step >= least and len(even := _wrap(text, font, width - step)) == len(rows):
+        rows, width = even, width - step
     at = []
     for n, r in enumerate(rows):
         bb = _probe.textbbox((0, 0), r, font=font)
