@@ -1,6 +1,8 @@
 """API: the storyboard: each shot's photo, framing, transition, caption and subtitle, and the photos to
 choose from."""
+import threading
 import time
+import uuid
 from typing import Literal
 
 from fastapi import Form, HTTPException, Query
@@ -493,6 +495,7 @@ def api_move(pid: str, slot: int, c: MoveChange):
 
 SNIP_MAX = 10  # seconds of a shot's preview at most
 SNIPS_KEEP = 3600  # snippet previews are throwaway: removed after an hour
+snip_lock = threading.Lock()  # one is made at a time: each uses every core
 
 
 def prune_snippets(pid=None, keep=SNIPS_KEEP):
@@ -526,9 +529,10 @@ def api_snippet(pid: str, i: int):
     missing = [s["asset"] for s in p["slots"] if s.get("asset") and "faces" not in p.get("assets", {}).get(s["asset"], {})]
     if missing:
         p.setdefault("assets", {}).update(immich.asset_meta(missing, p.get("people")))
-    name = f"snip-{i}-{int(time.time())}.mp4"
-    render.render({**p, "subs": planning.subtitle_lines(p)}, p["assets"], store.PROJECTS / pid / p["song"]["file"], d / name,
-                  (960, 540), None, use_original=False, window=(a, b))
+    name = f"snip-{i}-{uuid.uuid4().hex[:12]}.mp4"  # its own: another one of this shot may be on its way
+    with snip_lock:
+        render.render({**p, "subs": planning.subtitle_lines(p)}, p["assets"], store.PROJECTS / pid / p["song"]["file"],
+                      d / name, (960, 540), None, use_original=False, window=(a, b))
     return {"file": name, "from": round(a, 2), "to": round(b, 2)}
 
 

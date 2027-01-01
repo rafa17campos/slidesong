@@ -373,6 +373,30 @@ def test_a_snippet_prunes_only_its_projects(env, client, monkeypatch):
     assert not (d / "snips" / "old.mp4").exists() and (other / "old.mp4").exists()  # at start, all go (app.py)
 
 
+def test_snippets_asked_for_at_once_are_made_one_by_one_each_in_its_file(env, client, monkeypatch):
+    _project(env)
+    monkeypatch.setattr(plan, "build", lambda p: {"shots": [{"slots": [0], "start": 0, "end": 3}], "boundaries": []})
+    monkeypatch.setattr(immich, "asset_meta", lambda ids, people=None: {})
+    making, most = [], []
+
+    def make(p, assets, song, out, *a, **k):
+        making.append(out)
+        most.append(len(making))
+        time.sleep(0.1)
+        out.write_bytes(b"x")
+        making.remove(out)
+    monkeypatch.setattr(render, "render", make)
+    got = []
+    ask = lambda: got.append(client.post("/api/projects/proj1/slots/0/snippet").json()["file"])
+    threads = [threading.Thread(target=ask) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert len(set(got)) == 3 and max(most) == 1
+    assert all(client.get(f"/api/projects/proj1/files/{name}").content == b"x" for name in got)
+
+
 def test_an_edits_reply_has_that_edits_rev(env, client, monkeypatch):
     """Another edit landing between an edit and its reply: the reply's edit_rev is still that edit's, so «Undo» on
     its toast is refused rather than undoing the other one. The plan is made without holding up edits."""
