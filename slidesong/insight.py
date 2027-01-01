@@ -95,8 +95,12 @@ def analyze(asset_id, project=None, slot=None):
         out["vector"] = None
         return out
     v = vec[0]
-    V = _vocab_matrix()
-    if not immich.same_model(V[0], len(v)):
+    try:
+        V = _vocab_matrix()
+    except immich.TextModelDown as e:  # the rest of the panel does not need it
+        print(e)
+        V = None
+    if V is None or not immich.same_model(V[0], len(v)):
         out["vector"] = None
         return out
     out["vector"] = True
@@ -124,9 +128,12 @@ def analyze(asset_id, project=None, slot=None):
                 ai = suggest._line_ai(project["slots"][slot], project.get("lines"))
                 text, lang = ((ai["visual"], "eng_Latn") if ai and ai.get("visual")
                               else (lyric, lexicon.nllb(suggest.lyrics_language(project))))
-                le = immich.text_embedding(text, lang)
                 out["lyric"] = lyric
-                out["lyric_pct"] = pct(ref @ le, float(v @ le))
+                try:
+                    le = immich.text_embedding(text, lang)
+                    out["lyric_pct"] = pct(ref @ le, float(v @ le))
+                except immich.TextModelDown as e:
+                    print(e)
                 if ai:
                     out["lyric_ai"] = {k: ai.get(k) for k in ("english", "visual", "tags", "source")}
         out["ref_count"] = len(ref)

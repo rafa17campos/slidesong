@@ -585,6 +585,10 @@ _emb_cache: dict = {}
 _emb_lock = threading.Lock()
 
 
+class TextModelDown(RuntimeError):
+    """Immich's machine learning gave no answer: photos can still be chosen, without comparing them with texts."""
+
+
 def text_embedding(text: str, lang: str = "spa_Latn") -> np.ndarray:
     key = (text, lang)
     with _emb_lock:
@@ -593,7 +597,7 @@ def text_embedding(text: str, lang: str = "spa_Latn") -> np.ndarray:
     last = None
     for url in ML_URLS:
         try:
-            r = httpx.post(url.rstrip("/") + "/predict", timeout=120, files={
+            r = httpx.post(url.rstrip("/") + "/predict", timeout=httpx.Timeout(120, connect=5), files={
                 "entries": (None, json.dumps({"clip": {"textual": {"modelName": CLIP_MODEL, "options": {"language": lang}}}})),
                 "text": (None, text)})
             r.raise_for_status()
@@ -605,4 +609,4 @@ def text_embedding(text: str, lang: str = "spa_Latn") -> np.ndarray:
             return v
         except Exception as e:
             last = e
-    raise RuntimeError(f"Immich ML is not responding: {last}")
+    raise TextModelDown(f"Immich ML is not responding: {last}")

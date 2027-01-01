@@ -70,7 +70,8 @@ It takes three things:
    GRANT USAGE ON SCHEMA public TO slidesong_ro;
    GRANT SELECT ("assetId", embedding) ON smart_search TO slidesong_ro;
    ```
-2. Immich's machine-learning service, for the text side: `IMMICH_ML_URLS`.
+2. Immich's machine-learning service, for the text side: `IMMICH_ML_URLS`. While it does not answer, photos are
+   chosen without it and the job says so.
 3. **The same CLIP model as Immich**: `IMMICH_CLIP_MODEL`, the one in Immich → Administration → Settings → Machine
    Learning → Smart Search. Slidesong asks for `nllb-clip-large-siglip__mrl` (multilingual) unless told otherwise;
    Immich's own default is `ViT-B-32__openai`. With vectors of a model of another size, Slidesong leaves them aside

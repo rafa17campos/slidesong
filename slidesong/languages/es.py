@@ -163,6 +163,8 @@ TEXTS: dict[str, str] = {
     "the GPU worker is busy": "el worker de GPU está ocupado",
     "{worker} stayed busy: some photos were chosen without being analyzed":
         "{worker} siguió ocupado: algunas fotos se han elegido sin analizar",
+    "Immich's machine learning did not answer: the photos were chosen without comparing them with the lyrics":
+        "El aprendizaje automático de Immich no respondió: las fotos se han elegido sin compararlas con la letra",
     "chosen by you": "elegida por ti",
     "{reason} (short shot)": "{reason} (plano corto)",
     "Photos": "Fotos",

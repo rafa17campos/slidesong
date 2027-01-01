@@ -281,6 +281,8 @@ def featurize(pairs, progress=None):
             ck = json.dumps(e["cue"], sort_keys=True, default=list)
             if ck not in cache:  # signals are relative to the whole pool (z-scores), so score everyone once per cue
                 cache[ck] = pool.features(cue, everyone)
+                if pool.text_down:  # it would learn that the lyrics do not matter: another time
+                    raise pool.text_down
             F, _, hard = cache[ck]
             if hard[idx[a]] or hard[idx[b]]:
                 continue

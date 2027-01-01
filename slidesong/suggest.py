@@ -511,9 +511,9 @@ class Pool:
 
     def __init__(self, ids, dates, favs, emb, project_people, theme, album=(), video_mode="some", weights=None,
                  avoid=None, lang=None, text_lang=None):
-        if emb is not None and not immich.same_model(immich.text_embedding(*JUNK), emb.shape[1]):
-            emb = None  # vectors of another model: no text matching (photos still compare with each other)
         self.ids, self.dates, self.favs, self.emb = ids, dates, favs, emb
+        self.text_down = None  # the error, if Immich's machine learning did not answer
+        junk = self._like(*JUNK)
         self.w = weights or current_weights()
         self.video_bonus = VIDEO_MODES.get(video_mode, VIDEO_MODES["some"])[0]
         self.album = np.array([a in set(album) for a in ids], dtype=bool)
@@ -523,16 +523,16 @@ class Pool:
         # blurry faces (AUC 0.60). Image quality comes from the GPU scores (aesthetic, face focus, eyes).
         self.quality = np.zeros(n)
         self.theme_z = np.zeros(n)
-        if emb is not None:
-            self.quality = -1.5 * np.clip(_z(emb @ immich.text_embedding(*JUNK)) - 0.5, 0, None)
+        if self.emb is not None:
+            self.quality = -1.5 * np.clip(junk - 0.5, 0, None)
             if theme:
-                self.theme_z = _z(emb @ immich.text_embedding(theme, lexicon.nllb(text_lang)))
+                self.theme_z = self._like(theme, lexicon.nllb(text_lang))
         # «Avoid» (the project's: "playa, piscina"): photos that look like any of it go down, the more the closer
         self.avoid_terms = avoid_terms(avoid)
         self.avoid_z = np.zeros(n)
         self.avoid_hit = [""] * n
-        if emb is not None and self.avoid_terms:
-            zs = np.array([_z(emb @ immich.text_embedding(t, lexicon.nllb(text_lang))) for t in self.avoid_terms])
+        if self.emb is not None and self.avoid_terms:
+            zs = np.array([self._like(t, lexicon.nllb(text_lang)) for t in self.avoid_terms])
             best = zs.argmax(0)
             self.avoid_z = zs.max(0)
             self.avoid_hit = [self.avoid_terms[b] for b in best]
@@ -567,6 +567,19 @@ class Pool:
         self.tag_df = {}                           # share of the tagged photos that have each (normalised) tag
         self.tags = [set() for _ in range(n)]      # RAM++ tags (English), when the worker computed them
         self._update_base()
+
+    def _like(self, text, lang, subset=slice(None)):
+        """How much each photo of `subset` looks like a text, as z-scores. All zeros, and no more texts compared with
+        this pool (emb = None), when they are vectors of another model or Immich's machine learning does not answer:
+        photos still compare with each other."""
+        if self.emb is not None:
+            try:
+                vec = immich.text_embedding(text, lang)
+                if not immich.same_model(vec, self.emb.shape[1]):
+                    self.emb = None
+            except immich.TextModelDown as e:
+                self.emb, self.text_down = None, e
+        return np.zeros(len(self.ids))[subset] if self.emb is None else _z(self.emb[subset] @ vec)
 
     def photo_features(self):
         """Photo-level signals (name -> array over the pool), face size excluded (added per shot)."""
@@ -641,14 +654,13 @@ class Pool:
             if cue.get("visual") and cue.get("visual") != cue.get("en"):
                 parts.append((cue["visual"], "eng_Latn", 2.0))
             tot = sum(w for _, _, w in parts)
-            mix = sum(w * _z(self.emb[subset] @ immich.text_embedding(t, lang)) for t, lang, w in parts) / tot
+            mix = sum(w * self._like(t, lang, subset) for t, lang, w in parts) / tot
             lz = np.clip(_z(mix), -2.0, 2.5)
         cols["lyric"] = lz
         # things the line names ("hojas", "charcos"…): best match among them, z-scored like the lyric
         cols["concept"] = np.zeros(m)
         if self.emb is not None and cue.get("concepts"):
-            zs = [np.clip(_z(self.emb[subset] @ immich.text_embedding(p, "eng_Latn")), -1.0, 3.0)
-                  for p, _ in cue["concepts"]]
+            zs = [np.clip(self._like(p, "eng_Latn", subset), -1.0, 3.0) for p, _ in cue["concepts"]]
             best = np.max(zs, axis=0)
             cols["concept"] = best
             arg = np.argmax(zs, axis=0)
@@ -828,7 +840,6 @@ def _suggest(project, progress=None, score_missing=None):
                 weights=project_weights(project), avoid=project.get("avoid"),
                 lang=lyrics_language(project), text_lang=project.get("language"))
     pool.shirtless_mode = project.get("shirtless") or "show"
-    project["vectors"] = pool.emb is not None
 
     locked_ids = {s["asset"] for s in slots if s.get("locked") and s.get("asset")}
     keep = [k for k, a in enumerate(ids) if a not in excluded or a in locked_ids]
@@ -867,6 +878,10 @@ def _suggest(project, progress=None, score_missing=None):
         row, lz = pool.row(cues[i], reps)
         score[i] = row - 1.0 * not_top - W_PRIOR * np.abs(q - expected[i])
         lyric_z[i] = lz
+    project["vectors"] = pool.emb is not None
+    if progress and pool.text_down:
+        progress.warn("Immich's machine learning did not answer: the photos were chosen without comparing them with "
+                      "the lyrics")
     if progress:
         progress(0.7)
 
