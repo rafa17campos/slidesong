@@ -69,6 +69,25 @@ def test_until_the_worker_answers_it_goes_by_the_tags_there_are(pair, monkeypatc
     assert pair(None) == (None, None)
 
 
+def test_whether_there_are_tags_is_looked_up_once_until_something_is_stored(monkeypatch, tmp_path):
+    monkeypatch.setattr(scores, "DATA", tmp_path)
+    monkeypatch.setattr(scores, "DB", tmp_path / "scores.sqlite")
+    monkeypatch.setattr(scores, "ACTIVE", tmp_path / "scorer.json")
+    conn, scans = scores._conn, []
+
+    def traced():
+        c = conn()
+        c.set_trace_callback(lambda q: " like " in q and scans.append(q))
+        return c
+    monkeypatch.setattr(scores, "_conn", traced)
+    scores.put([{"id": "x", "aesthetic": 5.0}])
+    assert [scores.any_tags() for _ in range(50)] == [False] * 50 and len(scans) == 1
+    scores.put([{"id": "y", "aesthetic": 5.0}])
+    assert [scores.any_tags() for _ in range(50)] == [False] * 50 and len(scans) == 2
+    scores.add_tags([{"id": "x", "tags": []}])
+    assert [scores.any_tags() for _ in range(50)] == [True] * 50 and len(scans) == 3
+
+
 def test_the_worker_says_whether_it_has_a_tagger(monkeypatch):
     for name, value in {"URL": "http://gpu.test", "TOKEN": "t", "has_tagger": None}.items():
         monkeypatch.setattr(remote, name, value)

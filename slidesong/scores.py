@@ -162,6 +162,7 @@ def put(records, scorer=None):
         c.executemany("insert or replace into scores (id, v, data, updated, scorer) values (?, ?, ?, ?, ?)",
                       [(r["id"], info.get("version"), json.dumps(r, ensure_ascii=False), now, scorer_id(info))
                        for r in records if r.get("id")])
+        _tagged.pop(DB, None)
 
 
 def untagged(ids):
@@ -170,15 +171,16 @@ def untagged(ids):
     return [a for a in ids if a in have and "tags" not in have[a]]
 
 
-_tagged = {}  # database -> whether it has tags (only once it does: they are never thrown away)
+_tagged = {}  # database -> whether it has tags, until something is stored in it
 
 
 def any_tags() -> bool:
-    """Whether any photo ever got its tags."""
-    if not _tagged.get(DB):
-        with _lock, _conn() as c:
-            _tagged[DB] = c.execute("select 1 from scores where data like '%\"tags\":%' limit 1").fetchone() is not None
-    return _tagged[DB]
+    """Whether any photo ever got its tags. Remembered: it is asked for each photo, and «no» takes a look at them all."""
+    with _lock:
+        if DB not in _tagged:
+            with _conn() as c:
+                _tagged[DB] = c.execute("select 1 from scores where data like '%\"tags\":%' limit 1").fetchone() is not None
+        return _tagged[DB]
 
 
 def add_tags(results):
