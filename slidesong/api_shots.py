@@ -495,6 +495,7 @@ def api_move(pid: str, slot: int, c: MoveChange):
 
 SNIP_MAX = 10  # seconds of a shot's preview at most
 SNIPS_KEEP = 3600  # snippet previews are throwaway: removed after an hour
+SNIP_WAIT = 60  # seconds one waits for the others
 snip_lock = threading.Lock()  # one is made at a time: each uses every core
 
 
@@ -512,6 +513,16 @@ def prune_snippets(pid=None, keep=SNIPS_KEEP):
 @router.post("/api/projects/{pid}/slots/{i}/snippet")
 def api_snippet(pid: str, i: int):
     """~6 s of video around one shot (its look, the transitions in and out, the music), 540p, made here."""
+    if not snip_lock.acquire(timeout=SNIP_WAIT):
+        raise HTTPException(503, tr("Other previews are being made: try again in a moment"))
+    try:
+        return _make_snippet(pid, i)
+    finally:
+        snip_lock.release()
+
+
+def _make_snippet(pid, i):
+    """With `snip_lock` taken, so the project is read as it is now and not as it was before waiting."""
     p = planning.ensure_plan(pid)
     shots = (p.get("plan") or {}).get("shots") or []
     sh = next((s for s in shots if i in s["slots"]), None)
@@ -530,9 +541,8 @@ def api_snippet(pid: str, i: int):
     if missing:
         p.setdefault("assets", {}).update(immich.asset_meta(missing, p.get("people")))
     name = f"snip-{i}-{uuid.uuid4().hex[:12]}.mp4"  # its own: another one of this shot may be on its way
-    with snip_lock:
-        render.render({**p, "subs": planning.subtitle_lines(p)}, p["assets"], store.PROJECTS / pid / p["song"]["file"],
-                      d / name, (960, 540), None, use_original=False, window=(a, b))
+    render.render({**p, "subs": planning.subtitle_lines(p)}, p["assets"], store.PROJECTS / pid / p["song"]["file"],
+                  d / name, (960, 540), None, use_original=False, window=(a, b))
     return {"file": name, "from": round(a, 2), "to": round(b, 2)}
 
 

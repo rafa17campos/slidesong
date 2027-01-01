@@ -414,6 +414,51 @@ def test_snippets_asked_for_at_once_are_made_one_by_one_each_in_its_file(env, cl
     assert all(client.get(f"/api/projects/proj1/files/{name}").content == b"x" for name in got)
 
 
+@pytest.fixture
+def snippets(env, monkeypatch):
+    """A project whose previews are «made» at once; the photos of each one made."""
+    _project(env)
+    monkeypatch.setattr(plan, "build", lambda p: {"shots": [{"slots": [0], "start": 0, "end": 3}], "boundaries": []})
+    monkeypatch.setattr(immich, "asset_meta", lambda ids, people=None: {})
+    made = []
+    monkeypatch.setattr(render, "render", lambda p, *a, **k: made.append(p["slots"][0]["asset"]))
+    return made
+
+
+def test_a_snippet_does_not_wait_for_ever_for_the_others(snippets, client, monkeypatch):
+    monkeypatch.setattr(api_shots, "SNIP_WAIT", 0.05)
+    with api_shots.snip_lock:
+        r = client.post("/api/projects/proj1/slots/0/snippet", headers={"accept-language": "es"})
+    assert r.status_code == 503 and r.json()["detail"].startswith("Se están haciendo otras vistas previas")
+    assert not snippets
+    assert client.post("/api/projects/proj1/slots/0/snippet").status_code == 200  # and it is free again
+    assert client.post("/api/projects/proj1/slots/7/snippet").status_code == 404
+    assert client.post("/api/projects/proj1/slots/0/snippet").status_code == 200  # also after a failed one
+
+
+def test_a_snippet_that_waited_shows_the_project_as_it_is_then(snippets, client, monkeypatch):
+    waiting = threading.Event()
+
+    class Lock:
+        real = api_shots.snip_lock
+
+        def acquire(self, timeout):
+            waiting.set()
+            return self.real.acquire(timeout=timeout)
+
+        def release(self):
+            self.real.release()
+    monkeypatch.setattr(api_shots, "snip_lock", Lock())
+    got = []
+    asked = threading.Thread(target=lambda: got.append(client.post("/api/projects/proj1/slots/0/snippet").status_code))
+    with Lock.real:
+        asked.start()
+        assert waiting.wait(5)
+        store.update("proj1", lambda p: p["slots"][0].update(asset="new"))
+    asked.join(5)
+    assert got == [200] and snippets == ["new"]
+
+
 def test_an_edits_reply_has_that_edits_rev(env, client, monkeypatch):
     """Another edit landing between an edit and its reply: the reply's edit_rev is still that edit's, so «Undo» on
     its toast is refused rather than undoing the other one. The plan is made without holding up edits."""
