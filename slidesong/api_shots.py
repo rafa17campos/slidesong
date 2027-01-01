@@ -700,15 +700,13 @@ def api_search(pid: str, q: str, only_people: bool = True, only_dates: bool = Fa
         d_from, d_to = suggest.date_window(p, slot, days)
         if days == -1:
             album = set(immich.album_assets(p.get("album_id")))
-    between = bool(date_from or date_to)
-    if between:
-        d_from, d_to = suggest.widen(date_from, date_to)
+    if date_from or date_to:
+        d_from, d_to = date_from, date_to
     # ask for more than shown, since some are dropped afterwards
     ids = immich.search(q, (people or p.get("people")) if only_people else None, d_from, d_to,
                         limit=1000 if album is not None else min(1000, size + len(exclude)), exclude=exclude,
                         videos=album is None and not pair and (p.get("videos") or "some") != "off", together=together)
-    ids = [x for x in ids if (album is None or x in album)
-           and (not between or suggest.taken_between((immich._info.get(x) or {}).get("date"), date_from, date_to))][:size]
+    ids = [x for x in ids if album is None or x in album][:size]
     if on_slot:
         # with fit, quality, dates... for sorting and filtering; faces of the closest matches only (the rest are
         # there to be sorted by date, and each face lookup is an Immich call)

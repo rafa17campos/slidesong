@@ -403,31 +403,40 @@ def assets_by_ids(asset_ids):
     return ids, dates, favs, vectors(ids)
 
 
+SEARCH_PAGES = 5  # asked for at most, when some matches are left out afterwards
+
+
+def _closest(body, limit, keep=None):
+    """The `limit` closest matches of a text search that `keep` lets through (they are looked for further down the
+    list, up to a point: after that, fewer)."""
+    size, pages = (limit, 1) if keep is None else (min(1000, max(250, limit * 4)), SEARCH_PAGES)
+    out, page = [], 1
+    while page and page <= pages and len(out) < limit:
+        d = _post("/search/smart", {**body, "size": size, "page": page})["assets"]
+        out += [it for it in d["items"] if keep is None or keep(it)]
+        page = int(d["nextPage"]) if d.get("nextPage") else None
+    for it in out[:limit]:
+        _remember(it)
+    return [it["id"] for it in out[:limit]]
+
+
 def search(text, people_names=None, date_from=None, date_to=None, limit=60, exclude=(), videos=False,
            together=False):
+    """Ids of the `limit` closest matches of a text taken on the days of the range (local days, as candidates())."""
     base = {"query": text, "language": i18n.lang(), "visibility": "timeline", **({} if videos else {"type": "IMAGE"}),
-            "size": limit, **_date_filters(date_from, date_to)}
+            **_date_filters(date_from, date_to)}
+    in_range = (lambda it: _taken_in(it, date_from, date_to)) if date_from or date_to else None
     groups = _person_groups(people_names, together) if people_names else []
     if people_names and not groups:  # nobody Immich knows: nothing of theirs (as candidates())
         return []
     lists = []
     for g in groups or [None]:
-        items = [it for it in _post("/search/smart", {**base, **({"personIds": g} if g else {})})["assets"]["items"]
-                 if _taken_in(it, date_from, date_to)]
-        for it in items:
-            _remember(it)
-        lists.append([it["id"] for it in items])
+        lists.append(_closest({**base, **({"personIds": g} if g else {})}, limit, in_range))
     if videos and groups and not together:
         # Immich rarely knows who is in a video (it finds faces in its preview only): the other videos taken on a day
         # the people were photographed come too, as people_videos() takes them
-        items = [it for it in _post("/search/smart", {**base, "type": "VIDEO"})["assets"]["items"]
-                 if _taken_in(it, date_from, date_to)]
-        if items:
-            days = people_days(people_names, date_from, date_to)
-            items = [it for it in items if _day(it) in days]
-        for it in items:
-            _remember(it)
-        lists.append([it["id"] for it in items])
+        lists.append(_closest({**base, "type": "VIDEO"}, limit,
+                              lambda it: _day(it) in people_days(people_names, date_from, date_to)))
     # interleave the results of each group (any of the people)
     out, seen, ex = [], set(), set(exclude)
     for k in range(max((len(l) for l in lists), default=0)):

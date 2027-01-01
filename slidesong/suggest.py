@@ -19,7 +19,6 @@ import numpy as np
 from . import geo, immich, lexicon, scores
 from . import config
 from .i18n import MONTHS_EN, tr
-from .immich import taken_between, widen
 
 JUNK = ("a screenshot, a meme, a cartoon, a document or a picture with text", "eng_Latn")
 
@@ -1233,7 +1232,7 @@ def options_for_slot(project, i, people=None, days=None, limit=OPTIONS_LIMIT, ev
         center = immich.parse_date((project.get("assets", {}).get(cur) or {}).get("date")
                                    or (immich._info.get(cur) or {}).get("date"))
     ranged = any(between)
-    d_from, d_to = widen(*between) if ranged else date_window(project, i, days)
+    d_from, d_to = between if ranged else date_window(project, i, days)
     cue = slot_cues(slots, _all_names(), people, project.get("lines"), lyrics_language(project))[i]
     album = immich.album_assets(project.get("album_id")) if project.get("album_id") else []
     if days == -1:  # the project's Immich album only
@@ -1255,7 +1254,7 @@ def options_for_slot(project, i, people=None, days=None, limit=OPTIONS_LIMIT, ev
     if pair:
         excluded |= pair_taken(project, i) | {a for a in ids if (immich._info.get(a) or {}).get("type") == "VIDEO"}
     order = sorted([k for k, a in enumerate(ids) if a not in excluded
-                    and (not ranged or taken_between(dates[k] and dates[k].isoformat(), *between))],
+                    and (not ranged or immich.taken_between(dates[k] and dates[k].isoformat(), *between))],
                    key=lambda k: dates[k])
     if not order:
         return []

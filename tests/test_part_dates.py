@@ -5,15 +5,32 @@ from slidesong import immich, store, suggest
 
 
 def test_the_range_asked_to_immich_has_a_day_more_on_each_side():
-    assert suggest.widen("2025-03-01", "2025-03-31") == ("2025-02-28", "2025-04-01")
-    assert suggest.widen(None, "2025-12-31") == (None, "2026-01-01")
+    assert immich.widen("2025-03-01", "2025-03-31") == ("2025-02-28", "2025-04-01")
+    assert immich.widen(None, "2025-12-31") == (None, "2026-01-01")
 
 
 def test_a_photo_counts_by_its_local_day():
-    assert suggest.taken_between("2025-03-01T00:10:00.000Z", "2025-03-01", "2025-03-31")
-    assert suggest.taken_between("2025-03-31T23:50:00+00:00", "2025-03-01", "2025-03-31")
-    assert not suggest.taken_between("2025-04-01T00:10:00.000Z", "2025-03-01", "2025-03-31")
-    assert not suggest.taken_between(None, "2025-03-01", None)
+    assert immich.taken_between("2025-03-01T00:10:00.000Z", "2025-03-01", "2025-03-31")
+    assert immich.taken_between("2025-03-31T23:50:00+00:00", "2025-03-01", "2025-03-31")
+    assert not immich.taken_between("2025-04-01T00:10:00.000Z", "2025-03-01", "2025-03-31")
+    assert not immich.taken_between(None, "2025-03-01", None)
+
+
+def test_the_options_ask_a_day_more_and_keep_only_those_days(monkeypatch):
+    asked = []
+
+    def post(path, body):
+        asked.append((body["takenAfter"][:10], body["takenBefore"][:10]))
+        return {"assets": {"nextPage": None, "items": []}}
+    monkeypatch.setattr(immich, "_post", post)
+    for cache in ("_info", "_cand_cache", "_day_cand_cache"):
+        monkeypatch.setattr(immich, cache, {})
+    monkeypatch.setattr(suggest, "_all_names", lambda: [])
+    monkeypatch.setattr(immich, "vectors", lambda ids: None)
+    monkeypatch.setattr(immich, "_people_cache", {"t": 9e18, "data": []})
+    p = {"slots": [{"asset": "a", "start": 0, "end": 3}], "people": [], "lines": [], "videos": "off"}
+    assert suggest.options_for_slot(p, 0, between=("2024-03-01", "2024-05-12")) == []
+    assert asked == [("2024-02-29", "2024-05-13")]
 
 
 def test_see_all_keeps_the_photos_of_the_order_chosen():
@@ -51,17 +68,18 @@ def test_options_get_the_days(api, monkeypatch):
 
 def test_search_asks_a_day_more_and_keeps_only_those_days(api, monkeypatch):
     A, c = api
-    asked = {}
+    asked = []
 
-    def search(q, people, d_from, d_to, **k):
-        asked.update(range=(d_from, d_to))
-        return ["before", "in", "after"]
-    monkeypatch.setattr(immich, "search", search)
-    monkeypatch.setattr(immich, "_info", {"before": {"date": "2024-02-29T23:00:00.000Z"},
-                                             "in": {"date": "2024-03-01T00:30:00.000Z"},
-                                             "after": {"date": "2024-05-13T08:00:00.000Z"}})
+    def post(path, body):
+        asked.append((body["takenAfter"][:10], body["takenBefore"][:10]))
+        return {"assets": {"nextPage": None, "items": [
+            {"id": "before", "localDateTime": "2024-02-29T23:00:00.000Z"},
+            {"id": "in", "localDateTime": "2024-03-01T00:30:00.000Z"},
+            {"id": "after", "localDateTime": "2024-05-13T08:00:00.000Z"}]}}
+    monkeypatch.setattr(immich, "_post", post)
+    monkeypatch.setattr(immich, "_info", {})
     r = c.get("/api/projects/p/search", params={"q": "playa", "date_from": "2024-03-01", "date_to": "2024-05-12"})
-    assert asked["range"] == ("2024-02-29", "2024-05-13")
+    assert asked == [("2024-02-29", "2024-05-13")]  # a day more, once: not one in each layer
     assert [x["id"] for x in r.json()] == ["in"]
     assert c.get("/api/projects/p/search", params={"q": "x", "date_to": "mayo"}).status_code == 422
 
