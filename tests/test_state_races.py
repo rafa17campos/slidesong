@@ -36,6 +36,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(plan, "build", lambda p: {"shots": [{"slots": list(range(len(p["slots"])))}], "boundaries": []})
     monkeypatch.setattr(remote, "available", lambda: None)
     monkeypatch.setattr(learn, "log", lambda *a, **k: None)
+    monkeypatch.setattr(api_shots, "SNIP_WAIT", 5)  # a lock left taken fails a test, it does not hold them all
     yield tmp_path
     store.running.pop("proj1", None)
 

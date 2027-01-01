@@ -1,7 +1,7 @@
 """Before suggesting, the pool is analysed: a busy GPU worker is waited for, one that is off or has no tagger is not."""
 import json
-import threading
 import time
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -33,22 +33,28 @@ class Progress:
         self.warned.append(text)
 
 
+class Inline:
+    """A thread that does its work when it is started, so nothing here depends on which one goes first."""
+    def __init__(self, target, **kw):
+        self.start = target
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    """A project whose 3 candidate photos lack tags, a worker whose /health the test sets, a clock that does not wait
-    and a suggestion that only notes how many photos had their tags by then."""
+    """A project whose 3 candidate photos lack tags, a worker whose /health the test sets, an analysis that is over when
+    it has been started, a clock that only the sleeps move, and a suggestion that notes how many photos had tags."""
     monkeypatch.setattr(store, "PROJECTS", tmp_path)
     (tmp_path / "proj1").mkdir()
     (tmp_path / "proj1" / "project.json").write_text(json.dumps(
         {"id": "proj1", "title": "t", "people": ["Ana"], "lines": [], "excluded": [], "slots": [{"start": 0, "end": 3}]}))
-    got = {"health": None, "tags": {}, "slept": 0.0, "suggested": [], "sent": 0, "unreadable": ()}
-    real = time.sleep
+    got = {"health": None, "tags": {}, "slept": 0, "suggested": [], "sent": 0, "unreadable": (), "waiting": []}
 
     def sleep(s):
         got["slept"] += s
-        real(0.001)
-    monkeypatch.setattr(jobs.time, "sleep", sleep)
-    monkeypatch.setattr(jobs, "_now", lambda: got["slept"])
+        got["waiting"].append((jobs.prep.get("proj1") or {}).get("waiting"))
+    monkeypatch.setattr(jobs, "time", SimpleNamespace(sleep=sleep, time=time.time))
+    monkeypatch.setattr(remote, "time", jobs.time)
+    monkeypatch.setattr(jobs.i18n, "thread", Inline)
     monkeypatch.setattr(remote, "URL", "http://gpu.test")
     monkeypatch.setattr(remote, "TOKEN", "t")
     monkeypatch.setattr(remote, "analyses", True)
@@ -67,6 +73,7 @@ def env(tmp_path, monkeypatch):
                 raise remote.WorkerTaken()
             return
         got["sent"] += 1
+        got["waiting"].append(jobs.prep["proj1"]["waiting"])
         got["tags"].update({a: {"tags": []} for a in ids if a not in got["unreadable"]})
     monkeypatch.setattr(jobs, "score_missing", score_missing)
     monkeypatch.setattr(suggest, "suggest", lambda p, progress, fn: got["suggested"].append(len(got["tags"])))
@@ -74,99 +81,101 @@ def env(tmp_path, monkeypatch):
     return got
 
 
-def test_a_busy_worker_is_waited_for(env):
-    looks = []
+def busy_until(env, when):
+    return lambda: {"busy": env["slept"] < when, "scorer": True, "tagger": True}
 
-    def health():
-        looks.append(1)
-        return {"busy": len(looks) < 8, "scorer": True, "tagger": True}
-    env["health"] = health
+
+def test_a_busy_worker_is_waited_for(env):
+    env["health"] = busy_until(env, 30)
     progress = Progress()
     jobs.job_suggest("proj1")(progress)
-    assert env["suggested"] == [3] and env["sent"] == 1  # with every photo analysed
-    assert (remote.NAME, True, True) in progress.said and progress.said[-1] != (remote.NAME, True, True)
-    assert not progress.warned
+    assert env["suggested"] == [3] and env["sent"] == 1 and not progress.warned  # with every photo analysed
+    assert env["waiting"] == [True] * 6 + [False]  # and no longer waiting while it works on them
 
 
-def test_the_analysis_already_running_is_waited_for_while_it_keeps_the_worker_busy(env, monkeypatch):
-    """The usual case: the people changed a moment ago, and the worker is busy with that very analysis."""
-    busy, go = threading.Event(), threading.Event()
-    score = jobs.score_missing
-
-    def slow(ids, progress=None, insist=False):
-        busy.set()
-        go.wait(10)
-        busy.clear()
-        score(ids, progress, insist)
-    monkeypatch.setattr(jobs, "score_missing", slow)
-    env["health"] = lambda: {"busy": busy.is_set(), "scorer": True, "tagger": True}
-    jobs.start_prepare("proj1")
-    assert busy.wait(5)
-    job = threading.Thread(target=jobs.job_suggest("proj1"), args=(Progress(),))
-    job.start()
-    job.join(0.3)
-    assert job.is_alive() and not env["suggested"]
-    go.set()
-    job.join(10)
-    assert env["suggested"] == [3]
+def test_the_job_bar_says_when_it_waits_for_the_worker(env, monkeypatch):
+    progress = Progress()
+    jobs.prep["proj1"] = {"state": "running", "waiting": False}
+    steps = [{"waiting": True}, {}, {"waiting": False}, {"state": "done"}]
+    monkeypatch.setattr(jobs.time, "sleep", lambda s: jobs.prep["proj1"].update(steps.pop(0)))
+    jobs.wait_prepare("proj1", progress)
+    assert progress.said == [(remote.NAME, True, False), (remote.NAME, True, True), (remote.NAME, True, False)]
 
 
-def test_an_analysis_under_way_is_waited_for_even_if_the_first_answer_is_lost(env):
+@pytest.mark.parametrize("health", [{"busy": True, "scorer": True, "tagger": True}, None])
+def test_an_analysis_under_way_is_waited_for(env, monkeypatch, health):
+    """The usual case: the people changed a moment ago, and the worker is busy with that very analysis. Also when its
+    answer is lost."""
+    env["health"] = health
+    jobs.prep["proj1"] = {"state": "running", "waiting": False, "waited": 0, "pool": ["Ana", None, None, None, None],
+                          "again": False}
     looks = []
 
-    def health():
-        looks.append(1)
-        return None if threading.current_thread() is job else {"busy": env["slept"] < 60, "scorer": True, "tagger": True}
-    env["health"] = health
-    job = threading.Thread(target=jobs.job_suggest("proj1"), args=(Progress(),))
-    jobs.start_prepare("proj1")
-    job.start()
-    job.join(10)
-    assert env["suggested"] == [3]
+    def sleep(s):
+        looks.append(s)
+        if len(looks) == 5:
+            env["tags"].update({a: {"tags": []} for a in IDS})
+            jobs.prep["proj1"]["state"] = "done"
+    monkeypatch.setattr(jobs.time, "sleep", sleep)
+    jobs.job_suggest("proj1")(Progress())
+    assert env["suggested"] == [3] and len(looks) == 5 and not env["sent"]
 
 
-def test_waiting_for_a_busy_worker_can_be_cancelled(env):
-    env["health"] = {"busy": True, "scorer": True, "tagger": True}
+def test_waiting_for_a_busy_worker_can_be_cancelled(env, monkeypatch):
     progress = Progress()
-    where = progress.where
+    jobs.prep["proj1"] = {"state": "running", "waiting": True, "waited": 0, "pool": None, "again": False}
+    looks = []
 
-    def cancel_when_waiting(name, remote=False, waiting=False):
-        where(name, remote, waiting)
-        progress.cancelled = waiting
-    progress.where = cancel_when_waiting
+    def sleep(s):
+        looks.append(s)
+        assert len(looks) < 10
+        progress.cancelled = len(looks) == 3
+    monkeypatch.setattr(jobs.time, "sleep", sleep)
     with pytest.raises(remote.Cancelled):
         jobs.job_suggest("proj1")(progress)
     assert not env["suggested"]
-    env["health"] = None  # the analysis itself goes on in the background: let it end before the next test
-    for _ in range(2000):
-        if jobs.prep["proj1"]["state"] == "done":
-            break
-        threading.Event().wait(0.005)
 
 
 def test_a_worker_that_stays_busy_is_left_after_a_while_and_it_is_said(env):
     env["health"] = {"busy": True, "scorer": True, "tagger": True}
     progress = Progress()
     jobs.job_suggest("proj1")(progress)
-    assert env["suggested"] == [0] and 600 <= env["slept"] < 620 and progress.warned == [NOT_ANALYZED + "3"]
+    assert env["suggested"] == [0] and env["slept"] == 600 and progress.warned == [NOT_ANALYZED + "3"]
     assert progress.said[-1] == (None, False, False)  # the job bar no longer says it is waiting
 
 
-def test_a_suggestion_waits_ten_minutes_at_most_also_for_an_analysis_that_was_already_waiting(env):
-    env["health"] = {"busy": True, "scorer": True, "tagger": True}
+def test_a_suggestion_waits_its_ten_minutes_also_for_an_analysis_that_was_already_waiting(env):
+    def health():
+        if env["slept"] == 300 and not joined:  # its own ten minutes are half gone
+            joined.append(1)
+            jobs.start_prepare("proj1")
+        return {"busy": True, "scorer": True, "tagger": True}
+    joined = []
+    env["health"] = health
     jobs.start_prepare("proj1")
-    while env["slept"] < 300:  # its own ten minutes are half gone
-        threading.Event().wait(0.001)
-    came = env["slept"]
-    jobs.job_suggest("proj1")(Progress())
-    assert 590 <= env["slept"] - came < 630 and env["suggested"] == [0]
+    assert joined and env["slept"] == 900 and jobs.prep["proj1"]["error"] == jobs.STAYED_BUSY
+
+
+def test_a_suggestion_made_during_a_long_batch_waits_its_ten_minutes_too(env, monkeypatch):
+    """The worker is busy for 590 s, then with a batch of photos (the suggestion comes), then with something else."""
+    monkeypatch.setattr(jobs, "pool_ids", lambda p: [f"p{k}" for k in range(1000)])
+    score = jobs.score_missing
+
+    def work(chunk, progress=None, insist=False):
+        score(chunk, progress, insist)
+        jobs.start_prepare("proj1")
+        env["slept"] += 1000
+    monkeypatch.setattr(jobs, "score_missing", work)
+    env["health"] = lambda: {"busy": env["slept"] < 590 or env["slept"] >= 1590, "scorer": True, "tagger": True}
+    jobs.start_prepare("proj1")
+    assert env["slept"] == 590 + 1000 + 600
 
 
 def test_the_wait_is_one_for_the_whole_pool_and_the_work_done_does_not_count(env, monkeypatch):
     """Three chunks, the worker taken by something else for 250 s before each: not ten minutes for each of them."""
     ids = [f"p{k}" for k in range(1500)]
     monkeypatch.setattr(jobs, "pool_ids", lambda p: ids)
-    free_at = [250.0]
+    free_at = [250]
     score = jobs.score_missing
 
     def work(chunk, progress=None, insist=False):
@@ -174,15 +183,15 @@ def test_the_wait_is_one_for_the_whole_pool_and_the_work_done_does_not_count(env
         env["slept"] += 1000  # analysing takes longer than any wait
         free_at[0] = env["slept"] + 250
     monkeypatch.setattr(jobs, "score_missing", work)
-    env["health"] = lambda: {"busy": env["slept"] < free_at[0], "scorer": True, "tagger": True}
+    env["health"] = lambda: busy_until(env, free_at[0])()
     progress = Progress()
     jobs.job_suggest("proj1")(progress)
-    assert env["suggested"] == [1000] and progress.warned == [NOT_ANALYZED + "500"]  # 250 + 250 + the 100 left
-    assert 2600 <= env["slept"] < 2640
+    assert env["suggested"] == [1000] and progress.warned == [NOT_ANALYZED + "500"]
+    assert env["slept"] == 250 + 1000 + 250 + 1000 + 100
 
 
 def test_a_worker_free_at_the_last_moment_is_used(env):
-    env["health"] = lambda: {"busy": env["slept"] < 601, "scorer": True, "tagger": True}
+    env["health"] = busy_until(env, 600)
     progress = Progress()
     jobs.job_suggest("proj1")(progress)
     assert env["suggested"] == [3] and not progress.warned
@@ -201,12 +210,25 @@ def test_a_worker_taken_just_before_the_photos_are_sent_is_waited_for(env, monke
     env["health"] = {"busy": False, "scorer": True, "tagger": True}
     progress = Progress()
     jobs.job_suggest("proj1")(progress)
-    assert env["suggested"] == [3] and not progress.warned
+    assert env["suggested"] == [3] and env["slept"] == 25 and not progress.warned
     env["tags"].clear()
     monkeypatch.setattr(jobs, "score_missing", lambda *a, **k: (_ for _ in ()).throw(remote.WorkerTaken()))
-    came = env["slept"]
     jobs.job_suggest("proj1")(progress)  # but not for ever
-    assert env["slept"] - came < 620 and progress.warned == [NOT_ANALYZED + "3"]
+    assert env["slept"] == 25 + 600 and progress.warned == [NOT_ANALYZED + "3"]
+
+
+def test_photos_whose_analysis_fails_are_sent_once_more(env, monkeypatch):
+    score, tries = jobs.score_missing, []
+
+    def fails_once(ids, progress=None, insist=False):
+        tries.append(1)
+        if len(tries) > 1:
+            score(ids, progress, insist)
+    monkeypatch.setattr(jobs, "score_missing", fails_once)
+    env["health"] = {"busy": False, "scorer": True, "tagger": True}
+    progress = Progress()
+    jobs.job_suggest("proj1")(progress)
+    assert env["suggested"] == [3] and len(tries) == 2 and not progress.warned
 
 
 def test_a_photo_that_cannot_be_analysed_does_not_hold_the_rest(env, monkeypatch):
@@ -236,33 +258,28 @@ def test_a_busy_worker_without_a_tagger_is_waited_for_to_get_the_quality_scores(
     monkeypatch.setattr(remote, "analyses", False)
     progress = Progress()
     jobs.job_suggest("proj1")(progress)
-    assert (remote.NAME, True, True) in progress.said and 30 <= env["slept"] < 40 and env["suggested"]
+    assert (remote.NAME, True, True) in progress.said and env["slept"] == 30 and env["suggested"]
     assert not progress.warned  # it never has tags to give: the page asks about it before
 
 
 def test_the_analysis_starts_over_only_if_the_filters_changed(env, monkeypatch):
-    pools, go = [], threading.Event()
-
-    def pool_ids(p):
-        pools.append(p["people"])
-        go.wait(10)
-        return IDS
-    monkeypatch.setattr(jobs, "pool_ids", pool_ids)
     env["health"] = {"busy": False, "scorer": True, "tagger": True}
 
-    def run(change):
-        pools.clear()
-        go.clear()
+    def run(**change):
+        pools = []
+
+        def pool_ids(p):
+            pools.append(p["people"])
+            if len(pools) == 1:  # meanwhile, the project changes and a suggestion is asked for
+                store.update("proj1", lambda p: p.update(change))
+                jobs.start_prepare("proj1")
+            return IDS
+        monkeypatch.setattr(jobs, "pool_ids", pool_ids)
         jobs.start_prepare("proj1")
-        while not pools:
-            threading.Event().wait(0.001)
-        change()
-        jobs.start_prepare("proj1")
-        go.set()
-        jobs.wait_prepare("proj1", Progress())
-        return list(pools)
-    assert run(lambda: store.update("proj1", lambda p: p.update(theme="beach"))) == [["Ana"]]
-    assert run(lambda: store.update("proj1", lambda p: p.update(people=["Eva"]))) == [["Ana"], ["Eva"]]
+        assert jobs.prep["proj1"]["state"] == "done"
+        return pools
+    assert run(theme="beach") == [["Ana"]]
+    assert run(people=["Eva"]) == [["Ana"], ["Eva"]]
 
 
 @pytest.mark.parametrize("health", [None, {"busy": False, "scorer": True, "tagger": False},
@@ -342,3 +359,14 @@ def test_coverage_tells_a_busy_worker_from_one_that_is_off(env, monkeypatch):
         seen[name] = (r["worker"], r["busy"], r["can_analyse"])
     assert seen == {"off": (False, False, False), "busy": (True, True, True), "no tagger": (True, False, False),
                     "no scorer": (True, False, False)}
+
+
+@pytest.mark.parametrize("online", [True, False])
+def test_coverage_asks_the_app_that_keeps_the_analysis_when_there_is_no_worker_here(env, monkeypatch, online):
+    monkeypatch.setattr(scores, "missing", lambda ids: list(ids))
+    monkeypatch.setattr(scores, "untagged", lambda ids: [])
+    monkeypatch.setattr(insights, "configured", lambda: True)
+    monkeypatch.setattr(insights, "pull", lambda ids: None)
+    monkeypatch.setattr(insights, "status", lambda: {"workerOnline": online})
+    r = TestClient(A.app).get("/api/projects/proj1/coverage").json()
+    assert (r["worker"], r["busy"], r["can_analyse"], r["configured"], r["pending"]) == (online, False, online, True, 3)

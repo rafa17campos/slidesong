@@ -193,12 +193,11 @@ def tag_missing(asset_ids, progress=None, insist=False):
 
 POOL_KEYS = ("people", "date_from", "date_to", "album_id", "videos")
 SUGGEST_KEYS = POOL_KEYS + ("theme", "order", "flex_days", "learned", "shirtless", "avoid", "tuning", "lyrics_lang")
-# pid -> {"state", "total", "done", "error", "waiting", "until" (a busy worker is waited for until then), "pool" (the
-# filters being analysed), "again"} (in memory; the results live in scores.sqlite)
+# pid -> {"state", "total", "done", "error", "waiting" (the worker is busy), "waited" (s, since it was last asked for),
+# "pool" (the filters being analysed), "again"} (in memory; the results live in scores.sqlite)
 prep = {}
 prep_lock = threading.Lock()
 BUSY_WAIT = 600  # s a busy worker is waited for, in all; what it spends on these photos does not count
-_now = time.monotonic
 STAYED_BUSY = "the GPU worker is busy"  # prep's error when it gave up waiting
 
 
@@ -220,10 +219,22 @@ def _analyzed(ids):
     return sum(1 for a in ids if "tags" in (have.get(a) or {}))
 
 
+def _analyse_chunk(ids):
+    """Scores and tags for these photos, by a worker that said it was free: "done", "taken" (by another job, since) or
+    "failed" (no photo got its tags)."""
+    before, have = _analyzed(ids), scores.get(ids)
+    immich.faces([a for a in ids if a not in have])  # face boxes for the scorer
+    try:
+        score_missing(ids, insist=True)
+    except remote.WorkerTaken:
+        return "taken"
+    return "done" if _analyzed(ids) > before else "failed"
+
+
 def prepare_pool(pid):
-    """Quality scores + RAM++ tags for the whole pool, in chunks; waits while the worker is busy (st["waiting"]; until
-    st["until"]), not for one that is off or cannot analyse photos. With another app keeping them (insights.py), from there
-    first; what it lacks, with this app's own worker."""
+    """Quality scores + RAM++ tags for the whole pool, in chunks; waits while the worker is busy (BUSY_WAIT in all), not
+    for one that is off or cannot analyse photos. With another app keeping them (insights.py), from there first; what
+    it lacks, with this app's own worker."""
     st = prep[pid]
     with prep_lock:  # start_prepare compares it with the filters there are when it is asked again
         p = store.load(pid)
@@ -238,9 +249,7 @@ def prepare_pool(pid):
     k, missed, failed = 0, False, 0
     while k < len(ids):
         chunk = ids[k:k + 500]
-        have = scores.get(chunk)
-        tagged = sum(1 for a in chunk if "tags" in (have.get(a) or {}))
-        if tagged == len(chunk) or failed > 1:
+        if failed > 1 or _analyzed(chunk) == len(chunk):
             k, failed = k + 500, 0
             continue
         w = remote.health()
@@ -252,26 +261,24 @@ def prepare_pool(pid):
         if not remote.can_analyse(w):  # off, or without all it takes: the rest is left for the next suggestion
             st["error"] = "no GPU worker"
             return
-        taken = bool(w.get("busy"))
-        if not taken:
-            st["waiting"], left = False, st["until"] - _now()
-            immich.faces([a for a in chunk if a not in have])  # face boxes for the scorer
-            try:
-                score_missing(chunk, insist=True)
-            except remote.WorkerTaken:  # by another job, since it said it was free
-                taken = True
-            st["until"] = max(st["until"], _now() + left)  # what it took is not time waited for it
+        if w.get("busy"):
+            got = "taken"
+        else:
+            st["waiting"] = False
+            got = _analyse_chunk(chunk)
             st["done"] = _analyzed(ids)
-        if taken:
-            if _now() >= st["until"]:
-                st["error"] = STAYED_BUSY
-                return
+        if got == "done":  # a photo it gave nothing for (it cannot be read) is asked for again another time
+            k, failed = k + 500, 0
+        elif got == "failed":  # once more, then the next ones
+            failed += 1
+        elif st["waited"] >= BUSY_WAIT:
+            st["error"] = STAYED_BUSY
+            return
+        else:
             st["waiting"] = True
             time.sleep(5)
-        elif _analyzed(chunk) == tagged:  # the job failed: once more, then the next ones
-            failed += 1
-        else:  # a photo it gave nothing for (it cannot be read) is asked for again another time
-            k, failed = k + 500, 0
+            with prep_lock:  # start_prepare may start it over
+                st["waited"] += 5
 
 
 def _filters(p):
@@ -282,14 +289,13 @@ def start_prepare(pid):
     """Analyse the project's pool in the background. If it is being done already, a busy worker is waited for from now
     on, and the new pool follows if the filters are others."""
     with prep_lock:
-        st = prep.get(pid)
+        st, pool = prep.get(pid), _filters(store.load(pid))
         if st and st["state"] == "running":
-            st["until"] = _now() + BUSY_WAIT
-            if st["pool"] is not None and st["pool"] != _filters(store.load(pid)):  # (None: not read yet)
-                st["again"] = True
+            st["waited"] = 0
+            st["again"] = st["pool"] != pool
             return
-        prep[pid] = {"state": "running", "total": 0, "done": 0, "error": None, "waiting": False, "again": False,
-                     "pool": None, "until": _now() + BUSY_WAIT}
+        prep[pid] = {"state": "running", "total": 0, "done": 0, "error": None, "waiting": False, "waited": 0,
+                     "pool": pool, "again": False}
 
     def target():
         while True:
@@ -299,7 +305,7 @@ def start_prepare(pid):
                 traceback.print_exc()
                 prep[pid]["error"] = str(e)
             with prep_lock:
-                if not prep[pid].pop("again", False):
+                if not prep[pid]["again"]:
                     prep[pid]["state"] = "done"
                     return
                 prep[pid]["again"] = False
