@@ -108,6 +108,7 @@ def job_analyze(pid):
                 line["ai"] = ai
 
         def f(p):
+            planning.renew_hashes(p)
             p["song"].update(duration=dur, tempo=tempo, beats=bt, words=words, features=feats)
             p["lines"] = al
             new = analyze.plan_slots(dur, bt, al, p.get("pace", "normal"))

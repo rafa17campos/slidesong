@@ -151,7 +151,7 @@ def api_get(pid: str):
     p["cancelling"] = bool(store.cancels.get(pid) and store.cancels[pid].is_set())
     p["server_now"] = clock.now()  # for elapsed time / ETA in the page
     p["history"] = history.summary(store.PROJECTS / pid)  # labels of the next undo / redo
-    p["video_hash"] = planning.video_hash(p)
+    p["video_hash"] = planning.video_hash_now(p)
     p["lyrics_detected"] = lexicon.detect(p.get("lyrics") or "")  # for «Automatic (Spanish)»
     st = jobs.prep.get(pid)
     if st:
