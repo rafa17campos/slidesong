@@ -301,7 +301,7 @@ def plan_slots(dur, beat_times, lines, pace="normal"):
     cuts = []
     for g in groups:  # long shots for this pace / section: split on beats into the number of parts nearest the target
         L, t = g["b"] - g["a"], eff(g["sec"])
-        n = min(range(1, 7), key=lambda n: off(L / n, t))
+        n = min(range(1, int(L / t) + 3), key=lambda n: off(L / n, t))
         cuts.append(g["a"])
         for k in range(1, n):
             cuts.append(snap(g["a"] + (g["b"] - g["a"]) * k / n))

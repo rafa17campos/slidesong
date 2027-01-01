@@ -78,6 +78,14 @@ def test_lines_before_the_first_one_sung_take_the_time_before_it():
     assert 0.0 == al[0]["start"] < al[0]["end"] <= al[1]["start"] < al[1]["end"] <= 1.0
 
 
+def test_a_long_part_without_lyrics_is_split_as_much_as_the_pace_asks():
+    beats = [0.5 * k for k in range(241)]
+    for pace, longest in (("slow", 11), ("normal", 8), ("fast", 4)):
+        slots = analyze.plan_slots(120.0, beats, [], pace)
+        assert max(s["end"] - s["start"] for s in slots) <= longest, pace
+        assert slots[0]["start"] == 0 and slots[-1]["end"] == 120.0
+
+
 def test_plan_slots_cut_at_lines_on_beats():
     lines = [{"text": "a", "start": 4.0, "end": 7.0}, {"text": "b", "start": 12.0, "end": 15.0}]
     beats = [round(0.5 * k, 2) for k in range(41)]
