@@ -41,6 +41,18 @@ def test_forget_by_time_leaves_other_projects_alone(log):
     assert [(e["project"], e["slot"]) for e in log.events()] == [("A", 0), ("B", 0)]
 
 
+def test_a_correction_still_there_is_not_brought_back_twice(log):
+    log.log(_p("A"), 0, "set", new="a", old="x")
+    log.log(_p("A"), 1, "set", new="b", old="z")
+    first, second = taught = log.events()
+    gone = []
+    log.forget("A", second["ts"], gone)
+    assert gone == [second]
+    for _ in range(2):  # the same redo answered twice
+        log.bring_back("A", [first, *gone])
+        assert log.events() == taught
+
+
 def test_a_damaged_line_does_not_break_the_log(log):
     log.log(_p(), 0, "set", new="a", old="x")
     with open(log.EVENTS, "a") as f:

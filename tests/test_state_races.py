@@ -233,6 +233,23 @@ def test_a_burst_looked_up_while_the_shots_change_does_not_fail(env, client, mon
     assert r.status_code == 200 and len(store.load("proj1")["slots"]) == 1
 
 
+def test_a_burst_looked_up_while_the_photo_changes_is_not_kept_for_the_new_one(env, client, monkeypatch):
+    _project(env)
+    monkeypatch.setattr(scores, "get", lambda ids: {})
+    monkeypatch.setattr(immich, "_info", {})
+
+    def burst_for(p, a):  # meanwhile, shot 1 got another photo
+        store.update("proj1", lambda q: q["slots"][1].update(asset="c"))
+        return ["b", "b2"]
+    monkeypatch.setattr(suggest, "burst_for", burst_for)
+    assert client.get("/api/projects/proj1/slots/1/burst").status_code == 200
+    shot = store.load("proj1")["slots"][1]
+    assert shot["asset"] == "c" and not shot.get("burst")
+    monkeypatch.setattr(suggest, "burst_for", lambda p, a: [a, "c2"])  # nothing changes: it is remembered
+    assert client.get("/api/projects/proj1/slots/1/burst").status_code == 200
+    assert store.load("proj1")["slots"][1]["burst"] == ["c", "c2"]
+
+
 class _LockSpy:
     """store.lock, telling when a request has got to it (and is waiting there while the test holds it)."""
     def __init__(self, monkeypatch):

@@ -88,3 +88,18 @@ def test_the_photo_panel_opens_without_the_text_model(library, monkeypatch):
     monkeypatch.setattr(immich, "_get", lambda url, **k: [] if url == "/faces" else photo)
     monkeypatch.setattr(immich, "vectors", lambda ids: np.ones((1, 16), np.float32))
     assert insight.analyze("p1")["vector"] is None
+
+
+@pytest.mark.parametrize("answers", [0, 1])
+def test_the_photo_panel_opens_when_only_the_lyric_cannot_be_compared(library, monkeypatch, answers):
+    """The scene tags were embedded before the text model went down: they are shown, and the lyric without its
+    percentage."""
+    library.answers = answers
+    monkeypatch.setattr(insight, "_vocab", np.eye(len(insight.VOCAB), 16, dtype=np.float32))
+    photo = {"id": "p1", "type": "IMAGE", "localDateTime": "2026-05-01T12:00:00Z"}
+    monkeypatch.setattr(immich, "_get", lambda url, **k: [] if url == "/faces" else photo)
+    monkeypatch.setattr(immich, "vectors", lambda ids: np.ones((1, 16), np.float32))
+    monkeypatch.setattr(immich, "candidates", lambda *a, **k: (None, None, None, np.eye(60, 16, dtype=np.float32)))
+    out = insight.analyze("p1", project(), 0)
+    assert out["vector"] is True and out["ref_count"] == 60 and out["lyric"] == "jugando en la arena"
+    assert ("lyric_pct" in out) == bool(answers)
