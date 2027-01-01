@@ -179,10 +179,18 @@ def _refine_flexible(score, path, locked, day, tol_days):
     return path
 
 
+def _enough(M, N):
+    """Every order gives each shot a photo of its own."""
+    if N < M:
+        raise RuntimeError(f"There are fewer photos ({N}) than shots ({M}); widen the dates or people")
+
+
 def _align_free(score, locked, day):
-    """No chronology: each shot takes its best photo, without reusing photos and spreading days."""
+    """No chronology: each shot takes its best photo, without reusing photos (nor the pinned ones of other shots) and
+    spreading days."""
     M, N = score.shape
-    used, day_uses, path = set(), {}, [0] * M
+    _enough(M, N)
+    used, day_uses, path = set(locked.values()), {}, [0] * M
     order = sorted(range(M), key=lambda i: -score[i].max())  # most demanding shots pick first
     for i in order:
         if i in locked:
@@ -255,8 +263,7 @@ def _align(score, locked, day):
     Pinned shots (locked: shot -> photo) always keep their photo; a pin out of time order with the others is
     left out of the ordering, so it only bends the order where it is."""
     M, N = score.shape
-    if N < M:
-        raise RuntimeError(f"There are fewer photos ({N}) than shots ({M}); widen the dates or people")
+    _enough(M, N)
     NEG = -1e9
     seq, chain = _in_order(locked, M, N)
     taken = sorted(set(locked.values()))

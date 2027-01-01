@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 
 import numpy as np
+import pytest
 
 from slidesong import suggest
 
@@ -69,6 +70,18 @@ def test_align_free_never_repeats():
     score = np.zeros((4, 10)); score[:, 3] = 5  # everybody wants photo 3
     path = suggest._align_free(score, {}, np.arange(10))
     assert len(set(path)) == 4 and 3 in path
+
+
+def test_align_free_leaves_a_pinned_photo_to_its_shot():
+    score = np.zeros((3, 5)); score[0, 2] = 10; score[1, 2] = 1  # shot 0 picks first and wants shot 1's pin
+    path = suggest._align_free(score, {1: 2}, np.arange(5))
+    assert path[1] == 2 and len(set(path)) == 3
+
+
+def test_every_order_says_when_there_are_fewer_photos_than_shots():
+    for align in (suggest._align, suggest._align_free):
+        with pytest.raises(RuntimeError, match=r"fewer photos \(4\) than shots \(6\)"):
+            align(np.zeros((6, 4)), {}, np.arange(4))
 
 
 def test_expected_timeline_uses_month_anchors():
