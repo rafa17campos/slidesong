@@ -1250,15 +1250,16 @@ def options_for_slot(project, i, people=None, days=None, limit=OPTIONS_LIMIT, ev
     if cur:
         center = immich.parse_date((project.get("assets", {}).get(cur) or {}).get("date")
                                    or (immich._info.get(cur) or {}).get("date"))
-    ranged = any(between)
-    d_from, d_to = between if ranged else date_window(project, i, days)
+    d_from, d_to = between if any(between) else date_window(project, i, days)
     cue = slot_cues(slots, _all_names(), people, project.get("lines"), lyrics_language(project))[i]
     album = immich.album_assets(project.get("album_id")) if project.get("album_id") else []
+    excluded = set(project.get("excluded", [])) | {cur}
     if days == -1:  # the project's Immich album only
         if together and people:
             ours = set(immich.candidates(people, videos=False, together=True)[0])
             album = [a for a in album if a in ours]
         ids, dates, favs, emb = immich.assets_by_ids(album)
+        excluded |= {a for a, d in zip(ids, dates) if not immich.taken_between(d and d.isoformat(), *between)}
     else:
         ids, dates, favs, emb = immich.candidates(people, d_from, d_to,
                                                   videos=not pair and (project.get("videos") or "some") != "off",
@@ -1269,12 +1270,9 @@ def options_for_slot(project, i, people=None, days=None, limit=OPTIONS_LIMIT, ev
                 weights=project_weights(project), avoid=project.get("avoid"),
                 lang=lyrics_language(project), text_lang=project.get("language"))
     pool.shirtless_mode = project.get("shirtless") or "show"
-    excluded = set(project.get("excluded", [])) | {cur}
     if pair:
         excluded |= pair_taken(project, i) | {a for a in ids if (immich._info.get(a) or {}).get("type") == "VIDEO"}
-    order = sorted([k for k, a in enumerate(ids) if a not in excluded
-                    and (not ranged or immich.taken_between(dates[k] and dates[k].isoformat(), *between))],
-                   key=lambda k: dates[k])
+    order = sorted([k for k, a in enumerate(ids) if a not in excluded], key=lambda k: dates[k])
     if not order:
         return []
     if everything:

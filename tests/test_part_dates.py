@@ -1,7 +1,8 @@
 """Searching between two days («this part's dates»): the days are the photos' local ones, both included."""
+import numpy as np
 import pytest
 
-from slidesong import immich, store, suggest
+from slidesong import immich, scores, store, suggest
 
 
 def test_the_range_asked_to_immich_has_a_day_more_on_each_side():
@@ -31,6 +32,23 @@ def test_the_options_ask_a_day_more_and_keep_only_those_days(monkeypatch):
     p = {"slots": [{"asset": "a", "start": 0, "end": 3}], "people": [], "lines": [], "videos": "off"}
     assert suggest.options_for_slot(p, 0, between=("2024-03-01", "2024-05-12")) == []
     assert asked == [("2024-02-29", "2024-05-13")]
+
+
+def test_the_options_of_the_album_are_those_of_the_days_too(monkeypatch):
+    from datetime import datetime, timezone
+    days = {"before": (2024, 2, 29), "in": (2024, 3, 1), "after": (2024, 5, 13)}
+    found = (list(days), [datetime(*d, 12, tzinfo=timezone.utc) for d in days.values()], np.zeros(3, bool), None)
+    monkeypatch.setattr(immich, "album_assets", lambda a: list(days))
+    monkeypatch.setattr(immich, "assets_by_ids", lambda ids: found)
+    monkeypatch.setattr(immich, "faces", lambda ids, people=None: {})
+    monkeypatch.setattr(immich, "_info", {})
+    monkeypatch.setattr(suggest, "_all_names", lambda: [])
+    monkeypatch.setattr(suggest.geo, "place_words", lambda latlons: [set() for _ in latlons])
+    monkeypatch.setattr(scores, "get", lambda ids: {})
+    p = {"slots": [{"asset": "x", "start": 0, "end": 3}], "people": [], "lines": [], "album_id": "al"}
+    options = lambda **k: [o["id"] for o in suggest.options_for_slot(p, 0, days=-1, everything=True, **k)]
+    assert options(between=("2024-03-01", "2024-05-12")) == ["in"]
+    assert sorted(options()) == ["after", "before", "in"]
 
 
 def test_see_all_keeps_the_photos_of_the_order_chosen():
