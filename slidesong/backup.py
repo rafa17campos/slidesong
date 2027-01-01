@@ -148,8 +148,8 @@ def verify(path: Path) -> list[str]:
                     while chunk := fi.read(1 << 20):
                         h.update(chunk)
             except KeyError:
-                problems.append(f"falta {f['path']}")
+                problems.append(f"{f['path']} is missing")
                 continue
             if h.hexdigest() != f["sha256"]:
-                problems.append(f"{f['path']} no coincide")
+                problems.append(f"{f['path']} does not match")
     return problems

@@ -22,7 +22,6 @@ except Exception:  # pragma: no cover
 FPS = 30         # previews, shot snippets and the per-shot clips of the export
 FINAL_FPS = 60   # final videos: slow zooms and pans look much smoother
 SIZES = {"preview": (640, 360), "final": (1920, 1080), "final2k": (2560, 1440), "final4k": (3840, 2160)}
-XFADE = 0.45          # crossfade between shots, in seconds
 TITLE_MAX = 8.0       # the opening text stays over the first shot, but no longer than this
 FADE_IN, FADE_OUT = 0.8, 1.8
 # slidesong/fonts; an older copy of the GPU worker may still have them where the first interface kept them
