@@ -303,6 +303,16 @@ def test_without_filters_the_photos_chosen_are_the_ones_that_count(env, monkeypa
     assert progress.warned == [NOT_ANALYZED + "1"]
 
 
+def test_a_suggestion_is_not_lost_when_the_photos_left_cannot_be_counted(env, monkeypatch):
+    def pool_ids(p):  # Immich stopped answering after the photos were chosen
+        assert store.load("proj1")["slots"][0]["asset"] == "a"  # saved by then
+        raise httpx.ConnectError("off")
+    monkeypatch.setattr(jobs, "pool_ids", pool_ids)
+    monkeypatch.setattr(suggest, "suggest", lambda p, *a: p["slots"][0].update(asset="a", alts=[], why={}))
+    jobs.job_suggest("proj1")(Progress())
+    assert store.load("proj1")["slots"][0]["asset"] == "a"
+
+
 @pytest.mark.parametrize("stage", ["look", "scorer", "tagger"])
 def test_who_can_wait_is_told_that_the_worker_is_taken(monkeypatch, stage):
     """The real score_missing: taken before it is sent anything, or by the time it gets the scores or the tags asked."""

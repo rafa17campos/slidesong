@@ -370,7 +370,6 @@ def job_suggest(pid):
         # suggest with the weights there are; relearning (~80 s) runs afterwards, in the background
         suggest.suggest(p, progress, score_missing)
         chosen = [s["asset"] for s in p["slots"] if s.get("asset")]
-        say_not_analyzed(p, chosen, progress)
         meta = immich.asset_meta(chosen, p.get("people"))
         for a in {a for s in p["slots"] for a in s.get("alts", [])} - set(meta):
             inf = immich._info.get(a)
@@ -385,6 +384,10 @@ def job_suggest(pid):
             q["suggested_with"] = {k: p.get(k) for k in SUGGEST_KEYS}
             q.setdefault("assets", {}).update(meta)
         media.warm_clips(store.update(pid, f, undo="suggest the photos", job=True))
+        try:  # with the suggestion safe: this may ask Immich again
+            say_not_analyzed(p, chosen, progress)
+        except Exception as e:
+            print("photos not analysed not counted:", e)
         relearn_later()
     return fn
 
