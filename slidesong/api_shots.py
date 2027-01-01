@@ -239,7 +239,7 @@ def _not_sensitive(p, ids):
     if (p.get("shirtless") or "show") == "show" or not ids:
         return list(ids)
     have = scores.get(list(ids))
-    return [a for a in ids if not suggest.sensitive((have.get(a) or {}).get("tags"))]
+    return [a for a in ids if suggest.harmless(have.get(a))]
 
 
 CUT_MIN = 1.0  # seconds a shot keeps at least when the cut after it moves or it is split

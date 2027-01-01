@@ -16,7 +16,7 @@ from datetime import timedelta
 
 import numpy as np
 
-from . import geo, immich, lexicon, scores
+from . import geo, immich, insights, lexicon, remote, scores
 from . import config
 from .i18n import MONTHS_EN, tr
 
@@ -47,6 +47,22 @@ def sensitive(tags):
     """Warning text for a photo's RAM++ tags, or None."""
     hits = [SENSITIVE[t] for t in SENSITIVE if t in (tags or ())]
     return " / ".join(dict.fromkeys(hits)) or None
+
+
+def tags_come() -> bool:
+    """Whether something gives the photos their tags, where the ⚠️ warnings come from: the insights app, or a GPU
+    worker with a tagger (as it last said; until it says, one that ever gave any)."""
+    if insights.configured():
+        return True
+    return remote.configured() and (scores.any_tags() if remote.has_tagger is None else remote.has_tagger)
+
+
+def harmless(rec) -> bool:
+    """Whether a photo with this analysis may be shown without anybody choosing it: not one flagged ⚠️, nor one
+    without tags yet, which could be (where nothing gives tags, no photo is ever flagged)."""
+    if "tags" not in (rec or {}) and tags_come():
+        return False
+    return not sensitive((rec or {}).get("tags"))
 
 
 SHIRTLESS_PENALTY = {"show": 0.0, "avoid": -4.0, "never": -50.0}  # per project: just flag / avoid / never propose

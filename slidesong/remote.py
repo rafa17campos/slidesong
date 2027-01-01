@@ -54,12 +54,13 @@ def proof(token: str, nonce: str) -> str:
 
 
 _unproven = False  # said once, not at every look
+has_tagger: bool | None = None  # as the worker last said (None: it has not answered yet)
 
 
 def health() -> dict | None:
     """The worker's /health (with `busy`), or None when it does not answer or does not prove that it has the token:
     the GPU machine is often off, and whoever had its address meanwhile would be sent the token, songs and photos."""
-    global _unproven
+    global _unproven, has_tagger
     if not configured():
         return None
     nonce = secrets.token_hex(16)
@@ -71,7 +72,7 @@ def health() -> dict | None:
         given = h.pop("proofs", None) or []
         want = proof(TOKEN, nonce)
         if any(isinstance(p, str) and hmac.compare_digest(p.encode(), want.encode()) for p in given):
-            _unproven = False
+            _unproven, has_tagger = False, bool(h.get("tagger"))
             return h
     except Exception:
         return None

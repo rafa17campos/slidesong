@@ -170,6 +170,17 @@ def untagged(ids):
     return [a for a in ids if a in have and "tags" not in have[a]]
 
 
+_tagged = {}  # database -> whether it has tags (only once it does: they are never thrown away)
+
+
+def any_tags() -> bool:
+    """Whether any photo ever got its tags."""
+    if not _tagged.get(DB):
+        with _lock, _conn() as c:
+            _tagged[DB] = c.execute("select 1 from scores where data like '%\"tags\":%' limit 1").fetchone() is not None
+    return _tagged[DB]
+
+
 def add_tags(results):
     """Merge [{id, tags}] into the stored records."""
     have = get([r["id"] for r in results])

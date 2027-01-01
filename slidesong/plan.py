@@ -14,7 +14,7 @@ import time
 
 import numpy as np
 
-from . import analyze, immich, insights, remote, scores
+from . import analyze, immich, scores
 from . import lexicon, suggest
 from .i18n import tr
 
@@ -82,14 +82,6 @@ def _same_scene(a_id, b_id):
     return km is None or km < 50
 
 
-def _can_pair(rec):
-    """Whether a photo with this analysis may be a second photo nobody chose: none flagged ⚠️, nor one without tags
-    yet, which could be (where nothing gives tags, no photo is ever flagged)."""
-    if "tags" not in (rec or {}) and (remote.configured() or insights.configured()):
-        return False
-    return not suggest.sensitive((rec or {}).get("tags"))
-
-
 def burst_partner(project, s, used, vecs):
     """Another portrait photo of the same moment (burst) to show beside a portrait shot: not near-identical
     (that would look like a glitch), not used elsewhere, the best by the GPU scores. None if there is none."""
@@ -103,7 +95,7 @@ def burst_partner(project, s, used, vecs):
         return None
     have = scores.get(sibs)
     people = project.get("people") or []
-    sibs = [a for a in sibs if _can_pair(have.get(a))]
+    sibs = [a for a in sibs if suggest.harmless(have.get(a))]
     sibs.sort(key=lambda a: -(suggest.burst_quality(have.get(a), people)[0] or -9))
     assets = project.setdefault("assets", {})
     for a in sibs[:3]:
@@ -228,7 +220,7 @@ def day_partner(project, s, used):
         rec = have.get(a)
         w, h = i.get("w") or 0, i.get("h") or 0
         if (a == aid or a in used or a in excluded or i.get("type") == "VIDEO" or not (w and h and h > w * 1.05)
-                or not rec or not _can_pair(rec)):
+                or not rec or not suggest.harmless(rec)):
             continue
         if aid in vec and a in vec and float(vec[a] @ vec[aid]) >= 0.94:
             continue
