@@ -182,3 +182,13 @@ _SECTION_ORDER = ["prechorus", "chorus", "bridge", "intro", "outro", "interlude"
 def section_kinds() -> list[tuple[str, tuple[str, ...]]]:
     """(kind, words that name it in any known language), in the order they must be checked."""
     return [(k, tuple(dict.fromkeys(w for m in ALL.values() for w in m.SECTIONS.get(k, ())))) for k in _SECTION_ORDER]
+
+
+_SECTION_WORDS = {w for _, names in section_kinds() for n in names for w in re.findall(r"\w+", norm(n))}
+_SECTION_MORE = {norm(w) for m in ALL.values() for w in m.SECTION_MORE}
+
+
+def names_section(text: str) -> bool:
+    """Whether a text only names a part of a song: «Chorus», «Verse 2», «Estribillo final x2». Not «under the bridge»."""
+    found = [w for w in re.findall(r"\w+", norm(text)) if not re.fullmatch(r"x?\d+x?|i{1,3}|iv", w)]
+    return any(w in _SECTION_WORDS for w in found) and all(w in _SECTION_WORDS | _SECTION_MORE for w in found)

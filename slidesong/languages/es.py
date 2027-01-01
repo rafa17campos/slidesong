@@ -59,6 +59,9 @@ molino venta cruz fuente huerta
 # Suno-style section tags ([Chorus – …]): words that name each kind in this language
 SECTIONS = {"prechorus": ("pre-estribillo",), "chorus": ("estribillo", "coro"), "bridge": ("puente",),
             "outro": ("final", "fin"), "interlude": ("instrumental",), "verse": ("estrofa", "verso")}
+# words that go with those in a tag written in round brackets: (Estribillo final), (Solo de guitarra)
+SECTION_MORE = ("ultimo", "ultima", "primer", "primera", "segundo", "segunda", "tercera", "repetir", "repite", "de",
+                "guitarra", "piano", "bateria")
 
 # ---------------- the interface: the server's messages (English -> Spanish) ----------------
 TEXTS: dict[str, str] = {

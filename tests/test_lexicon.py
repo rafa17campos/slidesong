@@ -72,4 +72,5 @@ def test_every_language_module_defines_what_the_engine_reads():
         assert set(m.CONCEPTS) <= set(lexicon.CONCEPTS), code
         assert isinstance(m.COUNTRIES, dict) and isinstance(m.PLACE_STOP, set)
         assert set(m.SECTIONS) <= {k for k, _ in lexicon.section_kinds()}, code
+        assert isinstance(m.SECTION_MORE, tuple), code
         assert isinstance(getattr(m, "TEXTS", {}), dict) and isinstance(getattr(m, "WORDS", {}), dict)

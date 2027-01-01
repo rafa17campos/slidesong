@@ -45,11 +45,24 @@ def beats(path):
     return tempo, [round(float(b), 3) for b in bt]
 
 
+def _is_tag(line: str) -> bool:
+    """Whether a line is a tag and is not sung: [anything], or (Chorus), (Verse 2 – soft)… Other lines in round
+    brackets are sung, usually by the backing vocals."""
+    if re.fullmatch(r"\[.*\]", line):
+        return True
+    return bool(re.fullmatch(r"\(.*\)", line)) and lexicon.names_section(_tag_head(line.strip("() ")))
+
+
+def _tag_head(tag: str) -> str:
+    """The name of a tag, without its description: 'Bridge' in 'Bridge – Intimate vocals'."""
+    return re.split(r"\s[–—-]\s|:", tag, maxsplit=1)[0]
+
+
 def clean_lyrics(text: str):
     lines = []
     for raw in text.splitlines():
         s = raw.strip()
-        if not s or re.fullmatch(r"[\[\(].*[\]\)]", s):  # [Verse], (Chorus), empty lines
+        if not s or _is_tag(s):
             continue
         s = re.sub(r"\[[^\]]*\]", "", s).strip()
         if s:
@@ -65,7 +78,7 @@ MOOD_LOW = ("intimate", "soft", "gentle", "calm", "quiet", "tender", "ballad", "
 def parse_section(tag: str):
     """'[Bridge – Intimate vocals, piano…, gradual build]' -> {kind, label, mood, build}."""
     t = tag.strip("[]() ").lower()
-    head = re.split(r"\s[–—-]\s|:", t, maxsplit=1)[0]
+    head = _tag_head(t)
     kind = "verse"
     for k, words in SECTION_KINDS:
         if any(w in head for w in words):
@@ -84,7 +97,7 @@ def lyric_sections(text: str):
         s = raw.strip()
         if not s:
             continue
-        if re.fullmatch(r"[\[\(].*[\]\)]", s):
+        if _is_tag(s):
             cur = parse_section(s)
             continue
         if re.sub(r"\[[^\]]*\]", "", s).strip():

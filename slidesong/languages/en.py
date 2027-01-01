@@ -56,6 +56,8 @@ county state district center centre upper lower great little st
 SECTIONS = {"prechorus": ("pre-chorus", "prechorus", "pre chorus"), "chorus": ("chorus", "hook"), "bridge": ("bridge",),
             "intro": ("intro",), "outro": ("outro", "end"), "interlude": ("interlude", "instrumental", "break", "solo"),
             "verse": ("verse",)}
+# words that go with those in a tag written in round brackets: (Final Chorus), (Guitar solo)
+SECTION_MORE = ("final", "last", "first", "second", "third", "repeat", "guitar", "piano", "drum")
 
 # English is the language the server's messages are written in: nothing to translate
 TEXTS: dict[str, str] = {}

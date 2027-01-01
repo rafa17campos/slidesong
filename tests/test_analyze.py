@@ -26,6 +26,24 @@ def test_sections_follow_suno_tags():
     assert secs[2]["mood"] == "high" and secs[3]["mood"] == "low" and secs[3]["build"]
 
 
+def test_lines_sung_in_round_brackets_are_kept():
+    text = """(Verse 1)
+Camino sin mirar atrás
+(oh, oh, no me dejes)
+(Under the bridge)
+(Come) and dance with me (tonight)
+(Estribillo final x2)
+(solo tú y yo)
+(Guitar solo)
+(Último estribillo – todos juntos)
+(al final)
+[cualquier cosa]"""
+    lines = analyze.clean_lyrics(text)
+    assert lines == ["Camino sin mirar atrás", "(oh, oh, no me dejes)", "(Under the bridge)",
+                     "(Come) and dance with me (tonight)", "(solo tú y yo)", "(al final)"]
+    assert [s["kind"] for s in analyze.lyric_sections(text)] == ["verse"] * 4 + ["chorus"] * 2
+
+
 def test_parse_section_variants():
     assert analyze.parse_section("[Final Chorus – warm]")["kind"] == "chorus"
     assert analyze.parse_section("[Pre-Chorus]")["kind"] == "prechorus"
