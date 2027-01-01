@@ -139,12 +139,21 @@ def step(d: Path, p: dict, direction: str, save=None):
     if not src:
         return None
     entry = src.pop()
-    dst.append({**entry, "state": snapshot(p), "ts": 0})  # ts 0: never merged with the next edit
+    dst.append({**{k: v for k, v in entry.items() if k != "forgotten"},
+                "state": snapshot(p), "ts": 0})  # ts 0: never merged with the next edit
     restore(p, entry["state"])
     if save:
         save(p)
     write(d, h)
     return entry
+
+
+def note_forgotten(d: Path, events: list):
+    """Keep with the step just undone the corrections that went with it, for its redo to put them back."""
+    h = read(d)
+    if h["redo"] and events:
+        h["redo"][-1]["forgotten"] = events
+        write(d, h)
 
 
 def clear(d: Path):

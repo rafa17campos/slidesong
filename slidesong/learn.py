@@ -185,9 +185,10 @@ def events():
     return out
 
 
-def forget(project_id, since):
+def forget(project_id, since, gone=None):
     """Undo: drop this project's corrections logged since the undone edit (`since` is the time taken just
-    before it; an int is a position in the log, from older undo histories)."""
+    before it; an int is a position in the log, from older undo histories). Returns how many; `gone` (a list) gets
+    them, for bring_back."""
     with _lock:
         evs = events()
         if isinstance(since, int):
@@ -198,7 +199,23 @@ def forget(project_id, since):
             tmp = EVENTS.with_suffix(".tmp")
             tmp.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in keep), encoding="utf-8")
             tmp.replace(EVENTS)
+        if gone is not None:
+            kept = {id(e) for e in keep}
+            gone += [e for e in evs if id(e) not in kept]
         return len(evs) - len(keep)
+
+
+def bring_back(project_id, gone):
+    """Redo: put back, each in its place, the corrections the undo of that edit dropped."""
+    with _lock:
+        evs = events()
+        for e in gone:
+            if isinstance(e, dict) and e.get("project") == project_id and e not in evs:
+                n = next((n for n, x in enumerate(evs) if str(x.get("ts", "")) > str(e.get("ts", ""))), len(evs))
+                evs.insert(n, e)
+        tmp = EVENTS.with_suffix(".tmp")
+        tmp.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in evs), encoding="utf-8")
+        tmp.replace(EVENTS)
 
 
 def bootstrap(projects):

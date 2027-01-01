@@ -178,11 +178,15 @@ def _history_step(pid, direction, expect_rev=None):
         entry = history.step(d, p, direction, save)  # the project first: a failed save keeps the step
         if entry is None:
             raise HTTPException(409, tr("Nothing to undo") if direction == "undo" else tr("Nothing to redo"))
-        if direction == "undo" and entry.get("feedback") is not None:
-            try:  # what the undone edit taught the suggestion is forgotten too
-                learn.forget(pid, entry["feedback"])
-            except Exception as e:
-                print("feedback forget failed:", e)
+        try:  # what the undone edit taught the suggestion is forgotten too, until it is redone
+            if direction == "undo" and entry.get("feedback") is not None:
+                gone = []
+                learn.forget(pid, entry["feedback"], gone)
+                history.note_forgotten(d, gone)
+            elif direction == "redo" and entry.get("forgotten") and p.get("teaches") is not False:
+                learn.bring_back(pid, entry["forgotten"])
+        except Exception as e:
+            print("feedback of an undone edit:", e)
     if p.get("slots") and any(s.get("asset") for s in p["slots"]):
         planning.ensure_plan(pid)  # not under the lock: it may wait for Immich
     if [p.get(k) for k in jobs.POOL_KEYS] != old_pool and remote.available():
