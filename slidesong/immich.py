@@ -13,7 +13,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 import httpx
 import numpy as np
@@ -201,7 +201,25 @@ def _person_groups(names, together=False):
 
 
 # ---------- searches ----------
+def widen(date_from, date_to):
+    """The range to ask Immich for: it compares instants in UTC and a photo's day is the local one where it was
+    taken, so a day more on each side, then filtered with taken_between."""
+    def shift(d, n):
+        return d and (date.fromisoformat(d) + timedelta(days=n)).isoformat()
+    return shift(date_from, -1), shift(date_to, 1)
+
+
+def taken_between(taken, date_from, date_to):
+    """Whether a photo's local date (`localDateTime`) is within those days, both included; no days, any date."""
+    if not date_from and not date_to:
+        return True
+    day = str(taken or "")[:10]
+    return bool(day) and (not date_from or day >= date_from) and (not date_to or day <= date_to)
+
+
 def _date_filters(date_from, date_to):
+    """Immich's filters for those local days, a day wider on each side: what it answers goes through taken_between."""
+    date_from, date_to = widen(date_from, date_to)
     f = {}
     if date_from:
         f["takenAfter"] = f"{date_from}T00:00:00.000Z"
@@ -257,10 +275,7 @@ def library_videos():
 
 
 def _taken_in(item, date_from, date_to):
-    """Immich's takenAfter / takenBefore (on fileCreatedAt, UTC) for an item listed without them."""
-    f = _date_filters(date_from, date_to)
-    t = item.get("fileCreatedAt") or ""
-    return (not f.get("takenAfter") or t >= f["takenAfter"]) and (not f.get("takenBefore") or t <= f["takenBefore"])
+    return taken_between(item.get("localDateTime"), date_from, date_to)
 
 
 def _day(item):
@@ -301,7 +316,7 @@ def people_days(people_names, date_from=None, date_to=None):
     for g in _person_groups(people_names):
         for page in _metadata_pages({"visibility": "timeline", "type": "IMAGE", "personIds": g,
                                      **_date_filters(date_from, date_to)}):
-            days.update(_day(it) for it in page)
+            days.update(_day(it) for it in page if _taken_in(it, date_from, date_to))
     ids = set(person_ids(people_names))
     days.update(_day(v) for v in library_videos() if set(v["people"]) & ids and _taken_in(v, date_from, date_to))
     days.discard("")
@@ -312,7 +327,8 @@ def people_days(people_names, date_from=None, date_to=None):
 
 
 def candidates(people_names, date_from=None, date_to=None, videos=False, together=False):
-    """Photos (and videos if asked) of any of the people (all of them in each, if together) within the date range.
+    """Photos (and videos if asked) of any of the people (all of them in each, if together) taken on the days of the
+    range (local days, where each was taken).
     The videos are those of people_videos(): with people, also those where Immich named nobody taken on a day the
     people were photographed (unless together). Returns ids, dates, favorites and vectors (or None)."""
     base = {"visibility": "timeline", "withExif": True, **_date_filters(date_from, date_to)}
@@ -333,6 +349,8 @@ def candidates(people_names, date_from=None, date_to=None, videos=False, togethe
     seen, members = {}, {}
     for g in groups:
         for it in _metadata_all({**base, "type": "IMAGE", **({"personIds": g} if g else {})}):
+            if not _taken_in(it, date_from, date_to):
+                continue
             if it["id"] not in seen:
                 seen[it["id"]] = it
                 _remember(it)
@@ -394,14 +412,16 @@ def search(text, people_names=None, date_from=None, date_to=None, limit=60, excl
         return []
     lists = []
     for g in groups or [None]:
-        items = _post("/search/smart", {**base, **({"personIds": g} if g else {})})["assets"]["items"]
+        items = [it for it in _post("/search/smart", {**base, **({"personIds": g} if g else {})})["assets"]["items"]
+                 if _taken_in(it, date_from, date_to)]
         for it in items:
             _remember(it)
         lists.append([it["id"] for it in items])
     if videos and groups and not together:
         # Immich rarely knows who is in a video (it finds faces in its preview only): the other videos taken on a day
         # the people were photographed come too, as people_videos() takes them
-        items = _post("/search/smart", {**base, "type": "VIDEO"})["assets"]["items"]
+        items = [it for it in _post("/search/smart", {**base, "type": "VIDEO"})["assets"]["items"]
+                 if _taken_in(it, date_from, date_to)]
         if items:
             days = people_days(people_names, date_from, date_to)
             items = [it for it in items if _day(it) in days]

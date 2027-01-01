@@ -88,7 +88,7 @@ def test_the_library_is_listed_once_for_every_pool(asked):
     assert sum(1 for _, b in asked if b.get("type") == "VIDEO") == 1
 
 
-def test_the_date_range_applies_to_the_videos_as_immich_would(asked):
+def test_the_date_range_applies_to_the_videos(asked):
     ids = immich.candidates(["Nico", "Lía"], "2025-06-01", "2025-06-30", videos=True)[0]
     assert "both" not in ids and "named-clip" in ids
 

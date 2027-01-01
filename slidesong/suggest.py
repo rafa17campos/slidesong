@@ -12,13 +12,14 @@ import bisect
 import json
 import re
 import unicodedata
-from datetime import date, timedelta
+from datetime import timedelta
 
 import numpy as np
 
 from . import geo, immich, lexicon, scores
 from . import config
 from .i18n import MONTHS_EN, tr
+from .immich import taken_between, widen
 
 JUNK = ("a screenshot, a meme, a cartoon, a document or a picture with text", "eng_Latn")
 
@@ -1131,20 +1132,6 @@ def date_window(project, i, days):
     if days is None or days < 0 or not center:
         return None, None
     return (center - timedelta(days=days)).date().isoformat(), (center + timedelta(days=days)).date().isoformat()
-
-
-def widen(date_from, date_to):
-    """The range to ask Immich for: it compares instants in UTC and a photo's day is the local one where it was
-    taken, so a day more on each side, then filtered with taken_between."""
-    def shift(d, n):
-        return d and (date.fromisoformat(d) + timedelta(days=n)).isoformat()
-    return shift(date_from, -1), shift(date_to, 1)
-
-
-def taken_between(taken, date_from, date_to):
-    """Whether a photo's local date (`localDateTime`) is within those days, both included."""
-    day = str(taken or "")[:10]
-    return bool(day) and (not date_from or day >= date_from) and (not date_to or day <= date_to)
 
 
 def _pick_item(pool, k, cue, fit, lz, center, used, rec):
