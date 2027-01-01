@@ -1,5 +1,6 @@
 """Before suggesting, the pool is analysed: a busy GPU worker is waited for, one that is off or has no tagger is not."""
 import json
+import threading
 import time
 from types import SimpleNamespace
 
@@ -31,6 +32,9 @@ class Progress:
 
     def warn(self, text):
         self.warned.append(text)
+
+
+THREAD = jobs.i18n.thread
 
 
 class Inline:
@@ -91,6 +95,26 @@ def test_a_busy_worker_is_waited_for(env):
     jobs.job_suggest("proj1")(progress)
     assert env["suggested"] == [3] and env["sent"] == 1 and not progress.warned  # with every photo analysed
     assert env["waiting"] == [True] * 6 + [False]  # and no longer waiting while it works on them
+
+
+def test_the_pool_is_analysed_in_the_background(env, monkeypatch):
+    """Whoever asks for it goes on at once: the analysis cannot end before it is let go here."""
+    go, ran_in, started = threading.Event(), [], []
+
+    def thread(*args, **kw):
+        started.append(THREAD(*args, **kw))
+        return started[-1]
+
+    def prepare_pool(pid):
+        go.wait(10)
+        ran_in.append(threading.current_thread())
+    monkeypatch.setattr(jobs, "prepare_pool", prepare_pool)
+    monkeypatch.setattr(jobs.i18n, "thread", thread)
+    jobs.start_prepare("proj1")
+    assert jobs.prep["proj1"]["state"] == "running" and not ran_in
+    go.set()
+    started[0].join(10)
+    assert ran_in == started and jobs.prep["proj1"]["state"] == "done"
 
 
 def test_the_job_bar_says_when_it_waits_for_the_worker(env, monkeypatch):
