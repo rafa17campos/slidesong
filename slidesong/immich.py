@@ -595,7 +595,11 @@ _emb_lock = threading.Lock()
 
 
 class TextModelDown(RuntimeError):
-    """Immich's machine learning gave no answer: photos can still be chosen, without comparing them with texts."""
+    """Immich's machine learning gave no vector: photos can still be chosen, without comparing them with texts.
+    `refused`: it did answer, with an error, for example because it does not know the model."""
+    def __init__(self, text: str, refused: bool = False):
+        super().__init__(text)
+        self.refused = refused
 
 
 def text_embedding(text: str, lang: str = "spa_Latn") -> np.ndarray:
@@ -603,7 +607,7 @@ def text_embedding(text: str, lang: str = "spa_Latn") -> np.ndarray:
     with _emb_lock:
         if key in _emb_cache:
             return _emb_cache[key]
-    last = None
+    last = refused = None
     for url in ML_URLS:
         try:
             r = httpx.post(url.rstrip("/") + "/predict", timeout=httpx.Timeout(120, connect=5), files={
@@ -618,4 +622,9 @@ def text_embedding(text: str, lang: str = "spa_Latn") -> np.ndarray:
             return v
         except Exception as e:
             last = e
+            if isinstance(e, httpx.HTTPStatusError) and e.response.status_code not in (502, 503, 504):
+                refused = e.response.status_code  # (those three: a proxy in front of one that is off)
+    if refused:
+        raise TextModelDown(f"Immich ML refused the text model {CLIP_MODEL} (check IMMICH_CLIP_MODEL): error {refused}",
+                            refused=True)
     raise TextModelDown(f"Immich ML is not responding: {last}")

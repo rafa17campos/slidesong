@@ -7,7 +7,7 @@ import httpx
 import numpy as np
 import pytest
 
-from slidesong import immich, insight, learn, scores, suggest
+from slidesong import i18n, immich, insight, learn, scores, suggest
 
 N = 12
 
@@ -60,6 +60,44 @@ def test_photos_are_chosen_without_the_lyrics_and_it_is_said(library, answers):
     assert all(s["asset"] for s in p["slots"]) and p["vectors"] is False
     assert len(said) == 1 and "without comparing them with the lyrics" in said[0]
     assert library.asked == answers + 1  # not asked again for every text
+
+
+def in_spanish(text):
+    token = i18n.LANG.set("es")
+    try:
+        return i18n.localize(text)
+    finally:
+        i18n.LANG.reset(token)
+
+
+@pytest.mark.parametrize("status, refused", [(422, True), (500, True), (404, True), (502, False), (503, False)])
+def test_a_refused_text_model_is_told_from_one_that_does_not_answer(library, monkeypatch, capsys, status, refused):
+    """Immich answers a model it does not know with an error: it says which setting to check."""
+    monkeypatch.setattr(immich.httpx, "post", lambda url, **k: httpx.Response(status, request=httpx.Request("POST", url)))
+    said = []
+    progress = lambda x: None
+    progress.warn = said.append
+    p = project()
+    suggest.suggest(p, progress)
+    assert all(s["asset"] for s in p["slots"]) and len(said) == 1
+    assert ("IMMICH_CLIP_MODEL" in said[0], "did not answer" in said[0]) == (refused, not refused)
+    es = in_spanish(said[0])
+    assert ("rechazó" in es, "no respondió" in es) == (refused, not refused) and "sin compararlas con la letra" in es
+    log = capsys.readouterr().out
+    assert str(status) in log and log.count("Immich ML") == 1
+
+
+def test_a_refusal_counts_even_if_another_address_is_off(library, monkeypatch):
+    def post(url, **k):
+        if "off" in url:
+            raise httpx.ConnectError("connection refused")
+        return httpx.Response(500, request=httpx.Request("POST", url))
+    monkeypatch.setattr(immich.httpx, "post", post)
+    for urls in (["http://ml.test", "http://off.test"], ["http://off.test", "http://ml.test"]):
+        monkeypatch.setattr(immich, "ML_URLS", urls)
+        with pytest.raises(immich.TextModelDown) as e:
+            immich.text_embedding("playa")
+        assert e.value.refused and in_spanish(str(e.value)).endswith("(revisa IMMICH_CLIP_MODEL): error 500")
 
 
 def test_nothing_is_said_when_it_answers(library):

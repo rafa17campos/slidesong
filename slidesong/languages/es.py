@@ -128,6 +128,7 @@ TEXTS: dict[str, str] = {
     "That photo is already in another shot": "Esa foto ya está en otro plano",
     "The photo of that shot had already changed": "La foto de ese plano ya había cambiado",
     "The photos of those shots had already changed": "Las fotos de esos planos ya habían cambiado",
+    "Other previews are being made: try again in a moment": "Se están haciendo otras vistas previas: prueba otra vez en un momento",
     "A backup is being made: wait until it is ready": "Se está haciendo una copia: espera a que esté lista",
     "Invalid transition": "Transición no válida",
     "That shot doesn't exist": "Ese plano no existe",
@@ -169,6 +170,8 @@ TEXTS: dict[str, str] = {
         "Fotos entre las que podía elegir y que aún no están analizadas, así que no tienen aviso de foto sensible ni puntuación de calidad: {n}",
     "Immich's machine learning did not answer: the photos were chosen without comparing them with the lyrics":
         "El aprendizaje automático de Immich no respondió: las fotos se han elegido sin compararlas con la letra",
+    "Immich's machine learning refused the text model (check IMMICH_CLIP_MODEL): the photos were chosen without comparing them with the lyrics":
+        "El aprendizaje automático de Immich rechazó el modelo de texto (revisa IMMICH_CLIP_MODEL): las fotos se han elegido sin compararlas con la letra",
     "Photos left out of the export because they could not be downloaded: {n}":
         "Fotos que faltan en la exportación porque no se han podido descargar: {n}",
     "chosen by you": "elegida por ti",
@@ -176,6 +179,8 @@ TEXTS: dict[str, str] = {
     "Photos": "Fotos",
     "Shot": "Plano",
     "Immich ML is not responding: {detail}": "ML de Immich no responde: {detail}",
+    "Immich ML refused the text model {model} (check IMMICH_CLIP_MODEL): error {code}":
+        "ML de Immich rechazó el modelo de texto {model} (revisa IMMICH_CLIP_MODEL): error {code}",
     "Can't read photo {id}": "No puedo leer la foto {id}",
     "Can't download video {id}": "No puedo descargar el vídeo {id}",
     "No photos assigned": "No hay fotos asignadas",

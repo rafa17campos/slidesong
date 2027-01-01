@@ -594,6 +594,7 @@ class Pool:
                     self.emb = None
             except immich.TextModelDown as e:
                 self.emb, self.text_down = None, e
+                print(e)
         return np.zeros(len(self.ids))[subset] if self.emb is None else _z(self.emb[subset] @ vec)
 
     def photo_features(self):
@@ -895,7 +896,9 @@ def _suggest(project, progress=None, score_missing=None):
         lyric_z[i] = lz
     project["vectors"] = pool.emb is not None
     if progress and pool.text_down:
-        progress.warn("Immich's machine learning did not answer: the photos were chosen without comparing them with "
+        progress.warn("Immich's machine learning refused the text model (check IMMICH_CLIP_MODEL): the photos were "
+                      "chosen without comparing them with the lyrics" if pool.text_down.refused else
+                      "Immich's machine learning did not answer: the photos were chosen without comparing them with "
                       "the lyrics")
     if progress:
         progress(0.7)
