@@ -8,7 +8,7 @@ export interface Job {
   progress: number;
   error: string | null;
   /** it ended well, but the user should know this */
-  warning?: string | null;
+  warnings?: string[];
   /** the machine it runs on (the GPU worker's name, or this server's) */
   where: string | null;
   /** on the GPU worker (true) or here (false) */

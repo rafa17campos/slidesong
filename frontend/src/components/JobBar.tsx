@@ -53,8 +53,8 @@ export function JobBar({ project: p }: { project: Project }) {
         : jobLabel(cur.kind)
       : cur?.job.state === "cancelled"
         ? t("job.cancelled", { job: jobLabel(cur.kind) })
-        : cur?.job.state === "done" && cur.job.warning
-          ? cur.job.warning
+        : cur?.job.state === "done" && cur.job.warnings
+          ? cur.job.warnings.join(" ")
           : prep
             ? t("job.prepSaid")
             : "";
@@ -120,7 +120,11 @@ export function JobBar({ project: p }: { project: Project }) {
         <div className="jobbar cancelled">
           <TriangleAlert className="ico jic warn-text" aria-hidden />
           <span className="what">{t("job.doneWith", { job: jobLabel(cur.kind) })}</span>
-          <span className="nums muted">{cur.job.warning}</span>
+          <ul className="muted" style={{ margin: 0, padding: 0, listStyle: "none" }}>
+            {cur.job.warnings?.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
           <button
             type="button"
             className="icon-btn sm bare cancel"

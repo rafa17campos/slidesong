@@ -48,7 +48,7 @@ export function currentJob(p: Project, dismissed: readonly string[] = []) {
     .filter(([kind, job]) => !dismissed.includes(noticeKey(p.id, kind, job)))
     .filter(
       ([, job]) =>
-        ((job.state === "error" || (job.state === "done" && job.warning)) &&
+        ((job.state === "error" || (job.state === "done" && job.warnings?.length)) &&
           (!job.started || now - Date.parse(job.started) < 86_400_000)) ||
         (job.state === "cancelled" && job.finished && now - Date.parse(job.finished) < 20_000),
     )

@@ -47,7 +47,13 @@ def run_job(pid, name, fn):
         if stop.is_set():
             raise remote.Cancelled()
     progress.check = check
-    progress.warn = lambda text: set_job(warning=text)  # it ends well, but the user should know this
+    warnings = []
+
+    def warn(text):  # it ends well, but the user should know this
+        if text not in warnings:
+            warnings.append(text)
+            set_job(warnings=warnings)
+    progress.warn = warn
 
     def ended(**kw):
         try:
@@ -57,7 +63,8 @@ def run_job(pid, name, fn):
 
     def target():
         try:  # whatever fails, even the first write, the project is free again afterwards
-            set_job(state="running", progress=0, error=None, warning=None, where=None, remote=None, waiting=False, started=clock.now())
+            set_job(state="running", progress=0, error=None, warnings=[], where=None, remote=None, waiting=False,
+                    started=clock.now())
             fn(progress)
             if stop.is_set():
                 raise remote.Cancelled()

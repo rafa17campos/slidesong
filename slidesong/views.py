@@ -22,13 +22,18 @@ def _plan_out(pl):
     return {**pl, "boundaries": [{**b, "reason": localize(b.get("reason"))} for b in pl.get("boundaries") or []]}
 
 
+def _warnings(job):
+    got = job.get("warnings", job.get("warning"))  # `warning`: a single text, as it was stored for a while
+    return [localize(w) for w in ([got] if isinstance(got, str) else got or [])]
+
+
 def reply(p):
     """A project as the page gets it: the texts stored in it (the «why» of each photo, job errors, transition
     reasons) in the request's language. A copy: the stored project is not touched."""
     q = dict(p)
     q["slots"] = [{**s, "why": {a: [localize(w) for w in ws] for a, ws in s["why"].items()}} if s.get("why") else s
                   for s in p.get("slots") or []]
-    q["jobs"] = {k: {**j, "error": localize(j.get("error")), "warning": localize(j.get("warning")), "where": localize(j.get("where")),
+    q["jobs"] = {k: {**j, "error": localize(j.get("error")), "where": localize(j.get("where")), "warnings": _warnings(j),
                      **{t: clock.aware(j[t]) for t in ("started", "finished") if t in j}}
                  for k, j in (p.get("jobs") or {}).items()}
     for k in ("created", "updated"):
