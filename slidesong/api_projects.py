@@ -79,7 +79,7 @@ def api_coverage(pid: str):
         return {"pool": len(ids), "pending": len(pending), "worker": bool(other.get("workerOnline")), "busy": False,
                 "name": localize(remote.NAME), "can_analyse": bool(other.get("workerOnline")), "configured": True}
     return {"pool": len(ids), "pending": len(pending), "worker": bool(w), "busy": bool(w.get("busy")), "name": localize(remote.NAME),
-            "can_analyse": bool(w.get("scorer") and w.get("tagger")), "configured": api_system.analysis_configured()}
+            "can_analyse": remote.can_analyse(w), "configured": api_system.analysis_configured()}
 
 
 class Freeze(BaseModel):

@@ -24,7 +24,7 @@ def pair(monkeypatch):
     monkeypatch.setattr(insights, "URL", "")
     monkeypatch.setattr(remote, "URL", "http://gpu.test")
     monkeypatch.setattr(remote, "TOKEN", "t")
-    monkeypatch.setattr(remote, "has_tagger", True)
+    monkeypatch.setattr(remote, "analyses", True)
 
     def go(record):
         monkeypatch.setattr(scores, "get", lambda ids: {"b": record} if record else {})
@@ -46,8 +46,8 @@ def test_without_photo_analysis_nothing_is_waited_for(pair, monkeypatch):
     assert pair(None) == ("b", None)
 
 
-def test_a_worker_without_a_tagger_holds_nothing_back(pair, monkeypatch):
-    monkeypatch.setattr(remote, "has_tagger", False)
+def test_a_worker_that_cannot_analyse_photos_holds_nothing_back(pair, monkeypatch):
+    monkeypatch.setattr(remote, "analyses", False)
     assert pair(None) == ("b", None) and pair({"aesthetic": 5.0}) == ("b", "b")
     monkeypatch.setattr(insights, "URL", "http://insights.test")  # but another app gives the tags
     monkeypatch.setattr(insights, "TOKEN", "t")
@@ -58,7 +58,7 @@ def test_a_worker_without_a_tagger_holds_nothing_back(pair, monkeypatch):
 
 def test_until_the_worker_answers_it_goes_by_the_tags_there_are(pair, monkeypatch, tmp_path):
     get = scores.get
-    monkeypatch.setattr(remote, "has_tagger", None)
+    monkeypatch.setattr(remote, "analyses", None)
     monkeypatch.setattr(scores, "DATA", tmp_path)
     monkeypatch.setattr(scores, "DB", tmp_path / "scores.sqlite")
     monkeypatch.setattr(scores, "ACTIVE", tmp_path / "scorer.json")
@@ -88,8 +88,9 @@ def test_whether_there_are_tags_is_looked_up_once_until_something_is_stored(monk
     assert [scores.any_tags() for _ in range(50)] == [True] * 50 and len(scans) == 3
 
 
-def test_the_worker_says_whether_it_has_a_tagger(monkeypatch):
-    for name, value in {"URL": "http://gpu.test", "TOKEN": "t", "has_tagger": None}.items():
+@pytest.mark.parametrize("lacks", ["scorer", "tagger"])  # without scores, a photo gets no tags either
+def test_the_worker_says_whether_it_can_analyse_photos(monkeypatch, lacks):
+    for name, value in {"URL": "http://gpu.test", "TOKEN": "t", "analyses": None}.items():
         monkeypatch.setattr(remote, name, value)
     says = {}
 
@@ -98,13 +99,13 @@ def test_the_worker_says_whether_it_has_a_tagger(monkeypatch):
             raise httpx.ConnectError("off")
         return httpx.Response(200, json={**says, "proofs": [remote.proof("t", params["nonce"])]})
     monkeypatch.setattr(remote.httpx, "get", get)
-    assert remote.health() is None and remote.has_tagger is None
-    says.update(scorer=True)
-    assert remote.health() and remote.has_tagger is False
-    says.update(tagger=True)
-    assert remote.health() and remote.has_tagger is True
+    assert remote.health() is None and remote.analyses is None
+    says.update({"scorer": True, "tagger": True, lacks: False})
+    assert remote.health() and remote.analyses is False
+    says[lacks] = True
+    assert remote.health() and remote.analyses is True
     says.clear()
-    assert remote.health() is None and remote.has_tagger is True  # switched off: as it last said
+    assert remote.health() is None and remote.analyses is True  # switched off: as it last said
 
 
 @pytest.mark.parametrize("mode, tags, photo", [("avoid", None, None), ("avoid", ["swimwear"], None), ("avoid", ["dog"], "b"),

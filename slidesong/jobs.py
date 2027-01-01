@@ -222,7 +222,7 @@ def _analyzed(ids):
 
 def prepare_pool(pid):
     """Quality scores + RAM++ tags for the whole pool, in chunks; waits while the worker is busy (st["waiting"]; until
-    st["until"]), not for one that is off or has no tagger. With another app keeping them (insights.py), from there
+    st["until"]), not for one that is off or cannot analyse photos. With another app keeping them (insights.py), from there
     first; what it lacks, with this app's own worker."""
     st = prep[pid]
     with prep_lock:  # start_prepare compares it with the filters there are when it is asked again
@@ -249,7 +249,7 @@ def prepare_pool(pid):
             time.sleep(3)
             continue
         missed = False
-        if not (w or {}).get("tagger"):  # off, or without a tagger: the rest is left for the next suggestion
+        if not remote.can_analyse(w):  # off, or without all it takes: the rest is left for the next suggestion
             st["error"] = "no GPU worker"
             return
         taken = bool(w.get("busy"))
@@ -323,7 +323,7 @@ def analyse_pool(pid, progress):
     """Before suggesting: the whole pool analysed on the GPU worker if it is on (only what is new; usually already
     done). A busy one is waited for: usually it is this very analysis, started when the people or dates changed."""
     w = remote.health()
-    if w and not w.get("tagger"):  # quality scores at most, which the suggestion asks for itself
+    if w and not remote.can_analyse(w):  # what it can give, the suggestion asks for itself
         remote.wait_free(progress, max_wait=BUSY_WAIT)
     elif w or (prep.get(pid) or {}).get("state") == "running":
         start_prepare(pid)

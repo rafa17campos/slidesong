@@ -51,10 +51,10 @@ def sensitive(tags):
 
 def tags_come() -> bool:
     """Whether something gives the photos their tags, where the ⚠️ warnings come from: the insights app, or a GPU
-    worker with a tagger (as it last said; until it says, one that ever gave any)."""
+    worker that analyses photos (as it last said; until it says, one that ever gave any)."""
     if insights.configured():
         return True
-    return remote.configured() and (scores.any_tags() if remote.has_tagger is None else remote.has_tagger)
+    return remote.configured() and (scores.any_tags() if remote.analyses is None else remote.analyses)
 
 
 def harmless(rec) -> bool:

@@ -51,7 +51,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(jobs, "_now", lambda: got["slept"])
     monkeypatch.setattr(remote, "URL", "http://gpu.test")
     monkeypatch.setattr(remote, "TOKEN", "t")
-    monkeypatch.setattr(remote, "has_tagger", True)
+    monkeypatch.setattr(remote, "analyses", True)
     monkeypatch.setattr(remote, "health", lambda: got["health"]() if callable(got["health"]) else got["health"])
     monkeypatch.setattr(insights, "configured", lambda: False)
     monkeypatch.setattr(jobs, "pool_ids", lambda p: IDS)
@@ -233,7 +233,7 @@ def test_a_lost_answer_is_not_a_worker_switched_off(env):
 
 def test_a_busy_worker_without_a_tagger_is_waited_for_to_get_the_quality_scores(env, monkeypatch):
     env["health"] = lambda: {"busy": env["slept"] < 30, "scorer": True, "tagger": False}
-    monkeypatch.setattr(remote, "has_tagger", False)
+    monkeypatch.setattr(remote, "analyses", False)
     progress = Progress()
     jobs.job_suggest("proj1")(progress)
     assert (remote.NAME, True, True) in progress.said and 30 <= env["slept"] < 40 and env["suggested"]
@@ -265,10 +265,11 @@ def test_the_analysis_starts_over_only_if_the_filters_changed(env, monkeypatch):
     assert run(lambda: store.update("proj1", lambda p: p.update(people=["Eva"]))) == [["Ana"], ["Eva"]]
 
 
-@pytest.mark.parametrize("health", [None, {"busy": False, "scorer": True, "tagger": False}])
-def test_no_worker_or_one_without_a_tagger_is_not_waited_for(env, monkeypatch, health):
+@pytest.mark.parametrize("health", [None, {"busy": False, "scorer": True, "tagger": False},
+                                    {"busy": False, "scorer": False, "tagger": True}])
+def test_no_worker_or_one_that_cannot_analyse_photos_is_not_waited_for(env, monkeypatch, health):
     env["health"] = health
-    monkeypatch.setattr(remote, "has_tagger", health is None)
+    monkeypatch.setattr(remote, "analyses", health is None)
     progress = Progress()
     jobs.job_suggest("proj1")(progress)
     assert env["suggested"] and env["slept"] < 5
@@ -325,8 +326,9 @@ def test_coverage_tells_a_busy_worker_from_one_that_is_off(env, monkeypatch):
     c = TestClient(A.app)
     seen = {}
     for name, h in {"off": None, "busy": {"busy": True, "scorer": True, "tagger": True},
-                    "no tagger": {"busy": False, "scorer": True}}.items():
+                    "no tagger": {"busy": False, "scorer": True}, "no scorer": {"busy": False, "tagger": True}}.items():
         env["health"] = h
         r = c.get("/api/projects/proj1/coverage").json()
         seen[name] = (r["worker"], r["busy"], r["can_analyse"])
-    assert seen == {"off": (False, False, False), "busy": (True, True, True), "no tagger": (True, False, False)}
+    assert seen == {"off": (False, False, False), "busy": (True, True, True), "no tagger": (True, False, False),
+                    "no scorer": (True, False, False)}
