@@ -10,7 +10,6 @@ Words are compared normalized: lower case, no accents (see `norm`).
 
 import re
 import unicodedata
-from itertools import islice
 
 from .languages import ALL
 
@@ -195,17 +194,24 @@ def _plain(text: str) -> str:
     return " ".join(re.findall(r"\w+", norm(text).replace("×", "x")))
 
 
-def _of(attr: str) -> list[str]:
-    return [w for m in ALL.values() for w in getattr(m, attr)]
+def _of(*attrs: str) -> list[str]:
+    """Those words in every language; a module made for an earlier version may lack some of the lists."""
+    return [w for m in ALL.values() for attr in attrs for w in getattr(m, attr, ())]
 
 
-_NUMBER = r"(?:x ?\d+|\d+ ?x|\d+|i{1,3}|iv)"
+def _words(*phrases: str) -> re.Pattern:
+    """A text made only of those words, with the numbers a tag may have: «2», «x2», «II»."""
+    return re.compile(rf"(?:(?:{_either(phrases)}|x ?\d+|\d+ ?x|\d+|i{{1,3}}|iv)(?: |$))*")
+
+
 _NAMES = {w for _, names in section_kinds() for w in names}
+_MORE, _NUMBERS = _of("SECTION_MORE"), _of("SECTION_NUMBERS")
 _NAME = re.compile(rf"\b{_either(_NAMES)}\b")
 _CLEAR_NAME = re.compile(rf"\b{_either(_NAMES - set(_of('SECTION_SUNG')))}\b")
-_WITH_NAME = re.compile(rf"(?:(?:{_either(_of('SECTION_MORE'))}|{_NUMBER})(?: |$))*")
-_WITH_CLEAR_NAME = re.compile(rf"(?:(?:{_either(_of('SECTION_MORE') + _of('SECTION_NUMBERS'))}|{_NUMBER})(?: |$))*")
-_REPEAT = re.compile(rf"(?:(?:{_either(_of('REPEATS'))}(?: \d+)?|x ?\d+|\d+ ?x|\d+ {_either(_of('TIMES'))})(?: |$))+")
+_WITH_NAME, _WITH_CLEAR_NAME = _words(*_MORE), _words(*_MORE, *_NUMBERS)
+_HOW = _words(*_NAMES, *_MORE, *_NUMBERS, *_of("SECTION_HOW"))
+_TIMES = rf"(?:x ?\d+|\d+ ?x|\d+ {_either(_of('TIMES'))})"
+_REPEAT = re.compile(rf"{_either(_of('REPEATS'))}(?: \d+| {_TIMES})?|{_TIMES}")
 
 
 def _only(name: re.Pattern, others: re.Pattern, text: str) -> bool:
@@ -215,14 +221,12 @@ def _only(name: re.Pattern, others: re.Pattern, text: str) -> bool:
 
 def names_section(text: str) -> bool:
     """Whether a text in round brackets names a part of a song instead of being sung: «Chorus», «Verse two»,
-    «Estribillo final x2», «Chorus, softly». Not «under the bridge», nor «solo, sin ti»."""
-    name = _plain(re.split(r"\s[–—-]\s|:", text, maxsplit=1)[0])
-    if _only(_NAME, _WITH_NAME, name):
-        return True
-    heads = [text[:m.start()] for m in islice(re.finditer(r"[,;–—-]", text), 3)]  # (the first may be in «Pre-Chorus»)
-    return any(_only(_CLEAR_NAME, _WITH_CLEAR_NAME, h) for h in (name, *map(_plain, heads)))
+    «Estribillo final x2», «Chorus, softly». In doubt it is sung: «under the bridge», «hook, line and sinker»."""
+    name, *how = [_plain(part) for part in re.split(r"[,;:–—]|\s-\s", text)]
+    return (_only(_CLEAR_NAME, _WITH_CLEAR_NAME, name) and all(_HOW.fullmatch(h) for h in how)
+            or not how and _only(_NAME, _WITH_NAME, name))
 
 
 def is_repeat(text: str) -> bool:
-    """Whether a text only says that something is sung again: «x2», «bis», «repeat 3 times»."""
+    """Whether a text only says that something is sung again: «x2», «bis», «repeat 3 times». Not «repeat, repeat»."""
     return _REPEAT.fullmatch(_plain(text)) is not None

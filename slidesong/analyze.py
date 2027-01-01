@@ -48,7 +48,7 @@ def beats(path):
 def _tag_kind(line: str) -> str | None:
     """What a line that is not sung is: "section" for [anything], (Chorus), (Verse 2 – soft)…, "repeat" for a mark
     such as (x2) or [bis]; None if it is sung, as other lines in round brackets are, usually by the backing vocals."""
-    if not re.fullmatch(r"\[.*\]|\(.*\)", line):
+    if not re.fullmatch(r"\[.*\]|\([^()]*\)", line):
         return None
     if lexicon.is_repeat(line):
         return "repeat"

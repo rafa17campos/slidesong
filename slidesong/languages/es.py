@@ -64,6 +64,9 @@ SECTION_MORE = ("ultimo", "ultima", "primer", "primera", "segundo", "segunda", "
                 "guitarra", "piano", "bateria")
 SECTION_NUMBERS = ("uno", "dos", "tres", "cuatro", "cinco")
 SECTION_SUNG = ("final", "fin")
+SECTION_HOW = ("suave", "suavemente", "mas suave", "bajito", "intimo", "susurrado", "susurrada", "susurrando", "hablado",
+               "hablada", "fuerte", "mas fuerte", "lento", "mas lento", "rapido", "mas rapido", "acustico", "acustica",
+               "a capela", "todos juntos", "todas juntas", "coros", "voces", "cuerdas")
 REPEATS = ("bis", "repetir", "repite", "se repite")
 TIMES = ("veces",)
 

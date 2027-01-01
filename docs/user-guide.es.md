@@ -24,8 +24,10 @@ y volver; la app abre cada proyecto donde tiene sentido.
 1. **Subir MP3** (también WAV, M4A, OGG y FLAC).
 2. Pega la **letra**, una frase por línea. Las etiquetas de Suno como `[Chorus]` o `[Bridge – Intimate]` marcan las
    partes de la canción: la app las usa para el ritmo y las transiciones. Entre paréntesis, solo es una etiqueta el
-   nombre de una parte, como `(Estribillo)`, `(Verso 2)` o `(Estribillo, suave)`; cualquier otra línea, como
-   `(oh, oh, oh)`, se canta. Las marcas de repetición en una línea aparte, como `(x2)` o `(bis)`, no se cuentan como letra.
+   nombre de una parte, como `(Estribillo)` o `(Verso 2)`, también con la forma de cantarla, como
+   `(Estribillo, suave)`; cualquier otra línea, como `(oh, oh, oh)` o `(Puente, río y camino)`, se canta. Las marcas de
+   repetición en una línea aparte, como `(x2)` o `(bis)`, no se cuentan como letra. Si una etiqueta se toma por letra,
+   ponla entre corchetes.
 3. **Idioma**: el de la canción, detectado a partir de la letra; cámbialo si se equivoca.
 4. **Analizar la canción**: busca el ritmo y el momento de cada frase (un par de minutos) y divide la canción en
    planos.
