@@ -15,7 +15,8 @@ gets livelier cuts. Made for family songs (for example ones made with Suno) and 
   DaVinci Resolve, Premiere or Kdenlive.
 - **Learns from your corrections** which signals matter to you (smiles, sharpness, the lyrics…), and lets you tune
   them by hand.
-- Interface in **English and Spanish**; songs in English or Spanish (other languages work with the lyrics model).
+- Interface in **English and Spanish**; songs in English or Spanish (other languages in the Latin
+  alphabet work with the lyrics model).
 - Your photos never leave your network: Slidesong reads them from Immich and renders on your own machines.
 
 ![The storyboard: a photo for every shot, and the editor of the selected one](docs/images/storyboard.webp)
@@ -191,7 +192,9 @@ reply slower than 2 s, just means the usual way.
 ## Languages
 English and Spanish, for the interface and for the songs. The song's language is detected from the lyrics or
 chosen in the Song step; Whisper, the lyrics model, the local translator and the CLIP text encoder are told it.
-With the lyrics model, songs in other languages work too, without the word lists.
+With the lyrics model, songs in other languages work too, without the word lists, if they are written in the Latin
+alphabet: the fonts of titles, captions and subtitles are only meant for it, and lack the letters of Vietnamese and
+some of Romanian.
 
 ### Adding a language
 - **Songs:** copy `slidesong/languages/en.py` to `slidesong/languages/<code>.py` (ISO 639-1) and fill it in: common
