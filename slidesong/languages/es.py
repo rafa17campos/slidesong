@@ -161,8 +161,8 @@ TEXTS: dict[str, str] = {
     "GPU computer": "el PC de la GPU",
     "no GPU worker": "sin worker de GPU",
     "the GPU worker is busy": "el worker de GPU está ocupado",
-    "{worker} stayed busy: some photos were chosen without being analyzed":
-        "{worker} siguió ocupado: algunas fotos se han elegido sin analizar",
+    "Photos it could choose from that are not analyzed yet, so they have no sensitive photo warning nor quality scores: {n}":
+        "Fotos entre las que podía elegir y que aún no están analizadas, así que no tienen aviso de foto sensible ni puntuación de calidad: {n}",
     "Immich's machine learning did not answer: the photos were chosen without comparing them with the lyrics":
         "El aprendizaje automático de Immich no respondió: las fotos se han elegido sin compararlas con la letra",
     "Photos left out of the export because they could not be downloaded: {n}":

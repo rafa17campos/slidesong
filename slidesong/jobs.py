@@ -131,15 +131,18 @@ def job_analyze(pid):
 SCORE_LIMIT = int(config.env("SCORE_LIMIT", "3000"))  # max new photos scored per suggestion
 
 
-def score_missing(asset_ids, progress=None):
-    """Compute and store GPU quality scores for the given photos that do not have them yet (best first)."""
+def score_missing(asset_ids, progress=None, insist=False):
+    """Compute and store GPU quality scores for the given photos that do not have them yet (best first). If the worker
+    is not free, they are left as they are; with `insist`, WorkerTaken, for who can wait."""
     if insights.pull(asset_ids) == 0:  # another app keeps them and has them all
         return 0
     w = remote.available() or {}
+    if insist and not w:
+        raise remote.WorkerTaken(f"{remote.NAME} is not free")
     scores.use_scorer(w.get("scorer_info"))  # a different scorer on the worker: its photos get scored again
     todo = scores.missing(asset_ids)[:SCORE_LIMIT]
     if not todo or not w.get("scorer"):
-        tag_missing(asset_ids, progress)
+        tag_missing(asset_ids, progress, insist)
         return 0
     immich.faces(todo)  # fills the face cache; a photo Immich did not answer for goes without "faces" so
     # the worker looks them up itself (with "faces": [] the record would claim the photo has none)
@@ -154,6 +157,8 @@ def score_missing(asset_ids, progress=None):
         try:
             recs = remote.score(chunk, lambda x: progress and progress((k + x * len(chunk)) / len(items)))
         except (remote.WorkerGone, remote.JobFailed) as e:  # the suggestion goes on without these scores
+            if insist and isinstance(e, remote.WorkerTaken):
+                raise
             print("scorer:", e)
             break
         # a record of a photo whose faces were not known would say it has none, and be kept for good
@@ -161,20 +166,27 @@ def score_missing(asset_ids, progress=None):
         recs = [r for r in recs if isinstance(r, dict) and ("faces" in r or r.get("id") in sent)]
         scores.put(recs)
         done += len(recs)
-    tag_missing(asset_ids, progress)
+    tag_missing(asset_ids, progress, insist)
     return done
 
 
-def tag_missing(asset_ids, progress=None):
-    """RAM++ tags for scored photos that do not have them yet (best first)."""
+def tag_missing(asset_ids, progress=None, insist=False):
+    """RAM++ tags for scored photos that do not have them yet (best first); `insist` as in score_missing."""
     todo = scores.untagged(asset_ids)[:SCORE_LIMIT]
-    if not todo or not (remote.available() or {}).get("tagger"):
+    if not todo:
+        return 0
+    w = remote.available()
+    if insist and not w:
+        raise remote.WorkerTaken(f"{remote.NAME} is not free")
+    if not (w or {}).get("tagger"):
         return 0
     for k in range(0, len(todo), 500):
         chunk = [{"id": a} for a in todo[k:k + 500]]
         try:
             scores.add_tags(remote.tag(chunk, lambda x: progress and progress((k + x * len(chunk)) / len(todo))))
         except (remote.WorkerGone, remote.JobFailed) as e:
+            if insist and isinstance(e, remote.WorkerTaken):
+                raise
             print("tagger:", e)
             break
     return len(todo)
@@ -182,8 +194,12 @@ def tag_missing(asset_ids, progress=None):
 
 POOL_KEYS = ("people", "date_from", "date_to", "album_id", "videos")
 SUGGEST_KEYS = POOL_KEYS + ("theme", "order", "flex_days", "learned", "shirtless", "avoid", "tuning", "lyrics_lang")
-prep = {}  # pid -> {"state", "total", "done", "error", "again"} (in memory; the results live in scores.sqlite)
+# pid -> {"state", "total", "done", "error", "waiting", "until" (a busy worker is waited for until then), "pool" (the
+# filters being analysed), "again"} (in memory; the results live in scores.sqlite)
+prep = {}
 prep_lock = threading.Lock()
+BUSY_WAIT = 600  # s a busy worker is waited for, in all; what it spends on these photos does not count
+_now = time.monotonic
 STAYED_BUSY = "the GPU worker is busy"  # prep's error when it gave up waiting
 
 
@@ -206,24 +222,27 @@ def _analyzed(ids):
 
 
 def prepare_pool(pid):
-    """Quality scores + RAM++ tags for the whole pool, in chunks; waits while the worker is busy (st["waiting"]; 10 min
-    at most), not for one that is off or has no tagger. With another app keeping them (insights.py), from there first;
-    what it lacks, with this app's own worker."""
+    """Quality scores + RAM++ tags for the whole pool, in chunks; waits while the worker is busy (st["waiting"]; until
+    st["until"]), not for one that is off or has no tagger. With another app keeping them (insights.py), from there
+    first; what it lacks, with this app's own worker."""
     st = prep[pid]
-    ids = pool_ids(store.load(pid))
+    with prep_lock:  # start_prepare compares it with the filters there are when it is asked again
+        p = store.load(pid)
+        st["pool"] = _filters(p)
+    ids = pool_ids(p)
     st.update(total=len(ids), done=_analyzed(ids), error=None)
     if insights.configured():  # what the other app has; the rest the usual way, right away
         if insights.pull(ids) == 0:
             st["done"] = _analyzed(ids)
             return
         st["done"] = _analyzed(ids)
-    waited, missed = 0, False
-    k = 0
+    k, missed, failed = 0, False, 0
     while k < len(ids):
         chunk = ids[k:k + 500]
         have = scores.get(chunk)
-        if all("tags" in (have.get(a) or {}) for a in chunk):
-            k += 500
+        tagged = sum(1 for a in chunk if "tags" in (have.get(a) or {}))
+        if tagged == len(chunk) or failed > 1:
+            k, failed = k + 500, 0
             continue
         w = remote.health()
         if not w and not missed:  # one answer lost is not a worker switched off: it is asked once more
@@ -231,29 +250,47 @@ def prepare_pool(pid):
             time.sleep(3)
             continue
         missed = False
-        # off, without a tagger, or busy for 10 min: leave the rest for the next suggestion
-        if not (w or {}).get("tagger") or waited > 600:
-            st["error"] = STAYED_BUSY if w and w.get("busy") and w.get("tagger") else "no GPU worker"
+        if not (w or {}).get("tagger"):  # off, or without a tagger: the rest is left for the next suggestion
+            st["error"] = "no GPU worker"
             return
-        if w.get("busy"):
+        taken = bool(w.get("busy"))
+        if not taken:
+            st["waiting"], left = False, st["until"] - _now()
+            immich.faces([a for a in chunk if a not in have])  # face boxes for the scorer
+            try:
+                score_missing(chunk, insist=True)
+            except remote.WorkerTaken:  # by another job, since it said it was free
+                taken = True
+            st["until"] = max(st["until"], _now() + left)  # what it took is not time waited for it
+            st["done"] = _analyzed(ids)
+        if taken:
+            if _now() >= st["until"]:
+                st["error"] = STAYED_BUSY
+                return
             st["waiting"] = True
             time.sleep(5)
-            waited += 5
-            continue
-        waited, st["waiting"] = 0, False
-        immich.faces([a for a in chunk if a not in have])  # face boxes for the scorer
-        score_missing(chunk)
-        st["done"] = _analyzed(ids)
-        k += 500
+        elif _analyzed(chunk) == tagged:  # the job failed: once more, then the next ones
+            failed += 1
+        else:  # a photo it gave nothing for (it cannot be read) is asked for again another time
+            k, failed = k + 500, 0
+
+
+def _filters(p):
+    return [p.get(k) for k in POOL_KEYS]
 
 
 def start_prepare(pid):
+    """Analyse the project's pool in the background. If it is being done already, a busy worker is waited for from now
+    on, and the new pool follows if the filters are others."""
     with prep_lock:
         st = prep.get(pid)
         if st and st["state"] == "running":
-            st["again"] = True  # filters changed while running: go over the new pool afterwards
+            st["until"] = _now() + BUSY_WAIT
+            if st["pool"] is not None and st["pool"] != _filters(store.load(pid)):  # (None: not read yet)
+                st["again"] = True
             return
-        prep[pid] = {"state": "running", "total": 0, "done": 0, "error": None, "waiting": False, "again": False}
+        prep[pid] = {"state": "running", "total": 0, "done": 0, "error": None, "waiting": False, "again": False,
+                     "pool": None, "until": _now() + BUSY_WAIT}
 
     def target():
         while True:
@@ -287,15 +324,21 @@ def analyse_pool(pid, progress):
     """Before suggesting: the whole pool analysed on the GPU worker if it is on (only what is new; usually already
     done). A busy one is waited for: usually it is this very analysis, started when the people or dates changed."""
     w = remote.health()
-    if not w:
-        return
-    if w.get("tagger"):
+    if w and not w.get("tagger"):  # quality scores at most, which the suggestion asks for itself
+        remote.wait_free(progress, max_wait=BUSY_WAIT)
+    elif w or (prep.get(pid) or {}).get("state") == "running":
         start_prepare(pid)
         wait_prepare(pid, progress)
-        if (prep.get(pid) or {}).get("error") == STAYED_BUSY:
-            progress.warn(f"{remote.NAME} stayed busy: some photos were chosen without being analyzed")
-    else:  # quality scores at most, which the suggestion asks for itself
-        remote.wait_free(progress, max_wait=600)
+
+
+def say_not_analyzed(p, chosen, progress):
+    """Tell the user how many of the photos to choose from have no tags after all, whatever the reason. Not where
+    nothing gives tags: the page asks about that before it suggests, and it would be said every time."""
+    if suggest.tags_come():
+        ids = pool_ids(p) or chosen  # without filters the pool is the whole library: only the ones chosen count
+        if left := len(ids) - _analyzed(ids):
+            progress.warn("Photos it could choose from that are not analyzed yet, so they have no sensitive photo "
+                          f"warning nor quality scores: {left}")
 
 
 def ensure_lyrics_ai(pid):
@@ -328,6 +371,7 @@ def job_suggest(pid):
         # suggest with the weights there are; relearning (~80 s) runs afterwards, in the background
         suggest.suggest(p, progress, score_missing)
         chosen = [s["asset"] for s in p["slots"] if s.get("asset")]
+        say_not_analyzed(p, chosen, progress)
         meta = immich.asset_meta(chosen, p.get("people"))
         for a in {a for s in p["slots"] for a in s.get("alts", [])} - set(meta):
             inf = immich._info.get(a)

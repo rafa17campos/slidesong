@@ -19,6 +19,10 @@ class WorkerGone(Exception):
     pass
 
 
+class WorkerTaken(WorkerGone):
+    """It is there, but with another job: it can be asked again later."""
+
+
 class JobFailed(RuntimeError):
     """The worker ran the job and it ended in an error."""
 
@@ -221,7 +225,7 @@ def _post(path, **kw) -> str:
             return r.json()["id"]
         except (ValueError, KeyError, TypeError):
             pass
-    raise WorkerGone(f"{NAME} refused the job: {_detail(r)}")
+    raise (WorkerTaken if r.status_code == 409 else WorkerGone)(f"{NAME} refused the job: {_detail(r)}")
 
 
 def _images(paths):

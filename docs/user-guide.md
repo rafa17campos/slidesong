@@ -66,7 +66,8 @@ photo is recognised as sensitive: check the storyboard yourself.
 The panel on the right sums up the video (shots with a photo, pinned, videos, warnings) and the **candidate
 photos**: how many there are and how many are analysed on the GPU (quality and tags). If you change settings after
 suggesting, it reminds you: **Suggest again** keeps the photos you pinned and may change the rest. If the GPU
-computer is busy, suggesting waits for it (10 minutes at most), so that the photos are analysed first.
+computer is busy, suggesting waits for it (10 minutes at most), so that the photos are analysed first. If some
+are still not analysed when it ends, it says how many.
 
 While a long step runs, a bar under the title shows its progress and lets you cancel it.
 
