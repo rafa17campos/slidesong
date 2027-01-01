@@ -445,13 +445,18 @@ def job_export(pid):
             if clips is None:
                 progress.where(LOCAL_NAME, False)
                 clips = render.render_clips(p, p["assets"], tmp / "clips", (1920, 1080), lambda x: progress(0.85 * x))
-            photos = []
+            photos, lost = [], 0
             for n, s in enumerate(p["slots"], 1):
                 a = s.get("asset")
                 if a and not (p["assets"].get(a) or {}).get("video"):
                     got = _export_photo(a, immich._info_one(a), n)
-                    if got:
-                        photos.append(got)
+                    if got:  # on disk, not in memory: they are the originals of every shot
+                        (tmp / f"photo_{n}").write_bytes(got[1])
+                        photos.append((got[0], tmp / f"photo_{n}"))
+                    else:
+                        lost += 1
+            if lost:
+                progress.warn(f"Photos left out of the export because they could not be downloaded: {lost}")
             progress(0.95)
             name = f"{datetime.now():%Y%m%d-%H%M%S}-editable.zip"
             export.write_package(d / "exports" / name, p, tmp / "clips", clips, d / p["song"]["file"], photos,

@@ -165,6 +165,8 @@ TEXTS: dict[str, str] = {
         "{worker} siguió ocupado: algunas fotos se han elegido sin analizar",
     "Immich's machine learning did not answer: the photos were chosen without comparing them with the lyrics":
         "El aprendizaje automático de Immich no respondió: las fotos se han elegido sin compararlas con la letra",
+    "Photos left out of the export because they could not be downloaded: {n}":
+        "Fotos que faltan en la exportación porque no se han podido descargar: {n}",
     "chosen by you": "elegida por ti",
     "{reason} (short shot)": "{reason} (plano corto)",
     "Photos": "Fotos",

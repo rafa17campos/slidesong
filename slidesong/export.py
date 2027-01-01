@@ -166,15 +166,15 @@ def checked_clips(clips) -> list[dict]:
 
 
 def write_package(zip_path, project, clips_dir, clips, song_path, photos, title, subs=()):
-    """photos: [(filename, bytes)]. Writes the zip; returns its path."""
+    """photos: [(filename, path of the file)]. Writes the zip; returns its path."""
     song_name = "song" + Path(song_path).suffix
     tl = timeline(project, clips, song_name, project["song"]["duration"], title)
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as z:  # media is already compressed
         for c in clips:
             z.write(Path(clips_dir) / c["file"], f"media/{c['file']}")
         z.write(song_path, f"media/{song_name}")
-        for name, data in photos:
-            z.writestr(f"photos/{name}", data)
+        for name, file in photos:
+            z.write(file, f"photos/{name}")
         z.writestr("timeline.otio", otio.adapters.write_to_string(tl, "otio_json"))
         z.writestr("timeline.xml", otio.adapters.write_to_string(tl, "fcp_xml"))
         z.writestr("transitions.txt", transitions_table(project, clips))
