@@ -1,3 +1,5 @@
+import pytest
+
 from slidesong import analyze
 
 LYRICS = """[Intro – Short warm acoustic guitar]
@@ -42,6 +44,37 @@ Camino sin mirar atrás
     assert lines == ["Camino sin mirar atrás", "(oh, oh, no me dejes)", "(Under the bridge)",
                      "(Come) and dance with me (tonight)", "(solo tú y yo)", "(al final)"]
     assert [s["kind"] for s in analyze.lyric_sections(text)] == ["verse"] * 4 + ["chorus"] * 2
+
+
+@pytest.mark.parametrize("line, kind", [
+    ("(Chorus)", "chorus"), ("(Verse 2)", "verse"), ("(Verse one)", "verse"), ("(Verso dos)", "verse"),
+    ("(Post-Chorus)", "chorus"), ("(Pre-Chorus)", "prechorus"), ("(Refrain)", "chorus"), ("(Fade out)", "outro"),
+    ("(Chorus, softly)", "chorus"), ("(Post-chorus, all together)", "chorus"), ("(Bridge—piano only)", "bridge"),
+    ("(Chorus-softly)", "chorus"), ("(Verse 2 - whispered)", "verse"), ("(Repeat Chorus)", "chorus"),
+    ("(Estribillo final x2)", "chorus"), ("(Solo de guitarra)", "interlude"), ("(Solo – strings)", "interlude"),
+    ("(Fin)", "outro"), ("(Instrumental break)", "interlude"), ("[Refrain]", "chorus"), ("[anything at all]", "verse")])
+def test_a_line_that_names_a_part_opens_it(line, kind):
+    assert analyze.clean_lyrics(f"before\n{line}\nafter") == ["before", "after"]
+    before, after = analyze.lyric_sections(f"before\n{line}\nafter")
+    assert before["label"] == "" and after["kind"] == kind and after["label"]
+
+
+@pytest.mark.parametrize("line", ["(x2)", "(2x)", "(×2)", "(x 3)", "(bis)", "(Bis x2)", "(repeat)", "(Repeat 2 times)",
+                                  "(repetir)", "(se repite)", "(2 veces)", "[x2]", "[Repeat]"])
+def test_a_repeat_mark_is_not_sung_and_opens_no_part(line):
+    text = f"[Chorus – loud]\nfirst\n{line}\nsecond"
+    assert analyze.clean_lyrics(text) == ["first", "second"]
+    assert [s["label"] for s in analyze.lyric_sections(text)] == ["Chorus – loud"] * 2
+
+
+@pytest.mark.parametrize("line", ["(oh oh oh)", "(Ay) qué alegría (ay)", "(under the bridge)", "(solo, sin ti)",
+                                  "(solo uno)", "(al final)", "(until the end)", "(one, two, three)", "(veces)", "(2)",
+                                  "(out)", "(break it down)", "(te lo repito)", "(otra vez)", "(1, 2, 3)",
+                                  "(chorus " + "1" * 40 + "!a)"])
+def test_a_line_sung_in_round_brackets_stays(line):
+    text = f"[Chorus]\nfirst\n{line}"
+    assert analyze.clean_lyrics(text) == ["first", line]
+    assert [s["kind"] for s in analyze.lyric_sections(text)] == ["chorus"] * 2
 
 
 def test_parse_section_variants():

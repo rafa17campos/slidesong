@@ -53,11 +53,18 @@ county state district center centre upper lower great little st
 """.split())
 
 # Suno-style section tags ([Chorus – …]): words that name each kind in this language
-SECTIONS = {"prechorus": ("pre-chorus", "prechorus", "pre chorus"), "chorus": ("chorus", "hook"), "bridge": ("bridge",),
-            "intro": ("intro",), "outro": ("outro", "end"), "interlude": ("interlude", "instrumental", "break", "solo"),
-            "verse": ("verse",)}
-# words that go with those in a tag written in round brackets: (Final Chorus), (Guitar solo)
+SECTIONS = {"prechorus": ("pre-chorus", "prechorus", "pre chorus"),
+            "chorus": ("chorus", "hook", "post-chorus", "postchorus", "refrain"), "bridge": ("bridge",),
+            "intro": ("intro",), "outro": ("outro", "end", "fade out"),
+            "interlude": ("interlude", "instrumental", "break", "solo"), "verse": ("verse",)}
+# In round brackets a line may be a tag or be sung, so these are told apart there:
+# words that go with those in a tag: (Final Chorus), (Guitar solo)
 SECTION_MORE = ("final", "last", "first", "second", "third", "repeat", "guitar", "piano", "drum")
+SECTION_NUMBERS = ("one", "two", "three", "four", "five")  # (Verse one)
+SECTION_SUNG = ("end", "break", "solo")  # everyday words too: a tag only on their own or with SECTION_MORE
+# marks that a line or a part is sung again: (repeat), (repeat x2), (2 times)
+REPEATS = ("repeat",)
+TIMES = ("times",)
 
 # English is the language the server's messages are written in: nothing to translate
 TEXTS: dict[str, str] = {}

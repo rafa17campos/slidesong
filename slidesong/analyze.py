@@ -45,24 +45,21 @@ def beats(path):
     return tempo, [round(float(b), 3) for b in bt]
 
 
-def _is_tag(line: str) -> bool:
-    """Whether a line is a tag and is not sung: [anything], or (Chorus), (Verse 2 – soft)… Other lines in round
-    brackets are sung, usually by the backing vocals."""
-    if re.fullmatch(r"\[.*\]", line):
-        return True
-    return bool(re.fullmatch(r"\(.*\)", line)) and lexicon.names_section(_tag_head(line.strip("() ")))
-
-
-def _tag_head(tag: str) -> str:
-    """The name of a tag, without its description: 'Bridge' in 'Bridge – Intimate vocals'."""
-    return re.split(r"\s[–—-]\s|:", tag, maxsplit=1)[0]
+def _tag_kind(line: str) -> str | None:
+    """What a line that is not sung is: "section" for [anything], (Chorus), (Verse 2 – soft)…, "repeat" for a mark
+    such as (x2) or [bis]; None if it is sung, as other lines in round brackets are, usually by the backing vocals."""
+    if not re.fullmatch(r"\[.*\]|\(.*\)", line):
+        return None
+    if lexicon.is_repeat(line):
+        return "repeat"
+    return "section" if line[0] == "[" or lexicon.names_section(line.strip("() ")) else None
 
 
 def clean_lyrics(text: str):
     lines = []
     for raw in text.splitlines():
         s = raw.strip()
-        if not s or _is_tag(s):
+        if not s or _tag_kind(s):
             continue
         s = re.sub(r"\[[^\]]*\]", "", s).strip()
         if s:
@@ -78,7 +75,7 @@ MOOD_LOW = ("intimate", "soft", "gentle", "calm", "quiet", "tender", "ballad", "
 def parse_section(tag: str):
     """'[Bridge – Intimate vocals, piano…, gradual build]' -> {kind, label, mood, build}."""
     t = tag.strip("[]() ").lower()
-    head = _tag_head(t)
+    head = re.split(r"\s[–—-]\s|:", t, maxsplit=1)[0]
     kind = "verse"
     for k, words in SECTION_KINDS:
         if any(w in head for w in words):
@@ -97,8 +94,10 @@ def lyric_sections(text: str):
         s = raw.strip()
         if not s:
             continue
-        if _is_tag(s):
+        kind = _tag_kind(s)
+        if kind == "section":
             cur = parse_section(s)
+        if kind:  # a repeat mark opens no part: the one it is in goes on
             continue
         if re.sub(r"\[[^\]]*\]", "", s).strip():
             out.append(dict(cur))

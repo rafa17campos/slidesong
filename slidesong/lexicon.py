@@ -10,6 +10,7 @@ Words are compared normalized: lower case, no accents (see `norm`).
 
 import re
 import unicodedata
+from itertools import islice
 
 from .languages import ALL
 
@@ -184,11 +185,44 @@ def section_kinds() -> list[tuple[str, tuple[str, ...]]]:
     return [(k, tuple(dict.fromkeys(w for m in ALL.values() for w in m.SECTIONS.get(k, ())))) for k in _SECTION_ORDER]
 
 
-_SECTION_WORDS = {w for _, names in section_kinds() for n in names for w in re.findall(r"\w+", norm(n))}
-_SECTION_MORE = {norm(w) for m in ALL.values() for w in m.SECTION_MORE}
+def _either(phrases) -> str:
+    """A pattern for any of some words or phrases, as `_plain` writes them; the longest first."""
+    return "(?:" + "|".join(sorted({_plain(p) for p in phrases}, key=len, reverse=True)) + ")"
+
+
+def _plain(text: str) -> str:
+    """Only the words of a text, normalized and one space apart: «Pre-Chorus (×2)» -> «pre chorus x2»."""
+    return " ".join(re.findall(r"\w+", norm(text).replace("×", "x")))
+
+
+def _of(attr: str) -> list[str]:
+    return [w for m in ALL.values() for w in getattr(m, attr)]
+
+
+_NUMBER = r"(?:x ?\d+|\d+ ?x|\d+|i{1,3}|iv)"
+_NAMES = {w for _, names in section_kinds() for w in names}
+_NAME = re.compile(rf"\b{_either(_NAMES)}\b")
+_CLEAR_NAME = re.compile(rf"\b{_either(_NAMES - set(_of('SECTION_SUNG')))}\b")
+_WITH_NAME = re.compile(rf"(?:(?:{_either(_of('SECTION_MORE'))}|{_NUMBER})(?: |$))*")
+_WITH_CLEAR_NAME = re.compile(rf"(?:(?:{_either(_of('SECTION_MORE') + _of('SECTION_NUMBERS'))}|{_NUMBER})(?: |$))*")
+_REPEAT = re.compile(rf"(?:(?:{_either(_of('REPEATS'))}(?: \d+)?|x ?\d+|\d+ ?x|\d+ {_either(_of('TIMES'))})(?: |$))+")
+
+
+def _only(name: re.Pattern, others: re.Pattern, text: str) -> bool:
+    rest, n = name.subn(" ", text)
+    return n > 0 and others.fullmatch(" ".join(rest.split())) is not None
 
 
 def names_section(text: str) -> bool:
-    """Whether a text only names a part of a song: «Chorus», «Verse 2», «Estribillo final x2». Not «under the bridge»."""
-    found = [w for w in re.findall(r"\w+", norm(text)) if not re.fullmatch(r"x?\d+x?|i{1,3}|iv", w)]
-    return any(w in _SECTION_WORDS for w in found) and all(w in _SECTION_WORDS | _SECTION_MORE for w in found)
+    """Whether a text in round brackets names a part of a song instead of being sung: «Chorus», «Verse two»,
+    «Estribillo final x2», «Chorus, softly». Not «under the bridge», nor «solo, sin ti»."""
+    name = _plain(re.split(r"\s[–—-]\s|:", text, maxsplit=1)[0])
+    if _only(_NAME, _WITH_NAME, name):
+        return True
+    heads = [text[:m.start()] for m in islice(re.finditer(r"[,;–—-]", text), 3)]  # (the first may be in «Pre-Chorus»)
+    return any(_only(_CLEAR_NAME, _WITH_CLEAR_NAME, h) for h in (name, *map(_plain, heads)))
+
+
+def is_repeat(text: str) -> bool:
+    """Whether a text only says that something is sung again: «x2», «bis», «repeat 3 times»."""
+    return _REPEAT.fullmatch(_plain(text)) is not None
