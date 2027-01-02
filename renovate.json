@@ -45,6 +45,13 @@
       "groupSlug": "docker-base-images"
     },
     {
+      "description": "Pin the actions to a commit, with the version in a comment: a tag can be moved to other code, and what CI builds is published",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "pinDigests": true
+    },
+    {
       "description": "npm 12 refuses the registry tarball of a package with bundled dependencies (npm/cli#9800), and the lockfile has some, so the constraint above stays until that is fixed",
       "matchManagers": [
         "renovate-config"
