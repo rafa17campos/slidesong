@@ -182,3 +182,51 @@ _SECTION_ORDER = ["prechorus", "chorus", "bridge", "intro", "outro", "interlude"
 def section_kinds() -> list[tuple[str, tuple[str, ...]]]:
     """(kind, words that name it in any known language), in the order they must be checked."""
     return [(k, tuple(dict.fromkeys(w for m in ALL.values() for w in m.SECTIONS.get(k, ())))) for k in _SECTION_ORDER]
+
+
+def _either(phrases) -> str:
+    """A pattern for any of some words or phrases, as `_plain` writes them; the longest first."""
+    return "(?:" + "|".join(sorted({_plain(p) for p in phrases}, key=len, reverse=True)) + ")"
+
+
+def _plain(text: str) -> str:
+    """Only the words of a text, normalized and one space apart: «Pre-Chorus (×2)» -> «pre chorus x2»."""
+    return " ".join(re.findall(r"\w+", norm(text).replace("×", "x")))
+
+
+def _of(*attrs: str) -> list[str]:
+    """Those words in every language; a module made for an earlier version may lack some of the lists."""
+    return [w for m in ALL.values() for attr in attrs for w in getattr(m, attr, ())]
+
+
+def _words(*phrases: str) -> re.Pattern:
+    """A text made only of those words, with the numbers a tag may have: «2», «x2», «II»."""
+    return re.compile(rf"(?:(?:{_either(phrases)}|x ?\d+|\d+ ?x|\d+|i{{1,3}}|iv)(?: |$))*")
+
+
+_NAMES = {w for _, names in section_kinds() for w in names}
+_MORE, _NUMBERS = _of("SECTION_MORE"), _of("SECTION_NUMBERS")
+_NAME = re.compile(rf"\b{_either(_NAMES)}\b")
+_CLEAR_NAME = re.compile(rf"\b{_either(_NAMES - set(_of('SECTION_SUNG')))}\b")
+_WITH_NAME, _WITH_CLEAR_NAME = _words(*_MORE), _words(*_MORE, *_NUMBERS)
+_HOW = _words(*_NAMES, *_MORE, *_NUMBERS, *_of("SECTION_HOW"))
+_TIMES = rf"(?:x ?\d+|\d+ ?x|\d+ {_either(_of('TIMES'))})"
+_REPEAT = re.compile(rf"{_either(_of('REPEATS'))}(?: \d+| {_TIMES})?|{_TIMES}")
+
+
+def _only(name: re.Pattern, others: re.Pattern, text: str) -> bool:
+    rest, n = name.subn(" ", text)
+    return n > 0 and others.fullmatch(" ".join(rest.split())) is not None
+
+
+def names_section(text: str) -> bool:
+    """Whether a text in round brackets names a part of a song instead of being sung: «Chorus», «Verse two»,
+    «Estribillo final x2», «Chorus, softly». In doubt it is sung: «under the bridge», «hook, line and sinker»."""
+    name, *how = [_plain(part) for part in re.split(r"[,;:–—]|\s-\s", text)]
+    return (_only(_CLEAR_NAME, _WITH_CLEAR_NAME, name) and all(_HOW.fullmatch(h) for h in how)
+            or not how and _only(_NAME, _WITH_NAME, name))
+
+
+def is_repeat(text: str) -> bool:
+    """Whether a text only says that something is sung again: «x2», «bis», «repeat 3 times». Not «repeat, repeat»."""
+    return _REPEAT.fullmatch(_plain(text)) is not None

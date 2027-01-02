@@ -15,7 +15,8 @@ gets livelier cuts. Made for family songs (for example ones made with Suno) and 
   DaVinci Resolve, Premiere or Kdenlive.
 - **Learns from your corrections** which signals matter to you (smiles, sharpness, the lyrics…), and lets you tune
   them by hand.
-- Interface in **English and Spanish**; songs in English or Spanish (other languages work with the lyrics model).
+- Interface in **English and Spanish**; songs in English or Spanish (other languages in the Latin
+  alphabet work with the lyrics model).
 - Your photos never leave your network: Slidesong reads them from Immich and renders on your own machines.
 
 ![The storyboard: a photo for every shot, and the editor of the selected one](docs/images/storyboard.webp)
@@ -70,7 +71,8 @@ It takes three things:
    GRANT USAGE ON SCHEMA public TO slidesong_ro;
    GRANT SELECT ("assetId", embedding) ON smart_search TO slidesong_ro;
    ```
-2. Immich's machine-learning service, for the text side: `IMMICH_ML_URLS`.
+2. Immich's machine-learning service, for the text side: `IMMICH_ML_URLS`. While it does not answer, photos are
+   chosen without it and the job says so.
 3. **The same CLIP model as Immich**: `IMMICH_CLIP_MODEL`, the one in Immich → Administration → Settings → Machine
    Learning → Smart Search. Slidesong asks for `nllb-clip-large-siglip__mrl` (multilingual) unless told otherwise;
    Immich's own default is `ViT-B-32__openai`. With vectors of a model of another size, Slidesong leaves them aside
@@ -142,7 +144,7 @@ first jobs download several gigabytes of models.
    Slidesong (`SLIDESONG_IMAGES_URL`) by a domain name, or you set `SLIDESONG_ALLOWED_HOSTS`, include that name in it.
 4. Start it by hand when you make videos. Before each job Slidesong checks `GET /health`, where the worker
    proves that it has the same token (Slidesong sends it nothing otherwise); if the worker is off,
-   jobs run locally; if it is busy, they wait for it (up to 15 minutes). The photo analysis waits for it. One job at
+   jobs run locally; if it is busy, they wait for it (up to 15 minutes; a suggestion, 10). The photo analysis waits for it. One job at
    a time. Firewall its port (8097) so only its clients reach it: it is plain http, so
    whoever can read the network between them can read the token.
 
@@ -190,7 +192,9 @@ reply slower than 2 s, just means the usual way.
 ## Languages
 English and Spanish, for the interface and for the songs. The song's language is detected from the lyrics or
 chosen in the Song step; Whisper, the lyrics model, the local translator and the CLIP text encoder are told it.
-With the lyrics model, songs in other languages work too, without the word lists.
+With the lyrics model, songs in other languages work too, without the word lists, if they are written in the Latin
+alphabet: the fonts of titles, captions and subtitles are only meant for it, and lack the letters of Vietnamese and
+some of Romanian.
 
 ### Adding a language
 - **Songs:** copy `slidesong/languages/en.py` to `slidesong/languages/<code>.py` (ISO 639-1) and fill it in: common

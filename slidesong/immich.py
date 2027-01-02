@@ -13,7 +13,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 import httpx
 import numpy as np
@@ -201,7 +201,25 @@ def _person_groups(names, together=False):
 
 
 # ---------- searches ----------
+def widen(date_from, date_to):
+    """The range to ask Immich for: it compares instants in UTC and a photo's day is the local one where it was
+    taken, so a day more on each side, then filtered with taken_between."""
+    def shift(d, n):
+        return d and (date.fromisoformat(d) + timedelta(days=n)).isoformat()
+    return shift(date_from, -1), shift(date_to, 1)
+
+
+def taken_between(taken, date_from, date_to):
+    """Whether a photo's local date (`localDateTime`) is within those days, both included; no days, any date."""
+    if not date_from and not date_to:
+        return True
+    day = str(taken or "")[:10]
+    return bool(day) and (not date_from or day >= date_from) and (not date_to or day <= date_to)
+
+
 def _date_filters(date_from, date_to):
+    """Immich's filters for those local days, a day wider on each side: what it answers goes through taken_between."""
+    date_from, date_to = widen(date_from, date_to)
     f = {}
     if date_from:
         f["takenAfter"] = f"{date_from}T00:00:00.000Z"
@@ -257,10 +275,7 @@ def library_videos():
 
 
 def _taken_in(item, date_from, date_to):
-    """Immich's takenAfter / takenBefore (on fileCreatedAt, UTC) for an item listed without them."""
-    f = _date_filters(date_from, date_to)
-    t = item.get("fileCreatedAt") or ""
-    return (not f.get("takenAfter") or t >= f["takenAfter"]) and (not f.get("takenBefore") or t <= f["takenBefore"])
+    return taken_between(item.get("localDateTime"), date_from, date_to)
 
 
 def _day(item):
@@ -301,7 +316,7 @@ def people_days(people_names, date_from=None, date_to=None):
     for g in _person_groups(people_names):
         for page in _metadata_pages({"visibility": "timeline", "type": "IMAGE", "personIds": g,
                                      **_date_filters(date_from, date_to)}):
-            days.update(_day(it) for it in page)
+            days.update(_day(it) for it in page if _taken_in(it, date_from, date_to))
     ids = set(person_ids(people_names))
     days.update(_day(v) for v in library_videos() if set(v["people"]) & ids and _taken_in(v, date_from, date_to))
     days.discard("")
@@ -312,7 +327,8 @@ def people_days(people_names, date_from=None, date_to=None):
 
 
 def candidates(people_names, date_from=None, date_to=None, videos=False, together=False):
-    """Photos (and videos if asked) of any of the people (all of them in each, if together) within the date range.
+    """Photos (and videos if asked) of any of the people (all of them in each, if together) taken on the days of the
+    range (local days, where each was taken).
     The videos are those of people_videos(): with people, also those where Immich named nobody taken on a day the
     people were photographed (unless together). Returns ids, dates, favorites and vectors (or None)."""
     base = {"visibility": "timeline", "withExif": True, **_date_filters(date_from, date_to)}
@@ -333,6 +349,8 @@ def candidates(people_names, date_from=None, date_to=None, videos=False, togethe
     seen, members = {}, {}
     for g in groups:
         for it in _metadata_all({**base, "type": "IMAGE", **({"personIds": g} if g else {})}):
+            if not _taken_in(it, date_from, date_to):
+                continue
             if it["id"] not in seen:
                 seen[it["id"]] = it
                 _remember(it)
@@ -385,29 +403,40 @@ def assets_by_ids(asset_ids):
     return ids, dates, favs, vectors(ids)
 
 
+SEARCH_PAGES = 5  # asked for at most, when some matches are left out afterwards
+
+
+def _closest(body, limit, keep=None):
+    """The `limit` closest matches of a text search that `keep` lets through (they are looked for further down the
+    list, up to a point: after that, fewer)."""
+    size, pages = (limit, 1) if keep is None else (min(1000, max(250, limit * 4)), SEARCH_PAGES)
+    out, page = [], 1
+    while page and page <= pages and len(out) < limit:
+        d = _post("/search/smart", {**body, "size": size, "page": page})["assets"]
+        out += [it for it in d["items"] if keep is None or keep(it)]
+        page = int(d["nextPage"]) if d.get("nextPage") else None
+    for it in out[:limit]:
+        _remember(it)
+    return [it["id"] for it in out[:limit]]
+
+
 def search(text, people_names=None, date_from=None, date_to=None, limit=60, exclude=(), videos=False,
            together=False):
+    """Ids of the `limit` closest matches of a text taken on the days of the range (local days, as candidates())."""
     base = {"query": text, "language": i18n.lang(), "visibility": "timeline", **({} if videos else {"type": "IMAGE"}),
-            "size": limit, **_date_filters(date_from, date_to)}
+            **_date_filters(date_from, date_to)}
+    in_range = (lambda it: _taken_in(it, date_from, date_to)) if date_from or date_to else None
     groups = _person_groups(people_names, together) if people_names else []
     if people_names and not groups:  # nobody Immich knows: nothing of theirs (as candidates())
         return []
     lists = []
     for g in groups or [None]:
-        items = _post("/search/smart", {**base, **({"personIds": g} if g else {})})["assets"]["items"]
-        for it in items:
-            _remember(it)
-        lists.append([it["id"] for it in items])
+        lists.append(_closest({**base, **({"personIds": g} if g else {})}, limit, in_range))
     if videos and groups and not together:
         # Immich rarely knows who is in a video (it finds faces in its preview only): the other videos taken on a day
         # the people were photographed come too, as people_videos() takes them
-        items = _post("/search/smart", {**base, "type": "VIDEO"})["assets"]["items"]
-        if items:
-            days = people_days(people_names, date_from, date_to)
-            items = [it for it in items if _day(it) in days]
-        for it in items:
-            _remember(it)
-        lists.append([it["id"] for it in items])
+        lists.append(_closest({**base, "type": "VIDEO"}, limit,
+                              lambda it: _day(it) in people_days(people_names, date_from, date_to)))
     # interleave the results of each group (any of the people)
     out, seen, ex = [], set(), set(exclude)
     for k in range(max((len(l) for l in lists), default=0)):
@@ -565,15 +594,23 @@ _emb_cache: dict = {}
 _emb_lock = threading.Lock()
 
 
+class TextModelDown(RuntimeError):
+    """Immich's machine learning gave no vector: photos can still be chosen, without comparing them with texts.
+    `refused`: it did answer, with an error, for example because it does not know the model."""
+    def __init__(self, text: str, refused: bool = False):
+        super().__init__(text)
+        self.refused = refused
+
+
 def text_embedding(text: str, lang: str = "spa_Latn") -> np.ndarray:
     key = (text, lang)
     with _emb_lock:
         if key in _emb_cache:
             return _emb_cache[key]
-    last = None
+    last = refused = None
     for url in ML_URLS:
         try:
-            r = httpx.post(url.rstrip("/") + "/predict", timeout=120, files={
+            r = httpx.post(url.rstrip("/") + "/predict", timeout=httpx.Timeout(120, connect=5), files={
                 "entries": (None, json.dumps({"clip": {"textual": {"modelName": CLIP_MODEL, "options": {"language": lang}}}})),
                 "text": (None, text)})
             r.raise_for_status()
@@ -585,4 +622,9 @@ def text_embedding(text: str, lang: str = "spa_Latn") -> np.ndarray:
             return v
         except Exception as e:
             last = e
-    raise RuntimeError(f"Immich ML is not responding: {last}")
+            if isinstance(e, httpx.HTTPStatusError) and e.response.status_code not in (502, 503, 504):
+                refused = e.response.status_code  # (those three: a proxy in front of one that is off)
+    if refused:
+        raise TextModelDown(f"Immich ML refused the text model {CLIP_MODEL} (check IMMICH_CLIP_MODEL): error {refused}",
+                            refused=True)
+    raise TextModelDown(f"Immich ML is not responding: {last}")

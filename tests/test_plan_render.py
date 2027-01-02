@@ -1,5 +1,10 @@
-from slidesong import store
+import signal
+from contextlib import contextmanager
+
 import numpy as np
+import pytest
+
+from slidesong import store
 
 from slidesong import plan, render
 
@@ -79,6 +84,72 @@ def test_subtitle_overlay_wraps_long_lines():
     rgb, alpha, y0 = render.subtitle_overlay("una frase bastante larga " * 4, 640, 360)
     short = render.subtitle_overlay("corta", 640, 360)
     assert rgb.shape[0] > short[0].shape[0] and y0 + rgb.shape[0] <= 360 and alpha.max() > 0.9
+
+
+def test_a_very_long_subtitle_stays_inside_the_picture():
+    from slidesong import render
+    for n in (30, 120, 2500):
+        rgb, alpha, y0 = render.subtitle_overlay("palabra " * n, 640, 360)
+        assert y0 >= 180 and y0 + rgb.shape[0] <= 360 and alpha.max() > 0.9, n
+
+
+def _rows_with_text(alpha):
+    """How many separate bands of solid text there are, from top to bottom."""
+    solid = (alpha[..., 0] > 0.95).any(axis=1)
+    return int(solid[0]) + int((solid[1:] & ~solid[:-1]).sum())
+
+
+@contextmanager
+def _within(seconds):
+    """Fails instead of hanging: a loop that never ends holds every preview."""
+    def late(*_):
+        raise AssertionError(f"not done in {seconds} s")
+    old = signal.signal(signal.SIGALRM, late)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+
+
+@pytest.mark.parametrize("size", [(640, 360), (960, 540), (1920, 1080)])
+@pytest.mark.parametrize("title, rows", [("Cumpleaños Extraordinariamente", 2), ("Extraordinariamente Cumpleaños", 2),
+                                         ("Extraordinariamente Internacionalización Desafortunadamente", 3),
+                                         ("Supercalifragilisticoespialidoso" * 2, 1)])
+def test_a_title_of_long_words_has_one_in_each_row(size, title, rows):
+    from slidesong import render
+    with _within(5):
+        _, alpha = render.title_overlay(title, *size)
+    solid = alpha[..., 0] > 0.95
+    assert solid.any() and not solid[:, 0].any() and not solid[:, -1].any()
+    assert _rows_with_text(alpha) >= rows  # (an accent or a dot may be a band of its own)
+
+
+@pytest.mark.parametrize("size", [(960, 540), (1920, 1080)])
+def test_the_rows_of_a_title_have_a_similar_width(size):
+    """Wrapped as it comes, this one ends in a row with one short word."""
+    from slidesong import render
+    W, H = size
+    with _within(5):
+        _, alpha = render.title_overlay("El verano que pasamos todos en casa", W, H)
+    solid = alpha[..., 0] > 0.95
+    last, first = solid[int(H * 0.72):int(H * 0.80)], solid[:int(H * 0.68)]
+    width = lambda part: np.ptp(np.flatnonzero(part.any(axis=0)))
+    assert width(last) > 0.5 * width(first)
+
+
+def test_a_long_title_wraps_inside_the_picture():
+    from slidesong import render
+    _, short = render.title_overlay("Our summer", 960, 540)
+    _, long = render.title_overlay("Our summer in the mountains with all the cousins and grandma", 960, 540)
+    _, huge = render.title_overlay("palabra " * 60, 960, 540)
+    assert _rows_with_text(short) == 1 and _rows_with_text(long) > 1
+    for alpha in (short, long, huge):
+        solid = alpha[..., 0] > 0.95
+        assert not solid[:, :20].any() and not solid[:, -20:].any() and not solid[0].any()
+        assert solid[int(540 * 0.7):int(540 * 0.82)].any()  # the last row is where a single one goes
+    assert render.title_overlay("  ", 960, 540) is None
 
 
 def test_move_overrides_and_style(monkeypatch):

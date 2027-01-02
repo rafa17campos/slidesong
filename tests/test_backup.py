@@ -104,7 +104,7 @@ def test_the_backup_checks_out_and_restores_by_unzipping(env, tmp_path):
     with zipfile.ZipFile(f) as zi, zipfile.ZipFile(bad, "w") as zo:
         for i in zi.infolist():
             zo.writestr(i, b"x" if i.filename == "feedback.jsonl" else zi.read(i))
-    assert backup.verify(bad) == ["feedback.jsonl no coincide"]
+    assert backup.verify(bad) == ["feedback.jsonl does not match"]
 
 
 def test_info_sizes(env):

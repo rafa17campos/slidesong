@@ -1,6 +1,8 @@
 """API: the storyboard: each shot's photo, framing, transition, caption and subtitle, and the photos to
 choose from."""
+import threading
 import time
+import uuid
 from typing import Literal
 
 from fastapi import Form, HTTPException, Query
@@ -237,7 +239,7 @@ def _not_sensitive(p, ids):
     if (p.get("shirtless") or "show") == "show" or not ids:
         return list(ids)
     have = scores.get(list(ids))
-    return [a for a in ids if not suggest.sensitive((have.get(a) or {}).get("tags"))]
+    return [a for a in ids if suggest.harmless(have.get(a))]
 
 
 CUT_MIN = 1.0  # seconds a shot keeps at least when the cut after it moves or it is split
@@ -382,10 +384,11 @@ def api_burst(pid: str, i: int):
     if s.get("asset") and not s.get("burst"):  # older picks: look the burst up now and remember it
         b = suggest.burst_for(p, s["asset"])
         if b:
-            def keep(q):  # only if that shot still shows that photo (the shots may have changed meanwhile)
-                if i < len(q.get("slots") or []) and q["slots"][i].get("asset") == s["asset"]:
+            with store.lock(pid):  # only if that shot still shows that photo (the shots may have changed meanwhile)
+                q = store.load(pid)  # looking at a project is no change to it, and a blocked one is never written to
+                if not q.get("frozen") and i < len(q.get("slots") or []) and q["slots"][i].get("asset") == s["asset"]:
                     q["slots"][i]["burst"] = b
-            store.update(pid, keep)
+                    store.save(q, touch=False)
             s["burst"] = b
     ids = [a for a in s.get("burst", []) if a not in set(p.get("excluded", [])) or a == s.get("asset")]
     have = scores.get(ids)
@@ -492,6 +495,8 @@ def api_move(pid: str, slot: int, c: MoveChange):
 
 SNIP_MAX = 10  # seconds of a shot's preview at most
 SNIPS_KEEP = 3600  # snippet previews are throwaway: removed after an hour
+SNIP_WAIT = 60  # seconds one waits for the others
+snip_lock = threading.Lock()  # one is made at a time: each uses every core
 
 
 def prune_snippets(pid=None, keep=SNIPS_KEEP):
@@ -508,6 +513,16 @@ def prune_snippets(pid=None, keep=SNIPS_KEEP):
 @router.post("/api/projects/{pid}/slots/{i}/snippet")
 def api_snippet(pid: str, i: int):
     """~6 s of video around one shot (its look, the transitions in and out, the music), 540p, made here."""
+    if not snip_lock.acquire(timeout=SNIP_WAIT):
+        raise HTTPException(503, tr("Other previews are being made: try again in a moment"))
+    try:
+        return _make_snippet(pid, i)
+    finally:
+        snip_lock.release()
+
+
+def _make_snippet(pid, i):
+    """With `snip_lock` taken, so the project is read as it is now and not as it was before waiting."""
     p = planning.ensure_plan(pid)
     shots = (p.get("plan") or {}).get("shots") or []
     sh = next((s for s in shots if i in s["slots"]), None)
@@ -525,9 +540,9 @@ def api_snippet(pid: str, i: int):
     missing = [s["asset"] for s in p["slots"] if s.get("asset") and "faces" not in p.get("assets", {}).get(s["asset"], {})]
     if missing:
         p.setdefault("assets", {}).update(immich.asset_meta(missing, p.get("people")))
-    name = f"snip-{i}-{int(time.time())}.mp4"
-    render.render({**p, "subs": planning.subtitle_lines(p)}, p["assets"], store.PROJECTS / pid / p["song"]["file"], d / name,
-                  (960, 540), None, use_original=False, window=(a, b))
+    name = f"snip-{i}-{uuid.uuid4().hex[:12]}.mp4"  # its own: another one of this shot may be on its way
+    render.render({**p, "subs": planning.subtitle_lines(p)}, p["assets"], store.PROJECTS / pid / p["song"]["file"],
+                  d / name, (960, 540), None, use_original=False, window=(a, b))
     return {"file": name, "from": round(a, 2), "to": round(b, 2)}
 
 
@@ -695,15 +710,13 @@ def api_search(pid: str, q: str, only_people: bool = True, only_dates: bool = Fa
         d_from, d_to = suggest.date_window(p, slot, days)
         if days == -1:
             album = set(immich.album_assets(p.get("album_id")))
-    between = bool(date_from or date_to)
-    if between:
-        d_from, d_to = suggest.widen(date_from, date_to)
+    if date_from or date_to:
+        d_from, d_to = date_from, date_to
     # ask for more than shown, since some are dropped afterwards
     ids = immich.search(q, (people or p.get("people")) if only_people else None, d_from, d_to,
                         limit=1000 if album is not None else min(1000, size + len(exclude)), exclude=exclude,
                         videos=album is None and not pair and (p.get("videos") or "some") != "off", together=together)
-    ids = [x for x in ids if (album is None or x in album)
-           and (not between or suggest.taken_between((immich._info.get(x) or {}).get("date"), date_from, date_to))][:size]
+    ids = [x for x in ids if album is None or x in album][:size]
     if on_slot:
         # with fit, quality, dates... for sorting and filtering; faces of the closest matches only (the rest are
         # there to be sorted by date, and each face lookup is an Immich call)

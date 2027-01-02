@@ -37,6 +37,9 @@
     "checking": "Checking which photos have been analyzed…",
     "noGpu": {
       "title": "Suggest without {{name}}?",
+      "cannot_one": "{{name}} is on but does not have all of the photo analysis installed, and <b>{{pending}}</b> of the {{pool}} candidate photos hasn't been analyzed on the GPU.",
+      "cannot_other": "{{name}} is on but does not have all of the photo analysis installed, and <b>{{pending}}</b> of the {{pool}} candidate photos haven't been analyzed on the GPU.",
+      "riskCannot": "Those photos may show up <b>without the sensitive photo warning</b> (and “Avoid” won't filter them out), and their quality (eyes, smile, focus) won't count.",
       "pending_one": "{{name}} is off and <b>{{pending}}</b> of the {{pool}} candidate photos hasn't been analyzed on the GPU.",
       "pending_other": "{{name}} is off and <b>{{pending}}</b> of the {{pool}} candidate photos haven't been analyzed on the GPU.",
       "risk": "Those photos may show up <b>without the sensitive photo warning</b> (and “Avoid” won't filter them out), and their quality (eyes, smile, focus) won't count. If you turn on {{name}}, they're analyzed automatically when you suggest.",
@@ -138,6 +141,7 @@
     "unchanged": "everything is as it was",
     "closeNotice": "Close this notice",
     "failed": "{{job}}: couldn't finish",
+    "doneWith": "{{job}}: done, but",
     "details": "Details",
     "prep": "Analyzing photos<span> for this project on the GPU</span>:",
     "prepSaid": "Analyzing this project's photos",

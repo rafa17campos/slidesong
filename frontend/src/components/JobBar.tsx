@@ -1,4 +1,4 @@
-import { CircleAlert, CirclePause, LoaderCircle, ScanFace, X } from "lucide-react";
+import { CircleAlert, CirclePause, LoaderCircle, ScanFace, TriangleAlert, X } from "lucide-react";
 
 import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -53,9 +53,11 @@ export function JobBar({ project: p }: { project: Project }) {
         : jobLabel(cur.kind)
       : cur?.job.state === "cancelled"
         ? t("job.cancelled", { job: jobLabel(cur.kind) })
-        : prep
-          ? t("job.prepSaid")
-          : "";
+        : cur?.job.state === "done" && cur.job.warnings
+          ? cur.job.warnings.join(" ")
+          : prep
+            ? t("job.prepSaid")
+            : "";
   return (
     <>
       <div className="sr-only" role="status">
@@ -104,6 +106,25 @@ export function JobBar({ project: p }: { project: Project }) {
           <CirclePause className="ico jic muted" aria-hidden />
           <span className="what">{t("job.cancelled", { job: jobLabel(cur.kind) })}</span>
           <span className="nums muted">{t("job.unchanged")}</span>
+          <button
+            type="button"
+            className="icon-btn sm bare cancel"
+            aria-label={t("job.closeNotice")}
+            onClick={dismiss}
+          >
+            <X className="ico" />
+          </button>
+        </div>
+      )}
+      {cur?.job.state === "done" && (
+        <div className="jobbar cancelled">
+          <TriangleAlert className="ico jic warn-text" aria-hidden />
+          <span className="what">{t("job.doneWith", { job: jobLabel(cur.kind) })}</span>
+          <ul className="muted" style={{ margin: 0, padding: 0, listStyle: "none" }}>
+            {cur.job.warnings?.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
           <button
             type="button"
             className="icon-btn sm bare cancel"

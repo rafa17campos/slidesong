@@ -1,3 +1,6 @@
+import subprocess
+import sys
+
 from slidesong import analyze, lexicon, suggest
 
 
@@ -60,6 +63,20 @@ def test_places_in_the_song_language():
     assert "germany" in suggest._place_words(["Triberg", "Germany"], "en")
 
 
+def test_a_language_module_made_for_an_earlier_version_still_loads():
+    """One added by the user may lack the lists that came later: the app starts, and its part names work."""
+    code = """
+from types import SimpleNamespace
+from slidesong import languages
+old = {k: v for k, v in vars(languages.ALL["en"]).items()
+       if k not in ("SECTION_MORE", "SECTION_NUMBERS", "SECTION_SUNG", "SECTION_HOW", "REPEATS", "TIMES")}
+languages.ALL["xx"] = SimpleNamespace(**{**old, "SECTIONS": {"chorus": ("kertosae",)}})
+from slidesong import lexicon
+assert lexicon.names_section("Kertosae 2") and lexicon.is_repeat("x2")
+"""
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
+
+
 def test_every_language_module_defines_what_the_engine_reads():
     """The contract of slidesong/languages/<code>.py (copy en.py to add a language)."""
     from slidesong.languages import ALL
@@ -72,4 +89,6 @@ def test_every_language_module_defines_what_the_engine_reads():
         assert set(m.CONCEPTS) <= set(lexicon.CONCEPTS), code
         assert isinstance(m.COUNTRIES, dict) and isinstance(m.PLACE_STOP, set)
         assert set(m.SECTIONS) <= {k for k, _ in lexicon.section_kinds()}, code
+        for words in (m.SECTION_MORE, m.SECTION_NUMBERS, m.SECTION_SUNG, m.SECTION_HOW, m.REPEATS, m.TIMES):
+            assert isinstance(words, tuple) and words, code
         assert isinstance(getattr(m, "TEXTS", {}), dict) and isinstance(getattr(m, "WORDS", {}), dict)

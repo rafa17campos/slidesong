@@ -23,7 +23,11 @@ y volver; la app abre cada proyecto donde tiene sentido.
 ## ① Canción
 1. **Subir MP3** (también WAV, M4A, OGG y FLAC).
 2. Pega la **letra**, una frase por línea. Las etiquetas de Suno como `[Chorus]` o `[Bridge – Intimate]` marcan las
-   partes de la canción: la app las usa para el ritmo y las transiciones.
+   partes de la canción: la app las usa para el ritmo y las transiciones. Entre paréntesis, solo es una etiqueta el
+   nombre de una parte, como `(Estribillo)` o `(Verso 2)`, también con la forma de cantarla, como
+   `(Estribillo, suave)`; cualquier otra línea, como `(oh, oh, oh)` o `(Puente, río y camino)`, se canta. Las marcas de
+   repetición en una línea aparte, como `(x2)` o `(bis)`, no se cuentan como letra. Si una etiqueta se toma por letra,
+   ponla entre corchetes.
 3. **Idioma**: el de la canción, detectado a partir de la letra; cámbialo si se equivoca.
 4. **Analizar la canción**: busca el ritmo y el momento de cada frase (un par de minutos) y divide la canción en
    planos.
@@ -68,7 +72,9 @@ opcional. Sin él no se reconoce ninguna foto como sensible: revisa tú el monta
 
 El panel de la derecha resume el vídeo (planos con foto, fijadas, vídeos, avisos) y las **fotos candidatas**:
 cuántas hay y cuántas están analizadas con la GPU (calidad y etiquetas). Si cambias ajustes después de sugerir, te
-lo recuerda: **Volver a sugerir** respeta las fotos que fijaste y puede cambiar las demás.
+lo recuerda: **Volver a sugerir** respeta las fotos que fijaste y puede cambiar las demás. Si el PC de la GPU está
+ocupado, al sugerir se espera a que termine (10 minutos como mucho), para que las fotos se analicen antes. Si al
+acabar quedan fotos sin analizar, dice cuántas.
 
 Mientras dura un paso largo, una barra bajo el título enseña cómo va y permite cancelarlo.
 

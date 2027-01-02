@@ -12,11 +12,11 @@ import bisect
 import json
 import re
 import unicodedata
-from datetime import date, timedelta
+from datetime import timedelta
 
 import numpy as np
 
-from . import geo, immich, lexicon, scores
+from . import geo, immich, insights, lexicon, remote, scores
 from . import config
 from .i18n import MONTHS_EN, tr
 
@@ -47,6 +47,22 @@ def sensitive(tags):
     """Warning text for a photo's RAM++ tags, or None."""
     hits = [SENSITIVE[t] for t in SENSITIVE if t in (tags or ())]
     return " / ".join(dict.fromkeys(hits)) or None
+
+
+def tags_come() -> bool:
+    """Whether something gives the photos their tags, where the ⚠️ warnings come from: the insights app, or a GPU
+    worker that analyses photos (as it last said; until it says, one that ever gave any)."""
+    if insights.configured():
+        return True
+    return remote.configured() and (scores.any_tags() if remote.analyses is None else remote.analyses)
+
+
+def harmless(rec) -> bool:
+    """Whether a photo with this analysis may be shown without anybody choosing it: not one flagged ⚠️, nor one
+    without tags yet, which could be (where nothing gives tags, no photo is ever flagged)."""
+    if "tags" not in (rec or {}) and tags_come():
+        return False
+    return not sensitive((rec or {}).get("tags"))
 
 
 SHIRTLESS_PENALTY = {"show": 0.0, "avoid": -4.0, "never": -50.0}  # per project: just flag / avoid / never propose
@@ -178,10 +194,18 @@ def _refine_flexible(score, path, locked, day, tol_days):
     return path
 
 
+def _enough(M, N):
+    """Every order gives each shot a photo of its own."""
+    if N < M:
+        raise RuntimeError(f"There are fewer photos ({N}) than shots ({M}); widen the dates or people")
+
+
 def _align_free(score, locked, day):
-    """No chronology: each shot takes its best photo, without reusing photos and spreading days."""
+    """No chronology: each shot takes its best photo, without reusing photos (nor the pinned ones of other shots) and
+    spreading days."""
     M, N = score.shape
-    used, day_uses, path = set(), {}, [0] * M
+    _enough(M, N)
+    used, day_uses, path = set(locked.values()), {}, [0] * M
     order = sorted(range(M), key=lambda i: -score[i].max())  # most demanding shots pick first
     for i in order:
         if i in locked:
@@ -254,8 +278,7 @@ def _align(score, locked, day):
     Pinned shots (locked: shot -> photo) always keep their photo; a pin out of time order with the others is
     left out of the ordering, so it only bends the order where it is."""
     M, N = score.shape
-    if N < M:
-        raise RuntimeError(f"There are fewer photos ({N}) than shots ({M}); widen the dates or people")
+    _enough(M, N)
     NEG = -1e9
     seq, chain = _in_order(locked, M, N)
     taken = sorted(set(locked.values()))
@@ -503,9 +526,9 @@ class Pool:
 
     def __init__(self, ids, dates, favs, emb, project_people, theme, album=(), video_mode="some", weights=None,
                  avoid=None, lang=None, text_lang=None):
-        if emb is not None and not immich.same_model(immich.text_embedding(*JUNK), emb.shape[1]):
-            emb = None  # vectors of another model: no text matching (photos still compare with each other)
         self.ids, self.dates, self.favs, self.emb = ids, dates, favs, emb
+        self.text_down = None  # the error, if Immich's machine learning did not answer
+        junk = self._like(*JUNK)
         self.w = weights or current_weights()
         self.video_bonus = VIDEO_MODES.get(video_mode, VIDEO_MODES["some"])[0]
         self.album = np.array([a in set(album) for a in ids], dtype=bool)
@@ -515,16 +538,16 @@ class Pool:
         # blurry faces (AUC 0.60). Image quality comes from the GPU scores (aesthetic, face focus, eyes).
         self.quality = np.zeros(n)
         self.theme_z = np.zeros(n)
-        if emb is not None:
-            self.quality = -1.5 * np.clip(_z(emb @ immich.text_embedding(*JUNK)) - 0.5, 0, None)
+        if self.emb is not None:
+            self.quality = -1.5 * np.clip(junk - 0.5, 0, None)
             if theme:
-                self.theme_z = _z(emb @ immich.text_embedding(theme, lexicon.nllb(text_lang)))
+                self.theme_z = self._like(theme, lexicon.nllb(text_lang))
         # «Avoid» (the project's: "playa, piscina"): photos that look like any of it go down, the more the closer
         self.avoid_terms = avoid_terms(avoid)
         self.avoid_z = np.zeros(n)
         self.avoid_hit = [""] * n
-        if emb is not None and self.avoid_terms:
-            zs = np.array([_z(emb @ immich.text_embedding(t, lexicon.nllb(text_lang))) for t in self.avoid_terms])
+        if self.emb is not None and self.avoid_terms:
+            zs = np.array([self._like(t, lexicon.nllb(text_lang)) for t in self.avoid_terms])
             best = zs.argmax(0)
             self.avoid_z = zs.max(0)
             self.avoid_hit = [self.avoid_terms[b] for b in best]
@@ -559,6 +582,20 @@ class Pool:
         self.tag_df = {}                           # share of the tagged photos that have each (normalised) tag
         self.tags = [set() for _ in range(n)]      # RAM++ tags (English), when the worker computed them
         self._update_base()
+
+    def _like(self, text, lang, subset=slice(None)):
+        """How much each photo of `subset` looks like a text, as z-scores. All zeros, and no more texts compared with
+        this pool (emb = None), when they are vectors of another model or Immich's machine learning does not answer:
+        photos still compare with each other."""
+        if self.emb is not None:
+            try:
+                vec = immich.text_embedding(text, lang)
+                if not immich.same_model(vec, self.emb.shape[1]):
+                    self.emb = None
+            except immich.TextModelDown as e:
+                self.emb, self.text_down = None, e
+                print(e)
+        return np.zeros(len(self.ids))[subset] if self.emb is None else _z(self.emb[subset] @ vec)
 
     def photo_features(self):
         """Photo-level signals (name -> array over the pool), face size excluded (added per shot)."""
@@ -633,14 +670,13 @@ class Pool:
             if cue.get("visual") and cue.get("visual") != cue.get("en"):
                 parts.append((cue["visual"], "eng_Latn", 2.0))
             tot = sum(w for _, _, w in parts)
-            mix = sum(w * _z(self.emb[subset] @ immich.text_embedding(t, lang)) for t, lang, w in parts) / tot
+            mix = sum(w * self._like(t, lang, subset) for t, lang, w in parts) / tot
             lz = np.clip(_z(mix), -2.0, 2.5)
         cols["lyric"] = lz
         # things the line names ("hojas", "charcos"…): best match among them, z-scored like the lyric
         cols["concept"] = np.zeros(m)
         if self.emb is not None and cue.get("concepts"):
-            zs = [np.clip(_z(self.emb[subset] @ immich.text_embedding(p, "eng_Latn")), -1.0, 3.0)
-                  for p, _ in cue["concepts"]]
+            zs = [np.clip(self._like(p, "eng_Latn", subset), -1.0, 3.0) for p, _ in cue["concepts"]]
             best = np.max(zs, axis=0)
             cols["concept"] = best
             arg = np.argmax(zs, axis=0)
@@ -820,7 +856,6 @@ def _suggest(project, progress=None, score_missing=None):
                 weights=project_weights(project), avoid=project.get("avoid"),
                 lang=lyrics_language(project), text_lang=project.get("language"))
     pool.shirtless_mode = project.get("shirtless") or "show"
-    project["vectors"] = pool.emb is not None
 
     locked_ids = {s["asset"] for s in slots if s.get("locked") and s.get("asset")}
     keep = [k for k, a in enumerate(ids) if a not in excluded or a in locked_ids]
@@ -859,6 +894,12 @@ def _suggest(project, progress=None, score_missing=None):
         row, lz = pool.row(cues[i], reps)
         score[i] = row - 1.0 * not_top - W_PRIOR * np.abs(q - expected[i])
         lyric_z[i] = lz
+    project["vectors"] = pool.emb is not None
+    if progress and pool.text_down:
+        progress.warn("Immich's machine learning refused the text model (check IMMICH_CLIP_MODEL): the photos were "
+                      "chosen without comparing them with the lyrics" if pool.text_down.refused else
+                      "Immich's machine learning did not answer: the photos were chosen without comparing them with "
+                      "the lyrics")
     if progress:
         progress(0.7)
 
@@ -1133,20 +1174,6 @@ def date_window(project, i, days):
     return (center - timedelta(days=days)).date().isoformat(), (center + timedelta(days=days)).date().isoformat()
 
 
-def widen(date_from, date_to):
-    """The range to ask Immich for: it compares instants in UTC and a photo's day is the local one where it was
-    taken, so a day more on each side, then filtered with taken_between."""
-    def shift(d, n):
-        return d and (date.fromisoformat(d) + timedelta(days=n)).isoformat()
-    return shift(date_from, -1), shift(date_to, 1)
-
-
-def taken_between(taken, date_from, date_to):
-    """Whether a photo's local date (`localDateTime`) is within those days, both included."""
-    day = str(taken or "")[:10]
-    return bool(day) and (not date_from or day >= date_from) and (not date_to or day <= date_to)
-
-
 def _pick_item(pool, k, cue, fit, lz, center, used, rec):
     """One photo of the swap dialog with everything the dialog sorts and filters by."""
     a = pool.ids[k]
@@ -1223,15 +1250,16 @@ def options_for_slot(project, i, people=None, days=None, limit=OPTIONS_LIMIT, ev
     if cur:
         center = immich.parse_date((project.get("assets", {}).get(cur) or {}).get("date")
                                    or (immich._info.get(cur) or {}).get("date"))
-    ranged = any(between)
-    d_from, d_to = widen(*between) if ranged else date_window(project, i, days)
+    d_from, d_to = between if any(between) else date_window(project, i, days)
     cue = slot_cues(slots, _all_names(), people, project.get("lines"), lyrics_language(project))[i]
     album = immich.album_assets(project.get("album_id")) if project.get("album_id") else []
+    excluded = set(project.get("excluded", [])) | {cur}
     if days == -1:  # the project's Immich album only
         if together and people:
             ours = set(immich.candidates(people, videos=False, together=True)[0])
             album = [a for a in album if a in ours]
         ids, dates, favs, emb = immich.assets_by_ids(album)
+        excluded |= {a for a, d in zip(ids, dates) if not immich.taken_between(d and d.isoformat(), *between)}
     else:
         ids, dates, favs, emb = immich.candidates(people, d_from, d_to,
                                                   videos=not pair and (project.get("videos") or "some") != "off",
@@ -1242,12 +1270,9 @@ def options_for_slot(project, i, people=None, days=None, limit=OPTIONS_LIMIT, ev
                 weights=project_weights(project), avoid=project.get("avoid"),
                 lang=lyrics_language(project), text_lang=project.get("language"))
     pool.shirtless_mode = project.get("shirtless") or "show"
-    excluded = set(project.get("excluded", [])) | {cur}
     if pair:
         excluded |= pair_taken(project, i) | {a for a in ids if (immich._info.get(a) or {}).get("type") == "VIDEO"}
-    order = sorted([k for k, a in enumerate(ids) if a not in excluded
-                    and (not ranged or taken_between(dates[k] and dates[k].isoformat(), *between))],
-                   key=lambda k: dates[k])
+    order = sorted([k for k, a in enumerate(ids) if a not in excluded], key=lambda k: dates[k])
     if not order:
         return []
     if everything:

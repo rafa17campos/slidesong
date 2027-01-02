@@ -95,7 +95,7 @@ def burst_partner(project, s, used, vecs):
         return None
     have = scores.get(sibs)
     people = project.get("people") or []
-    sibs = [a for a in sibs if not suggest.sensitive((have.get(a) or {}).get("tags"))]  # never unreviewed ⚠️ ones
+    sibs = [a for a in sibs if suggest.harmless(have.get(a))]
     sibs.sort(key=lambda a: -(suggest.burst_quality(have.get(a), people)[0] or -9))
     assets = project.setdefault("assets", {})
     for a in sibs[:3]:
@@ -220,7 +220,7 @@ def day_partner(project, s, used):
         rec = have.get(a)
         w, h = i.get("w") or 0, i.get("h") or 0
         if (a == aid or a in used or a in excluded or i.get("type") == "VIDEO" or not (w and h and h > w * 1.05)
-                or not rec or suggest.sensitive(rec.get("tags"))):
+                or not rec or not suggest.harmless(rec)):
             continue
         if aid in vec and a in vec and float(vec[a] @ vec[aid]) >= 0.94:
             continue

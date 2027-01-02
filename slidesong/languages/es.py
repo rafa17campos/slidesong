@@ -59,6 +59,16 @@ molino venta cruz fuente huerta
 # Suno-style section tags ([Chorus – …]): words that name each kind in this language
 SECTIONS = {"prechorus": ("pre-estribillo",), "chorus": ("estribillo", "coro"), "bridge": ("puente",),
             "outro": ("final", "fin"), "interlude": ("instrumental",), "verse": ("estrofa", "verso")}
+# in round brackets (see en.py): (Estribillo final), (Solo de guitarra), (Verso uno), (bis), (2 veces)
+SECTION_MORE = ("ultimo", "ultima", "primer", "primera", "segundo", "segunda", "tercera", "repetir", "repite", "de",
+                "guitarra", "piano", "bateria")
+SECTION_NUMBERS = ("uno", "dos", "tres", "cuatro", "cinco")
+SECTION_SUNG = ("final", "fin")
+SECTION_HOW = ("suave", "suavemente", "mas suave", "bajito", "intimo", "susurrado", "susurrada", "susurrando", "hablado",
+               "hablada", "fuerte", "mas fuerte", "lento", "mas lento", "rapido", "mas rapido", "acustico", "acustica",
+               "a capela", "todos juntos", "todas juntas", "coros", "voces", "cuerdas")
+REPEATS = ("bis", "repetir", "repite", "se repite")
+TIMES = ("veces",)
 
 # ---------------- the interface: the server's messages (English -> Spanish) ----------------
 TEXTS: dict[str, str] = {
@@ -121,6 +131,7 @@ TEXTS: dict[str, str] = {
     "That photo is already in another shot": "Esa foto ya está en otro plano",
     "The photo of that shot had already changed": "La foto de ese plano ya había cambiado",
     "The photos of those shots had already changed": "Las fotos de esos planos ya habían cambiado",
+    "Other previews are being made: try again in a moment": "Se están haciendo otras vistas previas: prueba otra vez en un momento",
     "A backup is being made: wait until it is ready": "Se está haciendo una copia: espera a que esté lista",
     "Invalid transition": "Transición no válida",
     "That shot doesn't exist": "Ese plano no existe",
@@ -157,11 +168,22 @@ TEXTS: dict[str, str] = {
     "this server": "este servidor",
     "GPU computer": "el PC de la GPU",
     "no GPU worker": "sin worker de GPU",
+    "the GPU worker is busy": "el worker de GPU está ocupado",
+    "Photos it could choose from that are not analyzed yet, so they have no sensitive photo warning nor quality scores: {n}":
+        "Fotos entre las que podía elegir y que aún no están analizadas, así que no tienen aviso de foto sensible ni puntuación de calidad: {n}",
+    "Immich's machine learning did not answer: the photos were chosen without comparing them with the lyrics":
+        "El aprendizaje automático de Immich no respondió: las fotos se han elegido sin compararlas con la letra",
+    "Immich's machine learning refused the text model (check IMMICH_CLIP_MODEL): the photos were chosen without comparing them with the lyrics":
+        "El aprendizaje automático de Immich rechazó el modelo de texto (revisa IMMICH_CLIP_MODEL): las fotos se han elegido sin compararlas con la letra",
+    "Photos left out of the export because they could not be downloaded: {n}":
+        "Fotos que faltan en la exportación porque no se han podido descargar: {n}",
     "chosen by you": "elegida por ti",
     "{reason} (short shot)": "{reason} (plano corto)",
     "Photos": "Fotos",
     "Shot": "Plano",
     "Immich ML is not responding: {detail}": "ML de Immich no responde: {detail}",
+    "Immich ML refused the text model {model} (check IMMICH_CLIP_MODEL): error {code}":
+        "ML de Immich rechazó el modelo de texto {model} (revisa IMMICH_CLIP_MODEL): error {code}",
     "Can't read photo {id}": "No puedo leer la foto {id}",
     "Can't download video {id}": "No puedo descargar el vídeo {id}",
     "No photos assigned": "No hay fotos asignadas",

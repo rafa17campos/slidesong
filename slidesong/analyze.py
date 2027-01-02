@@ -45,11 +45,21 @@ def beats(path):
     return tempo, [round(float(b), 3) for b in bt]
 
 
+def _tag_kind(line: str) -> str | None:
+    """What a line that is not sung is: "section" for [anything], (Chorus), (Verse 2 – soft)…, "repeat" for a mark
+    such as (x2) or [bis]; None if it is sung, as other lines in round brackets are, usually by the backing vocals."""
+    if not re.fullmatch(r"\[.*\]|\([^()]*\)", line):
+        return None
+    if lexicon.is_repeat(line):
+        return "repeat"
+    return "section" if line[0] == "[" or lexicon.names_section(line.strip("() ")) else None
+
+
 def clean_lyrics(text: str):
     lines = []
     for raw in text.splitlines():
         s = raw.strip()
-        if not s or re.fullmatch(r"[\[\(].*[\]\)]", s):  # [Verse], (Chorus), empty lines
+        if not s or _tag_kind(s):
             continue
         s = re.sub(r"\[[^\]]*\]", "", s).strip()
         if s:
@@ -84,8 +94,10 @@ def lyric_sections(text: str):
         s = raw.strip()
         if not s:
             continue
-        if re.fullmatch(r"[\[\(].*[\]\)]", s):
+        kind = _tag_kind(s)
+        if kind == "section":
             cur = parse_section(s)
+        if kind:  # a repeat mark opens no part: the one it is in goes on
             continue
         if re.sub(r"\[[^\]]*\]", "", s).strip():
             out.append(dict(cur))
@@ -288,7 +300,7 @@ def plan_slots(dur, beat_times, lines, pace="normal"):
     cuts = []
     for g in groups:  # long shots for this pace / section: split on beats into the number of parts nearest the target
         L, t = g["b"] - g["a"], eff(g["sec"])
-        n = min(range(1, 7), key=lambda n: off(L / n, t))
+        n = min(range(1, int(L / t) + 3), key=lambda n: off(L / n, t))
         cuts.append(g["a"])
         for k in range(1, n):
             cuts.append(snap(g["a"] + (g["b"] - g["a"]) * k / n))

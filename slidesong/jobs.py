@@ -47,6 +47,13 @@ def run_job(pid, name, fn):
         if stop.is_set():
             raise remote.Cancelled()
     progress.check = check
+    warnings = []
+
+    def warn(text):  # it ends well, but the user should know this
+        if text not in warnings:
+            warnings.append(text)
+            set_job(warnings=warnings)
+    progress.warn = warn
 
     def ended(**kw):
         try:
@@ -56,7 +63,8 @@ def run_job(pid, name, fn):
 
     def target():
         try:  # whatever fails, even the first write, the project is free again afterwards
-            set_job(state="running", progress=0, error=None, where=None, remote=None, waiting=False, started=clock.now())
+            set_job(state="running", progress=0, error=None, warnings=[], where=None, remote=None, waiting=False,
+                    started=clock.now())
             fn(progress)
             if stop.is_set():
                 raise remote.Cancelled()
@@ -107,8 +115,8 @@ def job_analyze(pid):
                 line["ai"] = ai
 
         def f(p):
+            planning.set_lines(p, al)  # first: the videos made are compared with the song as it was
             p["song"].update(duration=dur, tempo=tempo, beats=bt, words=words, features=feats)
-            p["lines"] = al
             new = analyze.plan_slots(dur, bt, al, p.get("pace", "normal"))
             # keep the photos (and pins) already chosen, with their choices, also those of before a new MP3
             planning.reslot(p, p.get("slots") or p.get("slots_kept") or [], new)
@@ -122,15 +130,18 @@ def job_analyze(pid):
 SCORE_LIMIT = int(config.env("SCORE_LIMIT", "3000"))  # max new photos scored per suggestion
 
 
-def score_missing(asset_ids, progress=None):
-    """Compute and store GPU quality scores for the given photos that do not have them yet (best first)."""
+def score_missing(asset_ids, progress=None, insist=False):
+    """Compute and store GPU quality scores for the given photos that do not have them yet (best first). If the worker
+    is not free, they are left as they are; with `insist`, WorkerTaken, for who can wait."""
     if insights.pull(asset_ids) == 0:  # another app keeps them and has them all
         return 0
     w = remote.available() or {}
+    if insist and not w:
+        raise remote.WorkerTaken(f"{remote.NAME} is not free")
     scores.use_scorer(w.get("scorer_info"))  # a different scorer on the worker: its photos get scored again
     todo = scores.missing(asset_ids)[:SCORE_LIMIT]
     if not todo or not w.get("scorer"):
-        tag_missing(asset_ids, progress)
+        tag_missing(asset_ids, progress, insist)
         return 0
     immich.faces(todo)  # fills the face cache; a photo Immich did not answer for goes without "faces" so
     # the worker looks them up itself (with "faces": [] the record would claim the photo has none)
@@ -145,6 +156,8 @@ def score_missing(asset_ids, progress=None):
         try:
             recs = remote.score(chunk, lambda x: progress and progress((k + x * len(chunk)) / len(items)))
         except (remote.WorkerGone, remote.JobFailed) as e:  # the suggestion goes on without these scores
+            if insist and isinstance(e, remote.WorkerTaken):
+                raise
             print("scorer:", e)
             break
         # a record of a photo whose faces were not known would say it has none, and be kept for good
@@ -152,20 +165,27 @@ def score_missing(asset_ids, progress=None):
         recs = [r for r in recs if isinstance(r, dict) and ("faces" in r or r.get("id") in sent)]
         scores.put(recs)
         done += len(recs)
-    tag_missing(asset_ids, progress)
+    tag_missing(asset_ids, progress, insist)
     return done
 
 
-def tag_missing(asset_ids, progress=None):
-    """RAM++ tags for scored photos that do not have them yet (best first)."""
+def tag_missing(asset_ids, progress=None, insist=False):
+    """RAM++ tags for scored photos that do not have them yet (best first); `insist` as in score_missing."""
     todo = scores.untagged(asset_ids)[:SCORE_LIMIT]
-    if not todo or not (remote.available() or {}).get("tagger"):
+    if not todo:
+        return 0
+    w = remote.available()
+    if insist and not w:
+        raise remote.WorkerTaken(f"{remote.NAME} is not free")
+    if not (w or {}).get("tagger"):
         return 0
     for k in range(0, len(todo), 500):
         chunk = [{"id": a} for a in todo[k:k + 500]]
         try:
             scores.add_tags(remote.tag(chunk, lambda x: progress and progress((k + x * len(chunk)) / len(todo))))
         except (remote.WorkerGone, remote.JobFailed) as e:
+            if insist and isinstance(e, remote.WorkerTaken):
+                raise
             print("tagger:", e)
             break
     return len(todo)
@@ -173,8 +193,12 @@ def tag_missing(asset_ids, progress=None):
 
 POOL_KEYS = ("people", "date_from", "date_to", "album_id", "videos")
 SUGGEST_KEYS = POOL_KEYS + ("theme", "order", "flex_days", "learned", "shirtless", "avoid", "tuning", "lyrics_lang")
-prep = {}  # pid -> {"state", "total", "done", "error", "again"} (in memory; the results live in scores.sqlite)
+# pid -> {"state", "total", "done", "error", "waiting" (the worker is busy), "waited" (s, since it was last asked for),
+# "pool" (the filters being analysed), "again"} (in memory; the results live in scores.sqlite)
+prep = {}
 prep_lock = threading.Lock()
+BUSY_WAIT = 600  # s a busy worker is waited for, in all; what it spends on these photos does not count
+STAYED_BUSY = "the GPU worker is busy"  # prep's error when it gave up waiting
 
 
 def pool_ids(p):
@@ -195,47 +219,83 @@ def _analyzed(ids):
     return sum(1 for a in ids if "tags" in (have.get(a) or {}))
 
 
+def _analyse_chunk(ids):
+    """Scores and tags for these photos, by a worker that said it was free: "done", "taken" (by another job, since) or
+    "failed" (no photo got its tags)."""
+    before, have = _analyzed(ids), scores.get(ids)
+    immich.faces([a for a in ids if a not in have])  # face boxes for the scorer
+    try:
+        score_missing(ids, insist=True)
+    except remote.WorkerTaken:
+        return "taken"
+    return "done" if _analyzed(ids) > before else "failed"
+
+
 def prepare_pool(pid):
-    """Quality scores + RAM++ tags for the whole pool, in chunks; waits while the worker is busy. With another app
-    keeping them (insights.py), from there first; what it lacks, with this app's own worker."""
+    """Quality scores + RAM++ tags for the whole pool, in chunks; waits while the worker is busy (BUSY_WAIT in all), not
+    for one that is off or cannot analyse photos. With another app keeping them (insights.py), from there first; what
+    it lacks, with this app's own worker."""
     st = prep[pid]
-    ids = pool_ids(store.load(pid))
+    with prep_lock:  # start_prepare compares it with the filters there are when it is asked again
+        p = store.load(pid)
+        st["pool"] = _filters(p)
+    ids = pool_ids(p)
     st.update(total=len(ids), done=_analyzed(ids), error=None)
     if insights.configured():  # what the other app has; the rest the usual way, right away
         if insights.pull(ids) == 0:
             st["done"] = _analyzed(ids)
             return
         st["done"] = _analyzed(ids)
-    waited = 0
-    k = 0
+    k, missed, failed = 0, False, 0
     while k < len(ids):
         chunk = ids[k:k + 500]
-        have = scores.get(chunk)
-        if all("tags" in (have.get(a) or {}) for a in chunk):
-            k += 500
+        if failed > 1 or _analyzed(chunk) == len(chunk):
+            k, failed = k + 500, 0
             continue
-        w = remote.available()
-        if not (w or {}).get("tagger"):
-            if waited > 600:  # worker off (or busy) for 10 min: leave the rest for the next suggestion
-                st["error"] = "no GPU worker"
-                return
-            time.sleep(15)
-            waited += 15
+        w = remote.health()
+        if not w and not missed:  # one answer lost is not a worker switched off: it is asked once more
+            missed = True
+            time.sleep(3)
             continue
-        waited = 0
-        immich.faces([a for a in chunk if a not in have])  # face boxes for the scorer
-        score_missing(chunk)
-        st["done"] = _analyzed(ids)
-        k += 500
+        missed = False
+        if not remote.can_analyse(w):  # off, or without all it takes: the rest is left for the next suggestion
+            st["error"] = "no GPU worker"
+            return
+        if w.get("busy"):
+            got = "taken"
+        else:
+            st["waiting"] = False
+            got = _analyse_chunk(chunk)
+            st["done"] = _analyzed(ids)
+        if got == "done":  # a photo it gave nothing for (it cannot be read) is asked for again another time
+            k, failed = k + 500, 0
+        elif got == "failed":  # once more, then the next ones
+            failed += 1
+        elif st["waited"] >= BUSY_WAIT:
+            st["error"] = STAYED_BUSY
+            return
+        else:
+            st["waiting"] = True
+            time.sleep(5)
+            with prep_lock:  # start_prepare may start it over
+                st["waited"] += 5
+
+
+def _filters(p):
+    return [p.get(k) for k in POOL_KEYS]
 
 
 def start_prepare(pid):
+    """Analyse the project's pool in the background. If it is being done already, a busy worker is waited for from now
+    on, and the new pool follows if the filters are others."""
     with prep_lock:
-        st = prep.get(pid)
+        st, pool = prep.get(pid), _filters(store.load(pid))
         if st and st["state"] == "running":
-            st["again"] = True  # filters changed while running: go over the new pool afterwards
+            st["waited"] = 0
+            st["again"] = st["pool"] != pool
             return
-        prep[pid] = {"state": "running", "total": 0, "done": 0, "error": None, "again": False}
+        prep[pid] = {"state": "running", "total": 0, "done": 0, "error": None, "waiting": False, "waited": 0,
+                     "pool": pool, "again": False}
 
     def target():
         while True:
@@ -245,18 +305,45 @@ def start_prepare(pid):
                 traceback.print_exc()
                 prep[pid]["error"] = str(e)
             with prep_lock:
-                if not prep[pid].pop("again", False):
+                if not prep[pid]["again"]:
                     prep[pid]["state"] = "done"
                     return
                 prep[pid]["again"] = False
     i18n.thread(target, daemon=True).start()
 
 
-def wait_prepare(pid):
-    while (prep.get(pid) or {}).get("state") == "running":
-        if store.cancels.get(pid) and store.cancels[pid].is_set():
-            raise remote.Cancelled()
+def wait_prepare(pid, progress):
+    """Wait until the pool is analysed (or given up on), saying so in the job bar; it can be cancelled. The analysis
+    never waits for the job that waits here: that one has not asked the worker for anything yet."""
+    said = None
+    while (st := prep.get(pid) or {}).get("state") == "running":
+        progress.check()
+        waiting = bool(st.get("waiting"))
+        if waiting != said:
+            said = waiting
+            progress.where(remote.NAME, True, waiting=waiting)
         time.sleep(2)
+
+
+def analyse_pool(pid, progress):
+    """Before suggesting: the whole pool analysed on the GPU worker if it is on (only what is new; usually already
+    done). A busy one is waited for: usually it is this very analysis, started when the people or dates changed."""
+    w = remote.health()
+    if w and not remote.can_analyse(w):  # what it can give, the suggestion asks for itself
+        remote.wait_free(progress, max_wait=BUSY_WAIT)
+    elif w or (prep.get(pid) or {}).get("state") == "running":
+        start_prepare(pid)
+        wait_prepare(pid, progress)
+
+
+def say_not_analyzed(p, chosen, progress):
+    """Tell the user how many of the photos to choose from have no tags after all, whatever the reason. Not where
+    nothing gives tags: the page asks about that before it suggests, and it would be said every time."""
+    if suggest.tags_come():
+        ids = pool_ids(p) or chosen  # without filters the pool is the whole library: only the ones chosen count
+        if left := len(ids) - _analyzed(ids):
+            progress.warn("Photos it could choose from that are not analyzed yet, so they have no sensitive photo "
+                          f"warning nor quality scores: {left}")
 
 
 def ensure_lyrics_ai(pid):
@@ -279,13 +366,13 @@ def job_suggest(pid):
             store.update(pid, lambda p: own.spread(p, again=True), undo="spread the images", job=True)
             return
         ensure_lyrics_ai(pid)
-        if remote.available():  # analyze the whole pool first (only what is new; usually already done)
-            start_prepare(pid)
-            wait_prepare(pid)
+        analyse_pool(pid, progress)
         with store.lock(pid):
             p = store.load(pid)
         if remote.available():
             progress.where(remote.NAME, True)
+        else:  # no longer waiting for it
+            progress.where(None)
         # suggest with the weights there are; relearning (~80 s) runs afterwards, in the background
         suggest.suggest(p, progress, score_missing)
         chosen = [s["asset"] for s in p["slots"] if s.get("asset")]
@@ -303,6 +390,10 @@ def job_suggest(pid):
             q["suggested_with"] = {k: p.get(k) for k in SUGGEST_KEYS}
             q.setdefault("assets", {}).update(meta)
         media.warm_clips(store.update(pid, f, undo="suggest the photos", job=True))
+        try:  # with the suggestion safe: this may ask Immich again
+            say_not_analyzed(p, chosen, progress)
+        except Exception as e:
+            print("photos not analysed not counted:", e)
         relearn_later()
     return fn
 
@@ -413,13 +504,18 @@ def job_export(pid):
             if clips is None:
                 progress.where(LOCAL_NAME, False)
                 clips = render.render_clips(p, p["assets"], tmp / "clips", (1920, 1080), lambda x: progress(0.85 * x))
-            photos = []
+            photos, lost = [], 0
             for n, s in enumerate(p["slots"], 1):
                 a = s.get("asset")
                 if a and not (p["assets"].get(a) or {}).get("video"):
                     got = _export_photo(a, immich._info_one(a), n)
-                    if got:
-                        photos.append(got)
+                    if got:  # on disk, not in memory: they are the originals of every shot
+                        (tmp / f"photo_{n}").write_bytes(got[1])
+                        photos.append((got[0], tmp / f"photo_{n}"))
+                    else:
+                        lost += 1
+            if lost:
+                progress.warn(f"Photos left out of the export because they could not be downloaded: {lost}")
             progress(0.95)
             name = f"{datetime.now():%Y%m%d-%H%M%S}-editable.zip"
             export.write_package(d / "exports" / name, p, tmp / "clips", clips, d / p["song"]["file"], photos,

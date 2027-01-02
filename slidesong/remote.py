@@ -19,6 +19,10 @@ class WorkerGone(Exception):
     pass
 
 
+class WorkerTaken(WorkerGone):
+    """It is there, but with another job: it can be asked again later."""
+
+
 class JobFailed(RuntimeError):
     """The worker ran the job and it ended in an error."""
 
@@ -54,12 +58,18 @@ def proof(token: str, nonce: str) -> str:
 
 
 _unproven = False  # said once, not at every look
+analyses: bool | None = None  # can_analyse, as the worker last said (None: it has not answered yet)
+
+
+def can_analyse(health: dict | None) -> bool:
+    """Whether a worker that says this gives photos all their analysis: only photos with scores get their tags."""
+    return bool(health and health.get("scorer") and health.get("tagger"))
 
 
 def health() -> dict | None:
     """The worker's /health (with `busy`), or None when it does not answer or does not prove that it has the token:
     the GPU machine is often off, and whoever had its address meanwhile would be sent the token, songs and photos."""
-    global _unproven
+    global _unproven, analyses
     if not configured():
         return None
     nonce = secrets.token_hex(16)
@@ -71,7 +81,7 @@ def health() -> dict | None:
         given = h.pop("proofs", None) or []
         want = proof(TOKEN, nonce)
         if any(isinstance(p, str) and hmac.compare_digest(p.encode(), want.encode()) for p in given):
-            _unproven = False
+            _unproven, analyses = False, can_analyse(h)
             return h
     except Exception:
         return None
@@ -220,7 +230,7 @@ def _post(path, **kw) -> str:
             return r.json()["id"]
         except (ValueError, KeyError, TypeError):
             pass
-    raise WorkerGone(f"{NAME} refused the job: {_detail(r)}")
+    raise (WorkerTaken if r.status_code == 409 else WorkerGone)(f"{NAME} refused the job: {_detail(r)}")
 
 
 def _images(paths):

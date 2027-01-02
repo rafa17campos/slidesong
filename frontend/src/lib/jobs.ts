@@ -32,8 +32,8 @@ export const noticeKey = (pid: string, kind: string, job: { started?: string; fi
   `${pid}:${kind}:${job.started ?? job.finished ?? ""}`;
 
 /**
- * The job to show in the bar: the running one; else the most recent failure (a day at most) or cancel
- * (20 s at most) that has not been dismissed.
+ * The job to show in the bar: the running one; else the most recent failure or warning of a job that ended well
+ * (a day at most) or cancel (20 s at most) that has not been dismissed.
  */
 export function currentJob(p: Project, dismissed: readonly string[] = []) {
   if (p.running) {
@@ -48,7 +48,8 @@ export function currentJob(p: Project, dismissed: readonly string[] = []) {
     .filter(([kind, job]) => !dismissed.includes(noticeKey(p.id, kind, job)))
     .filter(
       ([, job]) =>
-        (job.state === "error" && (!job.started || now - Date.parse(job.started) < 86_400_000)) ||
+        ((job.state === "error" || (job.state === "done" && job.warnings?.length)) &&
+          (!job.started || now - Date.parse(job.started) < 86_400_000)) ||
         (job.state === "cancelled" && job.finished && now - Date.parse(job.finished) < 20_000),
     )
     .sort(([, a], [, b]) => (b.finished ?? b.started ?? "").localeCompare(a.finished ?? a.started ?? ""));

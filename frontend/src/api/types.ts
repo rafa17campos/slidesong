@@ -7,6 +7,8 @@ export interface Job {
   state: JobState;
   progress: number;
   error: string | null;
+  /** it ended well, but the user should know this */
+  warnings?: string[];
   /** the machine it runs on (the GPU worker's name, or this server's) */
   where: string | null;
   /** on the GPU worker (true) or here (false) */
@@ -392,8 +394,9 @@ export interface Coverage {
   pool: number; // candidate photos of the project's filters
   pending: number; // of them, not analysed on the GPU yet (no quality scores or no RAM++ tags)
   worker: boolean; // the GPU worker answers
+  busy: boolean; // with another job: suggesting waits for it
   name: string;
-  can_analyse: boolean; // and it has the scorer and the tagger
+  can_analyse: boolean; // it answers (busy or not) and it has the scorer and the tagger
   configured: boolean; // something is set up to analyse photos at all
 }
 

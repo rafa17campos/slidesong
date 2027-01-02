@@ -1,3 +1,5 @@
+import pytest
+
 from slidesong import analyze
 
 LYRICS = """[Intro – Short warm acoustic guitar]
@@ -24,6 +26,60 @@ def test_sections_follow_suno_tags():
     secs = analyze.lyric_sections(LYRICS)
     assert [s["kind"] for s in secs] == ["verse", "verse", "chorus", "bridge"]
     assert secs[2]["mood"] == "high" and secs[3]["mood"] == "low" and secs[3]["build"]
+
+
+def test_lines_sung_in_round_brackets_are_kept():
+    text = """(Verse 1)
+Camino sin mirar atrás
+(oh, oh, no me dejes)
+(Under the bridge)
+(Come) and dance with me (tonight)
+(Estribillo final x2)
+(solo tú y yo)
+(Guitar solo)
+(Último estribillo – todos juntos)
+(al final)
+[cualquier cosa]"""
+    lines = analyze.clean_lyrics(text)
+    assert lines == ["Camino sin mirar atrás", "(oh, oh, no me dejes)", "(Under the bridge)",
+                     "(Come) and dance with me (tonight)", "(solo tú y yo)", "(al final)"]
+    assert [s["kind"] for s in analyze.lyric_sections(text)] == ["verse"] * 4 + ["chorus"] * 2
+
+
+@pytest.mark.parametrize("line, kind", [
+    ("(Chorus)", "chorus"), ("(Verse 2)", "verse"), ("(Verse one)", "verse"), ("(Verso dos)", "verse"),
+    ("(Post-Chorus)", "chorus"), ("(Pre-Chorus)", "prechorus"), ("(Refrain)", "chorus"), ("(Fade out)", "outro"),
+    ("(Chorus, softly)", "chorus"), ("(Post-chorus, all together)", "chorus"), ("(Bridge—piano only)", "bridge"),
+    ("(Estribillo, susurrado)", "chorus"), ("(Puente – todos juntos)", "bridge"), ("(Coro: más suave)", "chorus"),
+    ("(Intro, guitar solo)", "intro"), ("(Chorus, x2)", "chorus"), ("(Verse 2 - whispered)", "verse"), ("(Repeat Chorus)", "chorus"),
+    ("(Estribillo final x2)", "chorus"), ("(Solo de guitarra)", "interlude"), ("(Fade-out)", "outro"),
+    ("(Fin)", "outro"), ("(Instrumental break)", "interlude"), ("[Refrain]", "chorus"), ("[anything at all]", "verse")])
+def test_a_line_that_names_a_part_opens_it(line, kind):
+    assert analyze.clean_lyrics(f"before\n{line}\nafter") == ["before", "after"]
+    before, after = analyze.lyric_sections(f"before\n{line}\nafter")
+    assert before["label"] == "" and after["kind"] == kind and after["label"]
+
+
+@pytest.mark.parametrize("line", ["(x2)", "(2x)", "(×2)", "(x 3)", "(bis)", "(Bis x2)", "(repeat)", "(Repeat 2 times)",
+                                  "(repetir)", "(se repite)", "(2 veces)", "[x2]", "[Repeat]"])
+def test_a_repeat_mark_is_not_sung_and_opens_no_part(line):
+    text = f"[Chorus – loud]\nfirst\n{line}\nsecond"
+    assert analyze.clean_lyrics(text) == ["first", "second"]
+    assert [s["label"] for s in analyze.lyric_sections(text)] == ["Chorus – loud"] * 2
+
+
+@pytest.mark.parametrize("line", ["(oh oh oh)", "(Ay) qué alegría (ay)", "(under the bridge)", "(solo, sin ti)",
+                                  "(solo uno)", "(al final)", "(until the end)", "(one, two, three)", "(veces)", "(2)",
+                                  "(out)", "(break it down)", "(te lo repito)", "(otra vez)", "(1, 2, 3)",
+                                  "(Hook, line and sinker)", "(Puente, río y camino)", "(Coro, ven conmigo)",
+                                  "(Bridge, over troubled water)", "(Bridge-burning fool)", "(hook-up)", "(Coro – ay amor)",
+                                  "(Repite, repite)", "(Repeat, repeat)", "(repeat repeat repeat)", "(solo, solo)",
+                                  "(Coro) – Ay amor (ay amor)", "(Chorus) sing it (x2)", "(x2) otra vez (bis)",
+                                  "(chorus " + "1" * 40 + "!a)"])
+def test_a_line_sung_in_round_brackets_stays(line):
+    text = f"[Chorus]\nfirst\n{line}"
+    assert analyze.clean_lyrics(text) == ["first", line]
+    assert [s["kind"] for s in analyze.lyric_sections(text)] == ["chorus"] * 2
 
 
 def test_parse_section_variants():
@@ -58,6 +114,14 @@ def test_lines_before_the_first_one_sung_take_the_time_before_it():
     assert 6.0 == al[0]["start"] < al[0]["end"] == al[1]["start"] < al[1]["end"] == 10.0
     al = analyze.align(lines, timed(("hola", 1.0), ("mundo", 1.5)), 30.0)  # little intro: what there is
     assert 0.0 == al[0]["start"] < al[0]["end"] <= al[1]["start"] < al[1]["end"] <= 1.0
+
+
+def test_a_long_part_without_lyrics_is_split_as_much_as_the_pace_asks():
+    beats = [0.5 * k for k in range(241)]
+    for pace, longest in (("slow", 11), ("normal", 8), ("fast", 4)):
+        slots = analyze.plan_slots(120.0, beats, [], pace)
+        assert max(s["end"] - s["start"] for s in slots) <= longest, pace
+        assert slots[0]["start"] == 0 and slots[-1]["end"] == 120.0
 
 
 def test_plan_slots_cut_at_lines_on_beats():

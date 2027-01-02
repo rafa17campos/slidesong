@@ -28,12 +28,38 @@ VIDEO_KEYS = ("shot_overrides", "pair_overrides", "transition_overrides", "move"
 def video_hash(p):
     """A fingerprint of everything that changes the video, to tell whether a render is up to date
     (undoing back to the rendered state makes it up to date again; settings for the next suggestion do not count)."""
+    return _hash(p, subtitle_lines(p))
+
+
+def _hash(p, subs):
     import hashlib
     state = {k: p.get(k) for k in VIDEO_KEYS}
     state["shots"] = [(s.get("asset"), s.get("clip_start"), s.get("start"), s.get("end"))
                       + ((True,) if s.get("join") else ()) for s in p.get("slots") or []]
-    state["subs"] = [bool(l.get("sub")) for l in p.get("lines") or []]
+    state["subs"] = subs
     return hashlib.sha1(json.dumps(state, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def _old_video_hash(p):
+    """video_hash as it was before it knew the text and times of the subtitles: only which lines had one."""
+    return _hash(p, [bool(l.get("sub")) for l in p.get("lines") or []])
+
+
+def video_hash_now(p):
+    """What the page compares with the last video's `vhash`: video_hash, or the old one if that video has it and
+    nothing it knew of changed."""
+    last = (p.get("renders") or [{}])[0].get("vhash")
+    return last if last and last == _old_video_hash(p) else video_hash(p)
+
+
+def set_lines(p, lines):
+    """Other lyric lines (a new song, a new analysis). Before, the videos that are up to date by the old hash get the
+    one that knows the text and times of the subtitles, so they show as outdated if those do change."""
+    old = _old_video_hash(p)
+    for r in p.get("renders") or []:
+        if r.get("vhash") == old:
+            r["vhash"] = video_hash(p)
+    p["lines"] = lines
 
 
 def plan_reply(pid, rev=None):
@@ -41,7 +67,7 @@ def plan_reply(pid, rev=None):
     toast undoes that edit only: refused if another one came after) and the video hash of that plan."""
     p = ensure_plan(pid)
     return {**views._plan_out(p["plan"]), "edit_rev": p.get("edit_rev", 0) if rev is None else rev,
-            "video_hash": video_hash(p)}
+            "video_hash": video_hash_now(p)}
 
 
 # per-shot choices, keyed by the slot a shot starts at; tied to its photo (a swap, a new pace take them along)
@@ -131,6 +157,8 @@ def _build(pid, p):
 def _store(pid, p, pl, feats):
     """Store what `_build` made (under the project's lock, with nothing it was made from changed)."""
     q = store.load(pid)
+    if q.get("frozen"):  # blocked before it had a plan: made every time, as it is not written to
+        return {**p, "plan": pl}
     same = lambda a, b: json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
     assets = json.loads(json.dumps(q.get("assets") or {}, default=str))
     for a, m in (p.get("assets") or {}).items():  # aspect / faces cached by the planner

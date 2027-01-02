@@ -94,6 +94,37 @@ def test_undo_forgets_what_the_edit_taught(tmp_path, monkeypatch):
     assert [e["n"] for e in learn.events()] == [0, 1]  # other projects' and older corrections stay
 
 
+def test_redo_teaches_again_what_the_undo_forgot(tmp_path, client, monkeypatch):
+    monkeypatch.undo()
+    monkeypatch.setattr(store, "PROJECTS", tmp_path)
+    monkeypatch.setattr(planning, "ensure_plan", lambda pid: {**store.load(pid), "plan": {"shots": [], "boundaries": []}})
+    monkeypatch.setattr(remote, "available", lambda: None)
+    monkeypatch.setattr(learn, "DATA", tmp_path)
+    monkeypatch.setattr(learn, "EVENTS", tmp_path / "feedback.jsonl")
+    monkeypatch.setattr(learn, "_cue_snapshot", lambda p, i: {})
+    monkeypatch.setattr(learn, "_context", lambda p: {})
+    pid = _project(tmp_path)
+    other = {"id": "other", "slots": [{"asset": "x"}]}
+    client.post(f"/api/projects/{pid}/exchange", json={"a": 0, "b": 1})
+    learn.log(other, 0, "set", new="y", old="x")
+    client.post(f"/api/projects/{pid}/exchange", json={"a": 0, "b": 1})
+    taught = learn.events()
+    assert [e["project"] for e in taught] == [pid, pid, "other", pid, pid]
+    for _ in range(2):  # as many times as wanted
+        client.post(f"/api/projects/{pid}/undo")
+        assert learn.events() == taught[:3]
+        client.post(f"/api/projects/{pid}/undo")
+        assert learn.events() == [taught[2]]
+        client.post(f"/api/projects/{pid}/redo")
+        assert learn.events() == taught[:3]  # each in its place
+        client.post(f"/api/projects/{pid}/redo")
+        assert learn.events() == taught
+    client.post(f"/api/projects/{pid}/undo")
+    store.update(pid, lambda p: p.update(teaches=False))  # taken out of the learning meanwhile
+    client.post(f"/api/projects/{pid}/redo")
+    assert learn.events() == taught[:3]
+
+
 def test_edits_are_counted_for_the_stale_video_notice(tmp_path, client):
     pid = _project(tmp_path)
     client.post(f"/api/projects/{pid}/shots/0/move", json={"factor": 0.4})

@@ -55,7 +55,9 @@ def test_one_day_pools_are_kept_up_to_so_many_photos_and_not_past_their_time(ask
     monkeypatch.setattr(immich, "_day_cand_cache", {})
     monkeypatch.setattr(immich, "DAY_CAND_PHOTOS", 25)
     monkeypatch.setattr(immich, "_post", lambda path, body: {"assets": {"items": [
-        {"id": f"{body['takenAfter'][:10]}-{k}", "localDateTime": "2025-06-01T10:00:00"} for k in range(10)],
+        # the day asked for: the range starts the day before it (immich.widen)
+        {"id": f"{body['takenAfter'][:10]}-{k}",
+         "localDateTime": f"2025-06-{int(body['takenAfter'][8:10]) % 31 + 1:02d}T10:00:00"} for k in range(10)],
         "nextPage": None}})
     for d in range(1, 5):
         immich.candidates(["Nico"], f"2025-06-{d:02d}", f"2025-06-{d:02d}")

@@ -22,7 +22,10 @@ and forth; the app opens each project where it makes sense.
 ## ① Song
 1. **Upload MP3** (WAV, M4A, OGG and FLAC work too).
 2. Paste the **lyrics**, one line per row. Suno tags such as `[Chorus]` or `[Bridge – Intimate]` mark the parts of
-   the song: the app uses them for the pace and the transitions.
+   the song: the app uses them for the pace and the transitions. In round brackets, only the name of a part is a tag,
+   like `(Chorus)` or `(Verse 2)`, also with how it is performed, like `(Chorus, softly)`; any other line, like
+   `(oh, oh, oh)` or `(Hook, line and sinker)`, is sung. Repeat marks on a line of their own, like `(x2)` or `(repeat)`,
+   are left out. If a tag is taken for sung, write it in square brackets.
 3. **Sung in**: the song's language, detected from the lyrics; change it if it is wrong.
 4. **Analyze the song**: it finds the beat and the moment of each line (a couple of minutes), and splits the song
    into shots.
@@ -64,7 +67,9 @@ photo is recognised as sensitive: check the storyboard yourself.
 
 The panel on the right sums up the video (shots with a photo, pinned, videos, warnings) and the **candidate
 photos**: how many there are and how many are analysed on the GPU (quality and tags). If you change settings after
-suggesting, it reminds you: **Suggest again** keeps the photos you pinned and may change the rest.
+suggesting, it reminds you: **Suggest again** keeps the photos you pinned and may change the rest. If the GPU
+computer is busy, suggesting waits for it (10 minutes at most), so that the photos are analysed first. If some
+are still not analysed when it ends, it says how many.
 
 While a long step runs, a bar under the title shows its progress and lets you cancel it.
 

@@ -53,9 +53,24 @@ county state district center centre upper lower great little st
 """.split())
 
 # Suno-style section tags ([Chorus – …]): words that name each kind in this language
-SECTIONS = {"prechorus": ("pre-chorus", "prechorus", "pre chorus"), "chorus": ("chorus", "hook"), "bridge": ("bridge",),
-            "intro": ("intro",), "outro": ("outro", "end"), "interlude": ("interlude", "instrumental", "break", "solo"),
-            "verse": ("verse",)}
+SECTIONS = {"prechorus": ("pre-chorus", "prechorus", "pre chorus"),
+            "chorus": ("chorus", "hook", "post-chorus", "postchorus", "refrain"), "bridge": ("bridge",),
+            "intro": ("intro",), "outro": ("outro", "end", "fade out", "fade-out"),
+            "interlude": ("interlude", "instrumental", "break", "solo"), "verse": ("verse",)}
+# In round brackets a line may be a tag or be sung, so these are told apart there:
+# words that go with those in a tag: (Final Chorus), (Guitar solo)
+SECTION_MORE = ("final", "last", "first", "second", "third", "repeat", "guitar", "piano", "drum")
+SECTION_NUMBERS = ("one", "two", "three", "four", "five")  # (Verse one)
+SECTION_SUNG = ("end", "break", "solo")  # everyday words too: a tag only on their own or with SECTION_MORE
+# how a part is performed, after its name and a comma or a dash: (Chorus, softly). Few and clear: with any other word
+# the line is taken for sung
+SECTION_HOW = ("soft", "softly", "softer", "quiet", "quietly", "gentle", "gently", "intimate", "whispered", "whispering",
+               "spoken", "loud", "louder", "slow", "slower", "slowly", "faster", "powerful", "building", "fading",
+               "acoustic", "a cappella", "acapella", "all together", "vocals", "backing vocals", "choir", "strings",
+               "drums", "only")
+# marks that a line or a part is sung again: (repeat), (repeat x2), (2 times)
+REPEATS = ("repeat",)
+TIMES = ("times",)
 
 # English is the language the server's messages are written in: nothing to translate
 TEXTS: dict[str, str] = {}

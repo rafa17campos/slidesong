@@ -36,6 +36,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(plan, "build", lambda p: {"shots": [{"slots": list(range(len(p["slots"])))}], "boundaries": []})
     monkeypatch.setattr(remote, "available", lambda: None)
     monkeypatch.setattr(learn, "log", lambda *a, **k: None)
+    monkeypatch.setattr(api_shots, "SNIP_WAIT", 5)  # a lock left taken fails a test, it does not hold them all
     yield tmp_path
     store.running.pop("proj1", None)
 
@@ -233,6 +234,23 @@ def test_a_burst_looked_up_while_the_shots_change_does_not_fail(env, client, mon
     assert r.status_code == 200 and len(store.load("proj1")["slots"]) == 1
 
 
+def test_a_burst_looked_up_while_the_photo_changes_is_not_kept_for_the_new_one(env, client, monkeypatch):
+    _project(env)
+    monkeypatch.setattr(scores, "get", lambda ids: {})
+    monkeypatch.setattr(immich, "_info", {})
+
+    def burst_for(p, a):  # meanwhile, shot 1 got another photo
+        store.update("proj1", lambda q: q["slots"][1].update(asset="c"))
+        return ["b", "b2"]
+    monkeypatch.setattr(suggest, "burst_for", burst_for)
+    assert client.get("/api/projects/proj1/slots/1/burst").status_code == 200
+    shot = store.load("proj1")["slots"][1]
+    assert shot["asset"] == "c" and not shot.get("burst")
+    monkeypatch.setattr(suggest, "burst_for", lambda p, a: [a, "c2"])  # nothing changes: it is remembered
+    assert client.get("/api/projects/proj1/slots/1/burst").status_code == 200
+    assert store.load("proj1")["slots"][1]["burst"] == ["c", "c2"]
+
+
 class _LockSpy:
     """store.lock, telling when a request has got to it (and is waiting there while the test holds it)."""
     def __init__(self, monkeypatch):
@@ -371,6 +389,75 @@ def test_a_snippet_prunes_only_its_projects(env, client, monkeypatch):
     monkeypatch.setattr(render, "render", lambda *a, **k: None)
     assert client.post("/api/projects/proj1/slots/0/snippet").status_code == 200
     assert not (d / "snips" / "old.mp4").exists() and (other / "old.mp4").exists()  # at start, all go (app.py)
+
+
+def test_snippets_asked_for_at_once_are_made_one_by_one_each_in_its_file(env, client, monkeypatch):
+    _project(env)
+    monkeypatch.setattr(plan, "build", lambda p: {"shots": [{"slots": [0], "start": 0, "end": 3}], "boundaries": []})
+    monkeypatch.setattr(immich, "asset_meta", lambda ids, people=None: {})
+    making, most = [], []
+
+    def make(p, assets, song, out, *a, **k):
+        making.append(out)
+        most.append(len(making))
+        time.sleep(0.1)
+        out.write_bytes(b"x")
+        making.remove(out)
+    monkeypatch.setattr(render, "render", make)
+    got = []
+    ask = lambda: got.append(client.post("/api/projects/proj1/slots/0/snippet").json()["file"])
+    threads = [threading.Thread(target=ask) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert len(set(got)) == 3 and max(most) == 1
+    assert all(client.get(f"/api/projects/proj1/files/{name}").content == b"x" for name in got)
+
+
+@pytest.fixture
+def snippets(env, monkeypatch):
+    """A project whose previews are «made» at once; the photos of each one made."""
+    _project(env)
+    monkeypatch.setattr(plan, "build", lambda p: {"shots": [{"slots": [0], "start": 0, "end": 3}], "boundaries": []})
+    monkeypatch.setattr(immich, "asset_meta", lambda ids, people=None: {})
+    made = []
+    monkeypatch.setattr(render, "render", lambda p, *a, **k: made.append(p["slots"][0]["asset"]))
+    return made
+
+
+def test_a_snippet_does_not_wait_for_ever_for_the_others(snippets, client, monkeypatch):
+    monkeypatch.setattr(api_shots, "SNIP_WAIT", 0.05)
+    with api_shots.snip_lock:
+        r = client.post("/api/projects/proj1/slots/0/snippet", headers={"accept-language": "es"})
+    assert r.status_code == 503 and r.json()["detail"].startswith("Se están haciendo otras vistas previas")
+    assert not snippets
+    assert client.post("/api/projects/proj1/slots/0/snippet").status_code == 200  # and it is free again
+    assert client.post("/api/projects/proj1/slots/7/snippet").status_code == 404
+    assert client.post("/api/projects/proj1/slots/0/snippet").status_code == 200  # also after a failed one
+
+
+def test_a_snippet_that_waited_shows_the_project_as_it_is_then(snippets, client, monkeypatch):
+    waiting = threading.Event()
+
+    class Lock:
+        real = api_shots.snip_lock
+
+        def acquire(self, timeout):
+            waiting.set()
+            return self.real.acquire(timeout=timeout)
+
+        def release(self):
+            self.real.release()
+    monkeypatch.setattr(api_shots, "snip_lock", Lock())
+    got = []
+    asked = threading.Thread(target=lambda: got.append(client.post("/api/projects/proj1/slots/0/snippet").status_code))
+    with Lock.real:
+        asked.start()
+        assert waiting.wait(5)
+        store.update("proj1", lambda p: p["slots"][0].update(asset="new"))
+    asked.join(5)
+    assert got == [200] and snippets == ["new"]
 
 
 def test_an_edits_reply_has_that_edits_rev(env, client, monkeypatch):

@@ -84,6 +84,7 @@ export function useProjectActions({
           if (!ok) return;
         }
         // without the GPU worker, photos not analysed yet carry no quality data and no sensitive-photo warning
+        // (a busy one is no reason to ask: the suggestion waits for it, and the job bar says so)
         let cov: Coverage | null = null;
         if (!qc.getQueryData(coverageKey(p))) toast({ text: t("suggest.checking") });
         try {
@@ -103,7 +104,7 @@ export function useProjectActions({
                 <p style={{ margin: "0 0 8px" }}>
                   <Trans
                     t={t}
-                    i18nKey="suggest.noGpu.pending"
+                    i18nKey={cov.worker ? "suggest.noGpu.cannot" : "suggest.noGpu.pending"}
                     count={cov.pending}
                     values={{
                       name: cov.name,
@@ -116,7 +117,7 @@ export function useProjectActions({
                 <p style={{ margin: 0 }}>
                   <Trans
                     t={t}
-                    i18nKey="suggest.noGpu.risk"
+                    i18nKey={cov.worker ? "suggest.noGpu.riskCannot" : "suggest.noGpu.risk"}
                     values={{ name: cov.name }}
                     components={{ b: <b /> }}
                   />
